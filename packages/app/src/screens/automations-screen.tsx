@@ -383,7 +383,8 @@ function AutomationCreateActions({
   return (
     <View style={styles.createActions}>
       <Button
-        variant="secondary"
+        variant="ghost"
+        size="sm"
         leftIcon={describeLeading}
         onPress={onDescribe}
         testID="automations-describe"
@@ -406,7 +407,7 @@ function AutomationCreateActions({
           ))}
         </DropdownMenuContent>
       </DropdownMenu>
-      <Button variant="secondary" leftIcon={Plus} onPress={openBlank} testID={testID}>
+      <Button variant="secondary" size="sm" leftIcon={Plus} onPress={openBlank} testID={testID}>
         New automation
       </Button>
     </View>
