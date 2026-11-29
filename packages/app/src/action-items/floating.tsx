@@ -232,7 +232,7 @@ const styles = StyleSheet.create((theme) => ({
     width: CARD_WIDTH,
     flexShrink: 1,
     minHeight: 0,
-    borderRadius: theme.borderRadius.full,
+    borderRadius: skinRadius(theme, 12),
     borderWidth: 1,
     borderColor: theme.colors.border,
     backgroundColor: theme.colors.surfaceRaised,
