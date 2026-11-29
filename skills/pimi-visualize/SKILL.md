@@ -14,7 +14,7 @@ Pimi chat renders these fenced code blocks inline in a reply. Pick the first blo
 Pimi draws the first two in its own colors, fonts, and light and dark themes, at a readable size on a phone. Mermaid text comes out small.
 
 Hard rules:
-- Flows: at most 12 boxes; split a bigger one into two blocks. Name boxes with the real names from the code. Give every edge a label of at most 3 words that says what moves along it. A label over 28 characters is cut off, and a phone cuts sooner, so put longer notes in the box detail.
+- Flows: at most 12 boxes; split a bigger one into two blocks. Name boxes with the real names from the code. Label an edge with at most 3 words that say what moves along it. A label over 28 characters is cut off, and a phone cuts sooner, so put longer notes in the box detail.
 - Sequences: at most 5 participants. A phone gives each one about 60 px, room for one short word.
 - Charts: at most 6 series. Label both axes.
 - All blocks: One diagram or one chart per block. Never set colors, fonts, or sizes. Write plain text in every label.
@@ -26,6 +26,11 @@ Which view to use (the full list of nodes is below):
 - Infra or architecture (services, queues, databases, networks): a flow with lanes. One lane per place something runs (phone, your machine, cloud). Edges that cross lanes are the network calls.
 - Calls between things over time: a sequence.
 
+Which way a flow runs:
+- Leave direction out. Pimi draws a chain of steps left to right when it fits the reply, and a tree or a set of branches top to bottom. Example: browser, CDN, load balancer, API, database is drawn left to right; one question with a yes branch and a no branch is drawn top to bottom.
+- Set direction only in two cases: "down" for a decision tree, and "right" or "down" when the user asks for that direction. Pimi then keeps it, and a "right" flow wider than the reply scrolls sideways.
+- Edge labels take up room along a left to right flow. In a chain of 5 or more boxes, label only the edges where the label says something the boxes do not, like HTTPS or SQL. Leave out labels like next, then, pass.
+
 pimi-view: JSON {"title", "root", optional "id"} where root is a node. Each node is an object with a "type" and these fields:
 - stack: children; optional direction "column" (default) or "row"
 - grid: children; optional positive columns (default 2), fewer when narrow
@@ -34,7 +39,7 @@ pimi-view: JSON {"title", "root", optional "id"} where root is a node. Each node
 - progress: label, value, max; optional tone
 - text: content; optional tone, emphasis "normal", "strong" or "subtle"
 - badge: label; optional tone
-- flow: nodes [{id, label, optional detail, lane, kind, tone}], edges [{from, to, optional label}] naming node ids; optional direction "down" (only for a decision tree; otherwise leave it out and Pimi picks the one that fits the width), lanes [{id, label}]. A kind is one of step, user, agent, service, data, file, queue, tool, code, external, secret, decision. Cycles are allowed; an edge from a node to itself is not
+- flow: nodes [{id, label, optional detail, lane, kind, tone}], edges [{from, to, optional label}] naming node ids; optional direction "right" or "down" (leave it out, except "down" for a decision tree or when the user asked for one), lanes [{id, label}]. A kind is one of step, user, agent, service, data, file, queue, tool, code, external, secret, decision. Cycles are allowed; an edge from a node to itself is not
 - tree: items [{label, optional detail, kind, children}] nested as deep as needed: a folder or module tree. A kind is one of step, user, agent, service, data, file, queue, tool, code, external, secret, decision
 - sequence: participants [{id, label}] in column order, steps in time order. A step is a message {from, to, label, optional reply (true draws a dashed return arrow), tone}, a note {note}, or a group {group, steps}: a labelled frame around a loop, an optional part, or one branch of an alternative. from and to name participant ids and may be the same participant
 A tone is one of neutral, positive, negative, warning. Every text field is plain text: no Markdown, HTML, links, images, or colors. Pimi lays out flows and sequences itself. Put several nodes in a stack, grid, or section to show a diagram next to its numbers.
