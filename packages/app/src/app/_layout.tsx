@@ -103,6 +103,7 @@ import { ThemedStack } from "@/navigation/themed-stack";
 import { WindowBackdrop } from "@/appearance/window-backdrop";
 import { shouldUseDesktopDaemon } from "@/desktop/daemon/desktop-daemon";
 import { AgentNavigationListener } from "@/desktop/agent-navigation";
+import { DesktopMenuCommands } from "@/desktop/menu-commands";
 import { LegacyAgentSkillsMigration } from "@/agent-skills/legacy-migration";
 import { legacyFavoriteProfileMigration } from "@/agent-profiles/migration";
 import { listenToDesktopEvent } from "@/desktop/electron/events";
@@ -1137,6 +1138,7 @@ function AppShellBase() {
       <HorizontalScrollProvider>
         <OpenProjectListener />
         <AgentNavigationListener />
+        <DesktopMenuCommands />
         <AutomationDraftWatcher />
         <VaultApprovalWatcher />
         <AppWithSidebar>

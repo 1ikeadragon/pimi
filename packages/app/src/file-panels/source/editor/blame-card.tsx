@@ -96,49 +96,42 @@ export function BlameLabel({
     };
   }, [actions]);
   const onPress = pressHandler(result, cardActions);
-  const text = (
-    <Text style={styles.text} numberOfLines={1}>
-      {label}
-    </Text>
-  );
-  if (!onPress) {
-    return (
-      <Text style={styles.text} numberOfLines={1} accessibilityLabel={label}>
-        {label}
-      </Text>
-    );
-  }
-  const hint =
-    status === "committed"
-      ? "Opens this commit's change to the file"
-      : "Opens the working-tree diff";
-  const button = (
-    <PressHighlight
-      style={styles.label}
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityHint={hint}
-      testID="file-editor-blame-label"
-    >
-      {text}
-    </PressHighlight>
-  );
-  if (result?.status !== "committed") return button;
+  const committed = result?.status === "committed" ? result : null;
+  let hint: string | undefined;
+  if (committed) hint = "Opens this commit's change to the file";
+  else if (onPress) hint = "Opens the working-tree diff";
+  // One tree for every result: moving between committed, uncommitted and unavailable lines changes
+  // text and handlers only, so the label is never remounted (a remount repaints its hover state).
   return (
-    <HoverCard key={cardKey}>
-      <HoverCardTrigger>{button}</HoverCardTrigger>
-      <HoverCardContent
-        placement="top"
-        alignment="start"
-        offset={6}
-        role="dialog"
-        accessibilityLabel="Commit details"
-        testID="file-editor-blame-card"
-        style={styles.card}
-      >
-        <BlameCard commit={result} actions={cardActions} />
-      </HoverCardContent>
+    <HoverCard key={cardKey} disabled={!committed}>
+      <HoverCardTrigger>
+        <PressHighlight
+          style={styles.label}
+          onPress={onPress}
+          disabled={!onPress}
+          accessibilityRole={onPress ? "button" : undefined}
+          accessibilityLabel={label}
+          accessibilityHint={hint}
+          testID="file-editor-blame-label"
+        >
+          <Text style={styles.text} numberOfLines={1}>
+            {label}
+          </Text>
+        </PressHighlight>
+      </HoverCardTrigger>
+      {committed ? (
+        <HoverCardContent
+          placement="top"
+          alignment="start"
+          offset={6}
+          role="dialog"
+          accessibilityLabel="Commit details"
+          testID="file-editor-blame-card"
+          style={styles.card}
+        >
+          <BlameCard commit={committed} actions={cardActions} />
+        </HoverCardContent>
+      ) : null}
     </HoverCard>
   );
 }

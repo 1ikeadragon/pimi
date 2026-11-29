@@ -70,6 +70,8 @@ interface FileActionsContextMenuContentProps {
   onDuplicate?: () => void;
   onRevert?: () => void;
   onDelete?: () => void;
+  /** Removes for good instead of moving to the trash. */
+  onDeletePermanently?: () => void;
   testIDPrefix?: string;
   /** Where the menu was opened, so plugins can add items to it. Absent for files with no workspace. */
   pluginContext?: PluginMenus["file-tree-row"];
@@ -99,6 +101,7 @@ export function FileActionsContextMenuContent({
   onDuplicate,
   onRevert,
   onDelete,
+  onDeletePermanently,
   testIDPrefix,
   pluginContext,
 }: FileActionsContextMenuContentProps): ReactElement | null {
@@ -245,6 +248,16 @@ export function FileActionsContextMenuContent({
             destructive: true,
           }
         : null,
+      onDeletePermanently
+        ? {
+            key: "delete-permanently",
+            group: "destructive",
+            label: t("workspace.fileActions.deletePermanently"),
+            icon: Trash2,
+            onSelect: onDeletePermanently,
+            destructive: true,
+          }
+        : null,
     ];
     const availableActions = specs.filter((action): action is FileAction => action !== null);
     return availableActions.map((action, index) =>
@@ -261,6 +274,7 @@ export function FileActionsContextMenuContent({
     onCopyPath,
     onCopyRelativePath,
     onDelete,
+    onDeletePermanently,
     onDownload,
     onDuplicate,
     onNewFile,

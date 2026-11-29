@@ -12,6 +12,7 @@ import { useRetainedPanelActive } from "@/components/retained-panel";
 import { Button } from "@/components/ui/button";
 import { PressHighlight } from "@/components/ui/press-highlight";
 import { useIsCompactFormFactor } from "@/constants/layout";
+import { usePimiWorkbenchMode } from "@/desktop/use-pimi-workbench";
 import { useDaemonConfig } from "@/hooks/use-daemon-config";
 import { useTranslation } from "@/i18n/use-translation";
 import { findPaneById } from "@/stores/workspace-layout-actions";
@@ -41,6 +42,17 @@ function useIsDocked(workspaceKey: string | null): boolean {
   });
 }
 
+/**
+ * Where the list lives. IDE Mode keeps the file sidebar for files, so the list stays over the
+ * chat there whatever was pinned or docked in Agent Mode.
+ */
+function useDocking(workspaceKey: string | null) {
+  const ide = usePimiWorkbenchMode(workspaceKey) === "editor";
+  const docked = useIsDocked(workspaceKey);
+  const pinned = useActionItemsPreferences((state) => state.docked);
+  return { ide, isDocked: docked && !ide, prefersDocked: pinned && !ide };
+}
+
 /** The pane width below which the note collapses to its pill: the transcript keeps this much. */
 export const ACTION_ITEMS_CARD_MIN_PANE_WIDTH = 880;
 
@@ -53,7 +65,8 @@ export type ActionItemsFloatingState =
       model: ReturnType<typeof useActionItems>;
       items: readonly ActionItem[];
       sawEmpty: boolean;
-      pin: () => void;
+      /** Null in IDE Mode, where the list never docks into the file sidebar. */
+      pin: (() => void) | null;
       collapse: () => void;
       expand: () => void;
     };
@@ -81,8 +94,7 @@ export function useActionItemsFloating({
   const paneActive = useRetainedPanelActive();
   const { config } = useDaemonConfig(serverId);
   const workspaceKey = buildWorkspaceTabPersistenceKey({ serverId, workspaceId });
-  const isDocked = useIsDocked(workspaceKey);
-  const prefersDocked = useActionItemsPreferences((state) => state.docked);
+  const { ide, isDocked, prefersDocked } = useDocking(workspaceKey);
   const collapsed = useActionItemsPreferences((state) => state.collapsed);
   const enabled = !disabled && !isCompact && config?.metadataGeneration.actionItems !== false;
   const model = useActionItems({ serverId, agentId, active: enabled && paneActive && !isDocked });
@@ -125,7 +137,7 @@ export function useActionItemsFloating({
     model,
     items: state.items,
     sawEmpty: sawEmpty.current,
-    pin,
+    pin: ide ? null : pin,
     collapse,
     expand,
   };
@@ -152,14 +164,16 @@ export function ActionItemsFloating({
             </Text>
             <Text style={styles.count}>{t("actionItems.openCount", { count: openCount })}</Text>
             <View style={styles.headerSpacer} />
-            <Button
-              variant="ghost"
-              size="xs"
-              leftIcon={Pin}
-              accessibilityLabel={t("actionItems.pin")}
-              onPress={floating.pin}
-              testID="action-items-pin"
-            />
+            {floating.pin ? (
+              <Button
+                variant="ghost"
+                size="xs"
+                leftIcon={Pin}
+                accessibilityLabel={t("actionItems.pin")}
+                onPress={floating.pin}
+                testID="action-items-pin"
+              />
+            ) : null}
             <Button
               variant="ghost"
               size="xs"

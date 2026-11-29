@@ -4,6 +4,7 @@ import path from "path";
 import { randomUUID } from "crypto";
 import { expandUserPath, resolvePathFromBase } from "../path-utils.js";
 import { runGitCommand } from "../../utils/run-git-command.js";
+import { moveToTrash } from "../../utils/trash.js";
 
 export type ExplorerEntryKind = "file" | "directory";
 export type ExplorerFileKind = "text" | "image" | "binary";
@@ -765,10 +766,12 @@ export async function renameExplorerEntry({
   }
 }
 
+/** Moves the entry to the host's trash; `permanent` removes it for good. */
 export async function deleteExplorerEntry({
   root,
   relativePath,
-}: ReadFileParams): Promise<ExplorerEntryMutationResult> {
+  permanent = false,
+}: ReadFileParams & { permanent?: boolean }): Promise<ExplorerEntryMutationResult> {
   try {
     const scoped = await resolveScopedPath({ root, relativePath });
     const realRoot = await fs.realpath(expandUserPath(root));
@@ -778,10 +781,14 @@ export async function deleteExplorerEntry({
     // Remove the requested path, not the realpath: deleting a symlink must
     // remove the link, never its target. lstat keeps the same guarantee.
     const stats = await fs.lstat(scoped.requestedPath);
-    await fs.rm(scoped.requestedPath, {
-      recursive: stats.isDirectory(),
-      force: false,
-    });
+    if (permanent) {
+      await fs.rm(scoped.requestedPath, {
+        recursive: stats.isDirectory(),
+        force: false,
+      });
+    } else {
+      await moveToTrash(scoped.requestedPath);
+    }
     return {
       status: "ok",
       path: normalizeRelativePath({ root, targetPath: scoped.requestedPath }),
