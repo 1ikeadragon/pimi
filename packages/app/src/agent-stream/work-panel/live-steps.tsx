@@ -2,13 +2,14 @@ import {
   Children,
   isValidElement,
   memo,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
   useState,
   type ReactNode,
 } from "react";
-import { View } from "react-native";
+import { View, type LayoutChangeEvent } from "react-native";
 import Animated, {
   useAnimatedStyle,
   useReducedMotion,
@@ -27,6 +28,8 @@ import {
   AGE_MS,
   AGE_OPACITY,
   claimRevealDelay,
+  recordLiveBody,
+  stampSeal,
   revealEntering,
   stepEntering,
   stepExiting,
@@ -164,9 +167,15 @@ export const LiveSteps = memo(function LiveSteps({
     () => (awaitingApproval ? lastToolCallId(run.calls) : null),
     [awaitingApproval, run.calls],
   );
+  const runId = run.id;
+  const handleLayout = useCallback(
+    (event: LayoutChangeEvent) => recordLiveBody(runId, event.nativeEvent.layout.height),
+    [runId],
+  );
+  useEffect(() => () => stampSeal(runId), [runId]);
   return (
     <LiveWaitingStepContext.Provider value={waitingId}>
-      <View style={styles.wrap} testID="live-tool-call-steps">
+      <View style={styles.wrap} testID="live-tool-call-steps" onLayout={handleLayout}>
         {all ? (
           <OverviewToolCallDetails>
             {revealRows(renderCalls(window, false))}
