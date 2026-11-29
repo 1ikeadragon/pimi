@@ -1,6 +1,6 @@
-import type { TFunction } from "i18next";
 import { formatDuration } from "@/utils/time";
 
-export function getTurnDurationLabel(durationMs: number, t: TFunction): string {
-  return t("message.turnFooter.workedFor", { duration: formatDuration(durationMs) });
+/** The turn's one duration, bare: the footer sits under the turn it times. */
+export function getTurnDurationLabel(durationMs: number): string {
+  return formatDuration(durationMs);
 }

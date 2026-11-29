@@ -75,8 +75,6 @@ export function summarizeToolCalls(calls: readonly GroupableItem[]): OverviewSum
 export interface WorkTotals {
   /** Tool calls in the stretch; reasoning does not count as a step. */
   steps: number;
-  /** First call to the last call's start. A run ending in a long command reads a little short. */
-  elapsedMs: number;
   /** Lines added and removed across every edit; absent when nothing was edited. */
   diffStat: { additions: number; deletions: number } | undefined;
 }
@@ -93,7 +91,7 @@ function callDiffStat(call: GroupableItem) {
   return stat;
 }
 
-/** What a stretch of tool calls cost and changed, for the "Worked for 19s · 4 steps" header. */
+/** How many steps a stretch of tool calls took and what it changed, for the work-log header. */
 export function summarizeWork(calls: readonly GroupableItem[]): WorkTotals {
   let steps = 0;
   let additions = 0;
@@ -107,12 +105,8 @@ export function summarizeWork(calls: readonly GroupableItem[]): WorkTotals {
       deletions += stat.deletions;
     }
   }
-  const first = calls[0];
-  const last = calls.at(-1);
   return {
     steps,
-    elapsedMs:
-      first && last ? Math.max(0, last.timestamp.getTime() - first.timestamp.getTime()) : 0,
     diffStat: additions + deletions > 0 ? { additions, deletions } : undefined,
   };
 }

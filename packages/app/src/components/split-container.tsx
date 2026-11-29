@@ -134,9 +134,32 @@ interface SplitNodeViewProps extends Omit<
   dropPreview: SplitDropZoneHover | null;
   tabDropPreview: TabDropPreview | null;
   windowChromeCorners: WindowChromeCorners;
+  /** Which workspace edges this node touches; the header chrome lives on the top-left and top-right panes. */
+  edges?: PaneEdges;
   maximizedPaneId: string | null;
   workspaceHasMultiplePanes: boolean;
   onTogglePaneMaximized: (paneId: string) => void;
+}
+
+interface PaneEdges {
+  top: boolean;
+  left: boolean;
+  right: boolean;
+}
+
+const ROOT_EDGES: PaneEdges = { top: true, left: true, right: true };
+
+/** The edges of one visible child of a group: only the first touches the start, only the last the end. */
+function childEdges(
+  edges: PaneEdges,
+  direction: "horizontal" | "vertical",
+  isFirst: boolean,
+  isLast: boolean,
+): PaneEdges {
+  if (direction === "horizontal") {
+    return { top: edges.top, left: edges.left && isFirst, right: edges.right && isLast };
+  }
+  return { top: edges.top && isFirst, left: edges.left, right: edges.right };
 }
 
 interface SplitPaneViewProps extends Omit<
@@ -149,7 +172,9 @@ interface SplitPaneViewProps extends Omit<
   | "dropPreview"
   | "onResizeSplit"
   | "windowChromeCorners"
+  | "edges"
 > {
+  edges: PaneEdges;
   pane: SplitPane;
   uiTabs: WorkspaceTab[];
   isFocused: boolean;
@@ -426,6 +451,7 @@ function SplitNodeView({
   dropPreview,
   tabDropPreview,
   windowChromeCorners,
+  edges = ROOT_EDGES,
   maximizedPaneId,
   workspaceHasMultiplePanes,
   onTogglePaneMaximized,
@@ -486,6 +512,7 @@ function SplitNodeView({
       >
         <WindowChromeRegion corners={windowChromeCorners}>
           <SplitPaneView
+            edges={edges}
             pane={node.pane}
             uiTabs={uiTabs}
             isFocused={node.pane.id === focusedPaneId}
@@ -571,6 +598,16 @@ function SplitNodeView({
               showDropZones={showDropZones}
               dropPreview={dropPreview}
               tabDropPreview={tabDropPreview}
+              edges={childEdges(
+                edges,
+                node.group.direction,
+                node.group.children.findIndex(
+                  (candidate) => !isSplitNodeHiddenForPresentation(candidate, maximizedPaneId),
+                ) === index,
+                node.group.children.findLastIndex(
+                  (candidate) => !isSplitNodeHiddenForPresentation(candidate, maximizedPaneId),
+                ) === index,
+              )}
               windowChromeCorners={resolveChildWindowChromeCorners({
                 corners: windowChromeCorners,
                 direction: node.group.direction,
@@ -640,11 +677,21 @@ function paneRegionCorners(focusMode: boolean | undefined, chrome: unknown): "bo
   return focusMode || chrome ? "both" : "none";
 }
 
-function resolveMainHeaderChrome(render: SplitContainerProps["renderMainHeader"]) {
-  return render ? render() : null;
+// Every pane's tab row would otherwise repeat the toggle, crumbs and actions: the leading half
+// belongs to the top-left pane, the trailing half to the top-right one.
+function resolveMainHeaderChrome(
+  render: SplitContainerProps["renderMainHeader"],
+  edges: PaneEdges,
+) {
+  const chrome = render ? render() : null;
+  if (!chrome || !edges.top) return null;
+  const leading = edges.left ? chrome.leading : null;
+  const trailing = edges.right ? chrome.trailing : null;
+  return leading || trailing ? { leading, trailing } : null;
 }
 
 const SplitPaneView = memo(function SplitPaneView({
+  edges,
   pane,
   uiTabs,
   isFocused,
@@ -853,7 +900,7 @@ const SplitPaneView = memo(function SplitPaneView({
     [renderCompactHeader, paneTabs, activeTabDescriptor?.key, compactHeaderActions],
   );
   // The tab bar carries the header's controls, so it is the row that touches the window corners.
-  const mainHeaderChrome = resolveMainHeaderChrome(renderMainHeader);
+  const mainHeaderChrome = resolveMainHeaderChrome(renderMainHeader, edges);
   return (
     <RenderProfile id={`SplitPaneView:${pane.id}`}>
       <View

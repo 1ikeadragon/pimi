@@ -19,7 +19,6 @@ import {
 import type { SidebarStateBucket } from "@/utils/sidebar-agent-state";
 import { getStatusDotColor } from "@/utils/status-dot-color";
 import {
-  STATUS_INDICATOR_ALERT_SIZE,
   STATUS_INDICATOR_DOT_SIZE,
   STATUS_INDICATOR_FILLED_DOT_SIZE,
 } from "@/utils/status-indicator-geometry";
@@ -569,12 +568,13 @@ const styles = StyleSheet.create((theme) => ({
     minWidth: 0,
     maxWidth: "46%",
   },
+  // Attention is a filled dot with a halo: shape carries the state, and idle is the hollow ring.
   needsInputRing: {
-    width: STATUS_INDICATOR_ALERT_SIZE,
-    height: STATUS_INDICATOR_ALERT_SIZE,
+    width: 7,
+    height: 7,
     borderRadius: theme.borderRadius.full,
-    borderWidth: 1.75,
-    borderColor: getStatusDotColor({ theme, bucket: "needs_input" }) ?? undefined,
+    backgroundColor: getStatusDotColor({ theme, bucket: "needs_input" }) ?? undefined,
+    boxShadow: `0 0 0 3px color-mix(in srgb, ${getStatusDotColor({ theme, bucket: "needs_input" }) ?? "transparent"} 28%, transparent)`,
   },
   shortcutBadgeOverlay: {
     position: "absolute",

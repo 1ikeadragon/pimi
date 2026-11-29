@@ -744,10 +744,15 @@ const styles = StyleSheet.create((theme) => ({
     textAlign: "center",
     paddingVertical: theme.spacing[4],
   },
+  // A visible field in both themes: the sidebar search recipe.
   add: {
-    paddingHorizontal: theme.spacing[3],
-    paddingTop: theme.spacing[3],
-    paddingBottom: theme.spacing[2],
+    marginHorizontal: 10,
+    marginBottom: 6,
+    borderRadius: 7,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.surface2,
+    overflow: "hidden",
   },
   scroll: { flex: 1 },
   list: {
