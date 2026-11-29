@@ -1138,7 +1138,7 @@ function AppShellBase() {
       <HorizontalScrollProvider>
         <OpenProjectListener />
         <AgentNavigationListener />
-        <DesktopMenuCommands />
+        {getDesktopHost() ? <DesktopMenuCommands /> : null}
         <AutomationDraftWatcher />
         <VaultApprovalWatcher />
         <AppWithSidebar>
