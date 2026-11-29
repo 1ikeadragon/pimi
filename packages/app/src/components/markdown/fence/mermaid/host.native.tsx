@@ -25,8 +25,7 @@ import {
 import { MermaidRuntimeRequestDriver } from "./runtime/request-driver";
 import { useMermaidRenderModel } from "./use-render-model";
 import { useMermaidRuntimeHtml } from "./use-runtime-html";
-import { getDiagramBoxStyle } from "./presentation";
-import { MIN_FIT_SCALE } from "../view/flow-layout";
+import { MIN_FIT_SCALE, getDiagramBoxStyle } from "./presentation";
 
 interface MermaidFenceHostImplProps extends MarkdownFenceRendererProps {
   colorScheme?: "light" | "dark";

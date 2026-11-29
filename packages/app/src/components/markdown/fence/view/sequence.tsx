@@ -13,7 +13,7 @@ import type { Theme } from "@/styles/theme";
  */
 
 /** Average advance of a 12px UI-font glyph, the estimate the flow layout uses. */
-const CHARACTER_WIDTH = 6.8;
+const CHARACTER_WIDTH = 7.4;
 const ARROW_HEIGHT = 12;
 const ARROW_LENGTH = 7;
 /** A message line reads a step above the lifelines it crosses. */
@@ -359,7 +359,7 @@ const styles = StyleSheet.create((theme) => ({
   },
   participantLabel: {
     color: theme.colors.foreground,
-    fontSize: 11,
+    fontSize: 12,
     lineHeight: 16,
     fontWeight: theme.fontWeight.medium,
     textAlign: "center",
@@ -377,8 +377,8 @@ const styles = StyleSheet.create((theme) => ({
     color: theme.colors.foreground,
     // Hides the lifelines the text crosses.
     backgroundColor: theme.colors.surface1,
-    fontSize: 12,
-    lineHeight: 16,
+    fontSize: 13,
+    lineHeight: 18,
     flexShrink: 1,
   },
   number: { color: theme.colors.foregroundMuted, fontVariant: ["tabular-nums"] },
@@ -433,5 +433,5 @@ const styles = StyleSheet.create((theme) => ({
     paddingHorizontal: theme.spacing[2],
     paddingVertical: theme.spacing[1],
   },
-  noteText: { color: theme.colors.foreground, fontSize: 12, lineHeight: 16 },
+  noteText: { color: theme.colors.foreground, fontSize: 13, lineHeight: 18 },
 }));

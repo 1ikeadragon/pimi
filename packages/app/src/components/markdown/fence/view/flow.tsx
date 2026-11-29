@@ -10,6 +10,7 @@ import {
   CodeXml,
   Database,
   FileText,
+  GitBranch,
   Globe,
   KeyRound,
   Layers,
@@ -20,6 +21,7 @@ import {
   type LucideIcon,
 } from "lucide-react-native";
 import type { FlowKind, FlowNode, ViewTone } from "@pimi/protocol/chat-view";
+import { useTranslation } from "@/i18n/use-translation";
 import { ScrollView } from "@/components/ui/scroll-view";
 import { identityForeground, type IdentityColorName } from "@/styles/identity-colors";
 import { inlineUnistylesStyle } from "@/styles/unistyles-inline-style";
@@ -34,6 +36,7 @@ import {
   buildFlowScene,
   hitTestFlow,
   type FlowBox,
+  type FlowLane,
   type FlowScene,
 } from "./flow-layout";
 import { FLOW_FADE_CLASS, FLOW_FADE_STYLE, FLOW_MARCH_CLASS, useFlowOnScreen } from "./flow-motion";
@@ -52,11 +55,15 @@ const FOCUSED_BODY_TINT = 0.2;
 /** While a box is in focus, boxes it does not touch and edges that do not touch it recede. */
 const DIMMED_BOX = 0.35;
 const DIMMED_EDGE = 0.2;
+/** A lane's name sits on a patch of the lane's colour, so an edge passing behind it stays legible. */
+const LANE_LABEL_CHARACTER_WIDTH = 6.8;
+const LANE_LABEL_PADDING = 4;
+const LANE_LABEL_HEIGHT = 16;
 const SIDE_ICON = 16;
 const TOP_ICON = 13;
 
 /** Each kind takes one of the identity hues, at the status band's lightness for the theme. */
-const KIND_HUE: Record<FlowKind, IdentityColorName | null> = {
+export const KIND_HUE: Record<FlowKind, IdentityColorName | null> = {
   step: null,
   user: "sky",
   agent: "violet",
@@ -68,9 +75,10 @@ const KIND_HUE: Record<FlowKind, IdentityColorName | null> = {
   code: "indigo",
   external: "pink",
   secret: "red",
+  decision: "amber",
 };
 
-const KIND_ICON: Record<FlowKind, LucideIcon> = {
+export const KIND_ICON: Record<FlowKind, LucideIcon> = {
   step: CircleDot,
   user: User,
   agent: Bot,
@@ -82,6 +90,7 @@ const KIND_ICON: Record<FlowKind, LucideIcon> = {
   code: CodeXml,
   external: Globe,
   secret: KeyRound,
+  decision: GitBranch,
 };
 
 /** A plain step that carries a tone shows the tone's icon. */
@@ -167,6 +176,16 @@ function tilePath({ box, tile }: FlowBox): string {
   return roundedRect(box.x, box.y, box.width, FLOW_TILE_STRIP, [BOX_RADIUS, BOX_RADIUS, 0, 0]);
 }
 
+function laneLabelPatch({ label, labelAt, labelAnchor }: FlowLane) {
+  const width = label.length * LANE_LABEL_CHARACTER_WIDTH + LANE_LABEL_PADDING * 2;
+  return {
+    x: labelAnchor === "middle" ? labelAt.x - width / 2 : labelAt.x - LANE_LABEL_PADDING,
+    y: labelAt.y - FLOW_EDGE_LABEL_FONT_SIZE,
+    width,
+    height: LANE_LABEL_HEIGHT,
+  };
+}
+
 /** The box in focus and the boxes one edge away from it; null when nothing is in focus. */
 function litBoxes(scene: FlowScene, focused: number): Set<number> | null {
   if (focused < 0) return null;
@@ -206,27 +225,15 @@ function FlowPainter({
   return (
     <Svg width={scene.width} height={scene.height}>
       {scene.lanes.map((lane) => (
-        <G key={lane.key}>
-          <Rect
-            x={lane.box.x}
-            y={lane.box.y}
-            width={lane.box.width}
-            height={lane.box.height}
-            rx={LANE_RADIUS}
-            fill={colors.lane}
-          />
-          <SvgText
-            x={lane.labelAt.x}
-            y={lane.labelAt.y}
-            textAnchor={lane.labelAnchor}
-            fill={colors.laneLabel}
-            fontSize={FLOW_EDGE_LABEL_FONT_SIZE}
-            fontWeight="500"
-            fontFamily={colors.font}
-          >
-            {lane.label}
-          </SvgText>
-        </G>
+        <Rect
+          key={lane.key}
+          x={lane.box.x}
+          y={lane.box.y}
+          width={lane.box.width}
+          height={lane.box.height}
+          rx={LANE_RADIUS}
+          fill={colors.lane}
+        />
       ))}
       {edges.map((edge) => {
         const active = touches(edge.from, edge.to);
@@ -244,6 +251,22 @@ function FlowPainter({
           </G>
         );
       })}
+      {scene.lanes.map((lane) => (
+        <G key={`name:${lane.key}`}>
+          <Rect {...laneLabelPatch(lane)} fill={colors.lane} />
+          <SvgText
+            x={lane.labelAt.x}
+            y={lane.labelAt.y}
+            textAnchor={lane.labelAnchor}
+            fill={colors.laneLabel}
+            fontSize={FLOW_EDGE_LABEL_FONT_SIZE}
+            fontWeight="500"
+            fontFamily={colors.font}
+          >
+            {lane.label}
+          </SvgText>
+        </G>
+      ))}
       {scene.edges.map((edge) =>
         edge.label ? (
           // The edge's verb on a pill in the card colour, over the edge.
@@ -317,7 +340,7 @@ function FlowPainter({
                 {line}
               </SvgText>
             ))}
-            {item.detail ? (
+            {item.detail || item.truncated ? (
               // Marks a box that has more to read on hover or press.
               <Circle cx={box.x + box.width - 6} cy={bodyTop + 6} r={2} fill={colors.marker} />
             ) : null}
@@ -386,10 +409,11 @@ const ThemedFlowIcons = withUnistyles(FlowIcons);
 const mapIconColor = (theme: Theme) => ({ color: theme.colors.surface1 });
 
 /**
- * A flow diagram. It is laid out for the width it is given and drawn scaled down to fit, to no
- * less than the scene's floor; below that it scrolls sideways like a wide table.
+ * A flow diagram, laid out for the width it is given and drawn at its real size. Only a flow that
+ * no layout makes narrow enough scrolls sideways, and says so under itself.
  */
 export function FlowView({ node }: { node: FlowNode }) {
+  const { t } = useTranslation();
   const [width, setWidth] = useState(0);
   const container = useRef<View>(null);
   const onScreen = useFlowOnScreen(container);
@@ -408,59 +432,54 @@ export function FlowView({ node }: { node: FlowNode }) {
   const renderPopover = useCallback(
     (index: number) => {
       const box = scene.boxes[index];
-      if (!box?.detail) return null;
+      // Past the boxes, the targets are the edge labels that are cut: the popover has the rest.
+      if (!box) {
+        const label = scene.targets[index];
+        return label ? (
+          <View style={styles.popover}>
+            <Text style={styles.detail}>{label.description}</Text>
+          </View>
+        ) : null;
+      }
+      if (!box.detail && !box.truncated) return null;
       return (
         <View style={styles.popover}>
           <Text style={styles.title}>{box.label}</Text>
-          <Text style={styles.detail}>{box.detail}</Text>
+          {box.detail ? <Text style={styles.detail}>{box.detail}</Text> : null}
         </View>
       );
     },
-    [scene.boxes],
+    [scene.boxes, scene.targets],
   );
+  const highlighted = inspected < scene.boxes.length ? inspected : -1;
   const bounds = useMemo(
     () => ({ width: scene.width, height: scene.height }),
     [scene.height, scene.width],
   );
-  const { scale } = scene;
-  const frameStyle = useMemo(
-    () => inlineUnistylesStyle({ width: scene.width * scale, height: scene.height * scale }),
-    [scale, scene.height, scene.width],
-  );
   const canvasStyle = useMemo(
-    () =>
-      inlineUnistylesStyle({
-        width: scene.width,
-        height: scene.height,
-        ...(scale === 1 ? null : { transform: [{ scale }], transformOrigin: "top left" }),
-      }),
-    [scale, scene.height, scene.width],
+    () => inlineUnistylesStyle({ width: scene.width, height: scene.height }),
+    [scene.height, scene.width],
   );
-  // The frame takes the drawn size so the chat list measures the scaled height; the canvas keeps
-  // the layout size and is shrunk about its corner, as the chat visual viewport does.
   const canvas = (
-    <View style={frameStyle}>
-      <View style={[styles.canvas, canvasStyle]}>
-        <ThemedFlowPainter
-          scene={scene}
-          highlighted={inspected}
-          marching={onScreen}
-          uniProps={mapFlowColors}
-        />
-        <ThemedFlowIcons scene={scene} highlighted={inspected} uniProps={mapIconColor} />
-        <SceneInteraction
-          targets={scene.targets}
-          bounds={bounds}
-          hitTest={hitTest}
-          inspected={inspected}
-          onSelect={select}
-          onInspect={inspect}
-          renderPopover={renderPopover}
-          clearBox
-          scale={scale}
-          testIDPrefix="chat-view-flow-node"
-        />
-      </View>
+    <View style={[styles.canvas, canvasStyle]}>
+      <ThemedFlowPainter
+        scene={scene}
+        highlighted={highlighted}
+        marching={onScreen}
+        uniProps={mapFlowColors}
+      />
+      <ThemedFlowIcons scene={scene} highlighted={highlighted} uniProps={mapIconColor} />
+      <SceneInteraction
+        targets={scene.targets}
+        bounds={bounds}
+        hitTest={hitTest}
+        inspected={inspected}
+        onSelect={select}
+        onInspect={inspect}
+        renderPopover={renderPopover}
+        clearBox
+        testIDPrefix="chat-view-flow-node"
+      />
     </View>
   );
   let body: ReactNode = null;
@@ -476,6 +495,9 @@ export function FlowView({ node }: { node: FlowNode }) {
   return (
     <View ref={container} style={styles.flow} onLayout={measure} testID="chat-view-flow">
       {body}
+      {width > 0 && scene.scrolls ? (
+        <Text style={styles.hint}>{t("message.visualization.scrollSideways")}</Text>
+      ) : null}
       {scene.lanes
         .filter((lane) => lane.label !== lane.fullLabel)
         .map((lane) => (
@@ -490,7 +512,12 @@ export function FlowView({ node }: { node: FlowNode }) {
 const styles = StyleSheet.create((theme) => ({
   flow: { alignSelf: "stretch", minWidth: 0 },
   // ltr: the scene is positioned in pixels from the left edge.
-  canvas: { direction: "ltr", position: "absolute", top: 0, left: 0 },
+  canvas: { direction: "ltr" },
+  hint: {
+    color: theme.colors.foregroundMuted,
+    fontSize: theme.fontSize.sm,
+    paddingTop: theme.spacing[1],
+  },
   icon: { position: "absolute", pointerEvents: "none" },
   popover: { gap: theme.spacing[1], maxWidth: 260, paddingVertical: theme.spacing[1] },
   title: {

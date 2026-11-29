@@ -8,6 +8,7 @@ import { FlowView } from "./flow";
 import { BadgeView, MetricView, ProgressView, TextView } from "./nodes";
 import { SequenceView } from "./sequence";
 import { TableView } from "./table";
+import { TreeView } from "./tree";
 
 type NodeOf<Type extends ViewNode["type"]> = Extract<ViewNode, { type: Type }>;
 
@@ -97,6 +98,8 @@ export function ViewNodeView({ node }: { node: ViewNode }): ReactElement {
       return <FlowView node={node} />;
     case "sequence":
       return <SequenceView node={node} />;
+    case "tree":
+      return <TreeView node={node} />;
   }
 }
 
