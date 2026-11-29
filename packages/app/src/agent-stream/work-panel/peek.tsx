@@ -1,6 +1,8 @@
 import { createContext, memo, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Text, View } from "react-native";
+import Animated, { useReducedMotion } from "react-native-reanimated";
 import { StyleSheet } from "react-native-unistyles";
+import { peekEntering, peekExiting } from "./motion";
 import type { ToolCallDetail } from "@pimi/protocol/agent-types";
 import { buildLineDiff, parseUnifiedDiff } from "@/utils/tool-call-parsers";
 
@@ -53,13 +55,18 @@ function tailLines(output: string, count: number): string[] {
 }
 
 function PeekBox({ children, fade }: { children: React.ReactNode; fade?: "top" | "bottom" }) {
+  const reduceMotion = useReducedMotion();
   return (
-    <View style={styles.box}>
+    <Animated.View
+      style={styles.box}
+      entering={reduceMotion ? undefined : peekEntering}
+      exiting={reduceMotion ? undefined : peekExiting}
+    >
       {children}
       {fade ? (
         <View pointerEvents="none" style={fade === "top" ? styles.fadeTop : styles.fadeBottom} />
       ) : null}
-    </View>
+    </Animated.View>
   );
 }
 
