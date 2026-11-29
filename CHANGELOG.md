@@ -2,6 +2,17 @@
 
 [Upstream release history and contributor credits](https://github.com/1ikeadragon/pimi/blob/9eb9f9e9fe879845e4c398b066ef03a60ecc74d9/CHANGELOG.md#0153---2026-11-06)
 
+## 0.17.78 - 2026-11-30
+
+- macOS updates open without the "Pimi couldn't be verified" prompt. The updater checks the release checksum, signature and version, then clears the download flag. Updating from 0.17.77 or older still asks once.
+- Settings → Links chooses what a click on a pull request, issue, local or web link does: open it in Review, in Pimi's browser, or in your system browser. Add your own patterns, such as `github.com/acme/*` or `localhost:3000`.
+- Clicking a pull request link opens it in Review by default.
+- The shortcuts sheet has a search field.
+- Option+Cmd+Left and Option+Cmd+Right cycle through themes.
+- The action items card pushes the chat down instead of covering it, plus other small layout fixes.
+- The composer's provider icon follows the theme.
+- Turn ids stay unique after the daemon restarts.
+
 ## 0.17.77 - 2026-11-29
 
 - New look: the Workbench theme is the default in light and dark, near-black with a pink accent, with one header bar, a denser sidebar, and new buttons, composer and settings. The old looks stay as Blush and Plum. The app icon is now near-black.
