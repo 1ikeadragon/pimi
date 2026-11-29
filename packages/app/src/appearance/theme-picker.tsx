@@ -27,7 +27,6 @@ import {
 } from "@/styles/theme";
 import { useContributedThemes } from "./provider";
 import { isPimiAndroid } from "@/utils/pimi-mobile";
-import { openExternalUrl } from "@/utils/open-external-url";
 import { ASCII_THUMBNAILS } from "./ascii-thumbnails";
 
 import { skinRadius } from "@/styles/skin";
@@ -39,7 +38,6 @@ const PICKER_THEME_OPTIONS = [
   ...THEME_OPTIONS.filter((option) => option.name !== "auto" && option.group !== "ascii"),
 ];
 const ASCII_THEME_NAMES = ASCII_THEME_OPTIONS.map((option) => option.name);
-const ASCII_ARTIST_URL = "https://x.com/alimdesigner_";
 
 const PREVIEW_ASPECT_RATIO = 16 / 9;
 
@@ -199,7 +197,6 @@ function PimiThemePicker({ bridge }: { bridge: NonNullable<DesktopHostBridge["pi
           />
         ))}
       </View>
-      <AsciiCredit />
       <Text style={styles.hint}>Applies to all Pimi windows.</Text>
       {error && (
         <Text style={styles.error} accessibilityRole="alert">
@@ -283,22 +280,7 @@ function BuiltInThemePicker() {
           />
         ))}
       </View>
-      <AsciiCredit />
     </View>
-  );
-}
-
-function openAsciiArtist() {
-  void openExternalUrl(ASCII_ARTIST_URL);
-}
-
-/** Credit for the ASCII backgrounds; opens the artist's page. Also shown in Settings > About. */
-export function AsciiCredit() {
-  const { t } = useTranslation();
-  return (
-    <Text style={styles.credit} accessibilityRole="link" onPress={openAsciiArtist}>
-      {t("settings.appearance.theme.asciiCredit")}
-    </Text>
   );
 }
 
@@ -497,7 +479,6 @@ function SystemThemePreview({
 const styles = StyleSheet.create((theme) => ({
   pimiSettings: { gap: theme.spacing[3] },
   hint: { color: theme.colors.foregroundMuted, fontSize: theme.fontSize.sm },
-  credit: { color: theme.colors.foregroundMuted, fontSize: theme.fontSize.sm },
   error: { color: theme.colors.destructive, fontSize: theme.fontSize.sm },
   // Columns fill the row: each cell is a fixed fraction of it, and the half-gap padding on every
   // cell plus the negative margin here leaves exactly one gap between neighbors.
