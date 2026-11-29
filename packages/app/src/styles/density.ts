@@ -22,10 +22,10 @@ export type DensityIconSize = IconSize;
 export const density = {
   /** A list row such as a sidebar entry. */
   rowHeight: bySizing({ touch: TOUCH_TARGET, pointer: 36 }),
-  /** A chat row in the sidebar: one line, 30px with a pointer. */
-  sidebarRowHeight: bySizing({ touch: TOUCH_TARGET, pointer: 30 }),
+  /** A chat row in the sidebar: one line, 30px with a pointer, 36px on touch (the drawer matches the desktop sidebar). */
+  sidebarRowHeight: bySizing({ touch: 36, pointer: 30 }),
   /** A project or section header in the sidebar. */
-  sidebarGroupHeight: bySizing({ touch: 34, pointer: 26 }),
+  sidebarGroupHeight: bySizing({ touch: 30, pointer: 26 }),
   /** A row in a tight group, such as the sidebar's navigation rows. Touch-sized it is a full row. */
   tightRowHeight: bySizing({ touch: TOUCH_TARGET, pointer: 28 }),
   /** A square icon-only button that sits in a row or toolbar. */

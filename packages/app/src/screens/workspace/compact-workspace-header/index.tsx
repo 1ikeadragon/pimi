@@ -1,11 +1,10 @@
-import { Fragment, useMemo, type ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { useTranslation } from "@/i18n/use-translation";
 import { CompactHeader } from "@/components/headers/compact-header";
 import {
   EXPLORER_TOGGLE_KEYS,
   WorkspaceExplorerToggle,
 } from "@/screens/workspace/workspace-explorer-toggle";
-import { WorkspaceHeaderProjectRow } from "@/screens/workspace/workspace-header-project-row";
 import {
   useWindowLayout,
   resolveWorkspaceActionPlacement,
@@ -19,13 +18,8 @@ export { MobileWorkspaceTabSwitcher } from "./tab-switcher";
 
 interface CompactWorkspaceHeaderProps {
   desktopPane?: boolean;
-  serverId: string;
-  workspaceId: string;
   isLoading: boolean;
   title: string;
-  subtitle: string;
-  isSubtitleDistinct: boolean;
-  currentBranchName: string | null;
   onToggleExplorer: () => void;
   explorerToggleLabel: string;
   explorerToggleAccessibilityState: { expanded: boolean };
@@ -45,16 +39,11 @@ export function CompactWorkspaceHeader({
   desktopPane,
   isLoading,
   title,
-  subtitle,
-  isSubtitleDistinct,
-  currentBranchName,
   onToggleExplorer,
   explorerToggleLabel,
   explorerToggleAccessibilityState,
   children,
   tabSwitcher,
-  serverId,
-  workspaceId,
   headerVariant,
   actionsActive,
   onHidePane,
@@ -62,18 +51,6 @@ export function CompactWorkspaceHeader({
 }: CompactWorkspaceHeaderProps) {
   const { t } = useTranslation();
   const actionsInBar = resolveWorkspaceActionPlacement(useWindowLayout()) === "vertical-bar";
-  const projectRow = useMemo(
-    () => (
-      <WorkspaceHeaderProjectRow
-        subtitle={subtitle}
-        isSubtitleDistinct={isSubtitleDistinct}
-        branch={currentBranchName}
-        serverId={serverId}
-        workspaceId={workspaceId}
-      />
-    ),
-    [subtitle, isSubtitleDistinct, currentBranchName, serverId, workspaceId],
-  );
   const symbols = {
     "tab-count": tabSwitcher,
     overflow: children,
@@ -121,7 +98,6 @@ export function CompactWorkspaceHeader({
           navigation="menu"
           title={title}
           titleTestID="workspace-header-title"
-          subtitle={desktopPane ? undefined : projectRow}
           loading={isLoading}
           actions={actionsInBar ? undefined : actions}
         />
