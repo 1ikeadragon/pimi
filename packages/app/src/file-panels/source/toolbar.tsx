@@ -1,6 +1,8 @@
 import { useCallback, useRef, type ReactNode } from "react";
 import { Text, View } from "react-native";
-import { Diff, FileDiff } from "lucide-react-native";
+import { Diff, FileDiff, GitBranch } from "lucide-react-native";
+import type { WorkspaceDescriptor } from "@/stores/session-store";
+import { useWorkspaceFields } from "@/stores/session-store-hooks";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { useTranslation } from "@/i18n/use-translation";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
@@ -18,9 +20,72 @@ import { languageLabel } from "./language-label";
 import { FileConflictAlert, type FileConflictAlertState } from "./conflict-alert";
 import type { FileEditorStatus } from "./editor/model";
 
+const ThemedGitBranch = withUnistyles(GitBranch);
+const branchIconMapping = (theme: Theme) => ({ color: theme.colors.foregroundExtraMuted });
+
+/** The footer's left side: the branch and blame in the editor, the file's size and lines otherwise. */
+function FooterLeft({
+  blame,
+  size,
+  lineCount,
+}: {
+  blame?: ReactNode;
+  size: number;
+  lineCount: number;
+}) {
+  if (!blame) return <FileStats size={size} lineCount={lineCount} />;
+  return (
+    <>
+      <FooterBranch />
+      {blame}
+    </>
+  );
+}
+
+function FileStats({ size, lineCount }: { size: number; lineCount: number }) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <Text
+        style={styles.whisper}
+        numberOfLines={1}
+        accessibilityLabel={t("panels.file.editor.fileSize", { size: formatFileSize(size) })}
+      >
+        {formatFileSize(size)}
+      </Text>
+      <Text
+        style={styles.whisper}
+        numberOfLines={1}
+        accessibilityLabel={t("panels.file.editor.lines", { count: lineCount })}
+      >
+        {t("panels.file.editor.lines", { count: lineCount })}
+      </Text>
+    </>
+  );
+}
+
+/** The checked-out branch at the footer's left edge, where VS Code's status bar keeps it. */
+function FooterBranch() {
+  const { serverId, workspaceId } = usePaneContext();
+  const branch = useWorkspaceFields(serverId, workspaceId, selectCurrentBranch);
+  if (!branch) return null;
+  return (
+    <View style={styles.branch} testID="file-footer-branch">
+      <ThemedGitBranch size={12} strokeWidth={1.75} uniProps={branchIconMapping} />
+      <Text style={styles.whisper} numberOfLines={1}>
+        {branch}
+      </Text>
+    </View>
+  );
+}
+
+function selectCurrentBranch(workspace: WorkspaceDescriptor) {
+  return workspace.gitRuntime?.currentBranch?.trim() || null;
+}
+
 /** The file's language, as VS Code's status bar names it. */
-function FileLanguage({ path }: { path: string }) {
-  const language = languageLabel(path);
+function FileLanguage({ path }: { path: string | null }) {
+  const language = path ? languageLabel(path) : null;
   if (!language) return null;
   return (
     <Text style={styles.whisper} numberOfLines={1} testID="file-language">
@@ -89,26 +154,7 @@ export function TextFileToolbar({
       <PaneContentToolbar testID="file-panel-bar" style={blame ? styles.footer : undefined}>
         <View style={styles.row}>
           <View style={styles.metadata}>
-            {blame ?? (
-              <>
-                <Text
-                  style={styles.whisper}
-                  numberOfLines={1}
-                  accessibilityLabel={t("panels.file.editor.fileSize", {
-                    size: formatFileSize(size),
-                  })}
-                >
-                  {formatFileSize(size)}
-                </Text>
-                <Text
-                  style={styles.whisper}
-                  numberOfLines={1}
-                  accessibilityLabel={t("panels.file.editor.lines", { count: lineCount })}
-                >
-                  {t("panels.file.editor.lines", { count: lineCount })}
-                </Text>
-              </>
-            )}
+            <FooterLeft blame={blame} size={size} lineCount={lineCount} />
           </View>
           <View
             style={styles.status}
@@ -149,7 +195,7 @@ export function TextFileToolbar({
                 Ln {cursor.line}, Col {cursor.column}
               </Text>
             ) : null}
-            {blame && target.kind === "file" ? <FileLanguage path={target.path} /> : null}
+            <FileLanguage path={blame && target.kind === "file" ? target.path : null} />
           </View>
           {view && onViewChange ? (
             <SegmentedControl
@@ -235,6 +281,7 @@ const styles = StyleSheet.create((theme) => ({
     gap: theme.spacing[2],
   },
   secondary: { color: theme.colors.foregroundMuted, fontSize: theme.fontSize.sm },
+  branch: { flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 0 },
   whisper: { color: theme.colors.foregroundExtraMuted, fontSize: theme.fontSize.sm },
   error: { color: theme.colors.palette.red[300], fontSize: theme.fontSize.sm },
   dirtyDot: {
