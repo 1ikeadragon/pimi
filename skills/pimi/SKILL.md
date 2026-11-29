@@ -52,7 +52,7 @@ A chat is one unit of work in a project: a sidebar row with its own working dire
 
 With `initialPrompt`, also pass `title` (the agent's title) and optionally `provider`, `profile`, `settings`, and `inheritContext`. The agent has no parent: it shows no card in your chat, is not archived with you, and sends you no finish notification. On another host `create_chat` opens an empty chat only; follow with `create_agent` and that `chatId` and `serverId`. Inside an Attack run, use `create_agent` instead.
 
-`background: true` hides a chat from default lists and the sidebar while its contents remain durable and accessible; omit `background` to inherit your current chat’s value (false without a caller), and override it only when the user explicitly asks. It is not accepted with `initialPrompt`.
+`background: true` hides a chat from the sidebar and from `list_chats`. Nothing is deleted, and tools still reach the chat by its `chatId`. Leave `background` out to use your current chat's value (false when the call does not come from a chat). Set it only when the user asks. It is not accepted with `initialPrompt`.
 
 Choose `baseBranch` explicitly: `origin/main` selects the remote-tracking branch; `refs/heads/main` selects local main. Bare `main` prefers local main when it exists, otherwise origin/main. Pimi retains the resolved ref for chat comparisons, even after rebasing the branch or changing its PR target.
 
@@ -68,15 +68,15 @@ Use `search_pimi_codebase` when you know what the code should do but can't name 
 
 ## Scripts
 
-Configured `pimi.json` scripts use the same supervised lifecycle from tools and the CLI.
+Scripts are the commands defined in `pimi.json`. Pimi starts each one in a terminal and tracks whether it is running. The tools and the CLI below do the same thing.
 
-**`list_scripts`** — `{ chatId }`. Lists configured scripts with lifecycle, service port, proxy URLs, health, exit code, and terminal ID.
+**`list_scripts`** — `{ chatId }`. Lists the scripts with their state (running or stopped), service port, proxy URLs, health, exit code, and terminal ID.
 
-**`start_script`** — `{ chatId, scriptName }`. Starts one configured script through Pimi's managed script launcher and returns its status metadata.
+**`start_script`** — `{ chatId, scriptName }`. Starts one script and returns the same fields `list_scripts` shows for it.
 
-**`stop_script`** — `{ chatId, scriptName }`. Stops a running script through its supervised terminal and returns the stopped status metadata.
+**`stop_script`** — `{ chatId, scriptName }`. Stops a running script and returns its fields, including the exit code.
 
-The matching CLI surface accepts either an explicit chat ID or resolves the current directory:
+The CLI takes a chat ID, or finds the chat from the current directory:
 
 ```bash
 pimi script ls [--cwd <path> | --chat <chat-id>]
@@ -96,9 +96,9 @@ pimi script stop <name> [--cwd <path> | --chat <chat-id>]
 
 `background: true` hides the agent from tabs, default lists, and your subagents track. You still get its finish notification and can address it by ID. Omit it to inherit your own value. Use it for a helper the user does not need to watch.
 
-Initial runtime settings live under `settings`: `modeId`, `thinkingOptionId`, and provider-specific `features`. Agent profiles are the preferred source for these values. For Codex speed, pass `settings: { features: { "service_tier": "<tier id>" } }` when creating the agent, using a tier id from `inspect_provider`.
+`settings` sets the agent's starting `modeId`, `thinkingOptionId`, and provider-specific `features`. When a profile fits, use the profile instead of setting these by hand. For Codex speed, pass `settings: { features: { "service_tier": "<tier id>" } }` when creating the agent, using a tier id from `inspect_provider`.
 
-`create_agent` always creates your subagent; to open a chat for the user, use `create_chat` with `initialPrompt`. On your own host, omit `chatId` to use your current chat. On another host, first list or create a chat with that `serverId`, then pass its `chatId` and the same `serverId` to `create_agent`. Placement never changes parentage.
+`create_agent` always creates your subagent; to open a chat for the user, use `create_chat` with `initialPrompt`. On your own host, omit `chatId` to use your current chat. On another host, first list or create a chat with that `serverId`, then pass its `chatId` and the same `serverId` to `create_agent`. The agent is your subagent in whichever chat you put it.
 
 Detach is an explicit user action in the subagents track, not an agent tool; it turns the subagent into a chat of its own. A child you place in an empty chat remains your subagent and is that chat's agent. A chat that already has an agent takes the child as that agent's subagent.
 
@@ -142,11 +142,11 @@ Pass the profile's id or name as `profile` to `create_agent`. The agent starts w
 
 If no profile fits, or no profiles are configured, use the provider discovery tools below. Tell the user when you fall back because no configured profile fits.
 
-**`list_providers`** — compact provider availability and modes. A custom provider from the host's `config.json` is listed under its own ID; pass that ID as the provider part of `provider/model`. An agent profile from `list_profiles` is a launch bundle, not a provider ID.
+**`list_providers`** — each provider, whether it can run, and its modes. A custom provider from the host's `config.json` is listed under its own ID; pass that ID as the provider part of `provider/model`. A profile name from `list_profiles` is not a provider ID: pass it as `profile`, not as `provider`.
 
-**`list_models`** — full model list for one provider. Use only when you need model IDs or thinking options; the list can be large.
+**`list_models`** — every model of one provider. Call it only when you need a model ID or a thinking option; the list can be long. Pass `query` to filter it.
 
-**`inspect_provider`** — compact provider capability and feature inspection. Required: `provider`; pass `cwd` when you are not in an agent-scoped session. Optional: `settings` with draft `model`, `modeId`, `thinkingOptionId`, and `features`.
+**`inspect_provider`** — the features one provider supports (for example `service_tier`) and the values each accepts. Required: `provider`; pass `cwd` when you are not in an agent-scoped session. Optional: `settings` with draft `model`, `modeId`, `thinkingOptionId`, and `features`.
 
 Only set feature IDs returned by `inspect_provider`. For Codex speed, look for `service_tier` and pass `settings: { features: { "service_tier": "<tier id>" } }` to `create_agent` or `update_agent`.
 
@@ -208,9 +208,9 @@ When you create or prompt a subagent, `notifyOnFinish` defaults to `true` and re
 Finish your turn and wait for that notification instead of polling.
 To get the answer as a message instead, set `notifyOnFinish: false` and tell the agent to reply with `send_agent_prompt` to your `agentId`. For an agent on another host, also give it your `serverId` (`self` in `list_hosts`). It can reach you only when its own `list_hosts` shows your daemon; keep the default notification when it does not.
 
-## CLI semantics
+## CLI
 
-The CLI and tools use the same ownership semantics even where their syntax differs:
+Each CLI command does the same thing as the tool with the matching name. `pimi run --chat <id>` follows the same rule as `create_agent`: the new agent is the chat's agent when the chat has none, otherwise a subagent of the chat's agent.
 
 ```bash
 pimi chat create --isolation worktree --mode branch-off --new-branch fix-x --base origin/main
@@ -245,6 +245,6 @@ pimi daemon config set <path> <value>
 
 `pimi usage` reports provider account quotas and balances, not an agent's token consumption. `pimi daemon config` edits the local daemon's `config.json` and reloads it; it does not take `--host`.
 
-Discover with `pimi --help` and `pimi <cmd> --help`.
+Run `pimi --help` and `pimi <cmd> --help` for every command and option.
 
 For product questions, setup, logs, version problems, or troubleshooting, use the **pimi-help** skill.

@@ -68,7 +68,7 @@ const COMMIT_MESSAGE_SCHEMA = z.object({
     .string()
     .min(1)
     .max(72)
-    .describe("Concise git commit message, imperative mood, no trailing period."),
+    .describe("One-line git commit message, at most 72 characters."),
 });
 
 const PULL_REQUEST_SCHEMA = z.object({
@@ -150,10 +150,14 @@ export function createGitMetadataGenerator(deps: {
         cwd,
         diffOptions: { mode: "uncommitted", includeStructured: true },
         maxPatchChars: MAX_COMMIT_PATCH_CHARS,
-        contract: "Write a concise git commit message for the changes below.",
+        contract: "Write a one-line git commit message for the changes below.",
         styleConfigKey: "commitMessage",
-        styleDefault: "Concise, imperative mood, no trailing period.",
-        jsonFieldsHint: "Return JSON only with a single field 'message'.",
+        styleDefault: [
+          'Start with a verb in the imperative ("Fix", "Add", "Remove"). Say what changed and where. No trailing period.',
+          'Example: "Fix crash in parseDate when the month is missing".',
+        ].join("\n"),
+        jsonFieldsHint:
+          "Return JSON only with a single field 'message': one line, at most 72 characters.",
       });
       const result = await generateOrFallback(
         {
@@ -176,8 +180,13 @@ export function createGitMetadataGenerator(deps: {
         maxPatchChars: MAX_PULL_REQUEST_PATCH_CHARS,
         contract: "Write a pull request title and body for the changes below.",
         styleConfigKey: "pullRequest",
-        styleDefault: "Clear, descriptive title; body explaining what changed and why.",
-        jsonFieldsHint: "Return JSON only with fields 'title' and 'body'.",
+        styleDefault: [
+          "Title: say what the pull request changes, starting with a verb. No trailing period.",
+          "Body: a short Markdown list of what changed, then one or two sentences on why. Name the files or features. Leave out anything the diff does not show.",
+          'Example title: "Add CSV export to the invoices page".',
+        ].join("\n"),
+        jsonFieldsHint:
+          "Return JSON only with fields 'title' (one line, at most 72 characters) and 'body'.",
       });
       return generateOrFallback(
         {

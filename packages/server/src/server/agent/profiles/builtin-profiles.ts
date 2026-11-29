@@ -15,7 +15,7 @@ export const BUILTIN_AGENT_PROFILES: readonly AgentProfile[] = [
     notes:
       "Reviews a change by trying to break it. Use for code review, pre-merge audits, and second opinions on a diff. Reports findings; does not edit.",
     instructions: renderTemplate("profile-adversarial-reviewer", {}),
-    builtin: { key: "adversarial-reviewer", version: 2 },
+    builtin: { key: "adversarial-reviewer", version: 3 },
   },
   {
     id: `${BUILTIN_PROFILE_ID_PREFIX}report-writer`,
@@ -25,7 +25,7 @@ export const BUILTIN_AGENT_PROFILES: readonly AgentProfile[] = [
     notes:
       "Merges the results of several agents into one report for a person. Use as the last step after parallel reviewers or investigators; put their results in its prompt.",
     instructions: renderTemplate("profile-report-writer", {}),
-    builtin: { key: "report-writer", version: 2 },
+    builtin: { key: "report-writer", version: 3 },
   },
   {
     id: `${BUILTIN_PROFILE_ID_PREFIX}investigator`,
@@ -35,7 +35,7 @@ export const BUILTIN_AGENT_PROFILES: readonly AgentProfile[] = [
     notes:
       'Finds the cause of a failure and proves it. Use for failing checks, flaky tests, regressions, and "why did this happen". Reports the cause and the smallest fix; does not make it.',
     instructions: renderTemplate("profile-investigator", {}),
-    builtin: { key: "investigator", version: 2 },
+    builtin: { key: "investigator", version: 3 },
   },
   {
     id: `${BUILTIN_PROFILE_ID_PREFIX}implementer`,
@@ -45,7 +45,7 @@ export const BUILTIN_AGENT_PROFILES: readonly AgentProfile[] = [
     notes:
       "Makes one scoped change and proves it works. Use for implementing a plan, a fix from an investigation, or a routine upgrade.",
     instructions: renderTemplate("profile-implementer", {}),
-    builtin: { key: "implementer", version: 2 },
+    builtin: { key: "implementer", version: 3 },
   },
   {
     id: `${BUILTIN_PROFILE_ID_PREFIX}attack-coordinator`,
@@ -147,7 +147,7 @@ export const BUILTIN_AGENT_PROFILES: readonly AgentProfile[] = [
     notes:
       "The Crew's thinker: hard design, planning and review. Returns a plan or a review; does not edit. Started by a chat in Crew mode.",
     instructions: renderTemplate("profile-crew-thinker", {}),
-    builtin: { key: "crew-thinker", version: 2 },
+    builtin: { key: "crew-thinker", version: 3 },
   },
   {
     id: CREW_TIER_PROFILE_IDS.worker,
@@ -159,7 +159,7 @@ export const BUILTIN_AGENT_PROFILES: readonly AgentProfile[] = [
     notes:
       "The Crew's worker: implements a well-specified brief, verifies it and reports the diff, evidence and gaps. Started by a chat in Crew mode.",
     instructions: renderTemplate("profile-crew-worker", {}),
-    builtin: { key: "crew-worker", version: 2 },
+    builtin: { key: "crew-worker", version: 3 },
   },
   {
     id: CREW_TIER_PROFILE_IDS.chore,
@@ -171,6 +171,6 @@ export const BUILTIN_AGENT_PROFILES: readonly AgentProfile[] = [
     notes:
       "The Crew's chore model: mechanical jobs that need no judgment. Started by a chat in Crew mode.",
     instructions: renderTemplate("profile-crew-chore", {}),
-    builtin: { key: "crew-chore", version: 2 },
+    builtin: { key: "crew-chore", version: 3 },
   },
 ];

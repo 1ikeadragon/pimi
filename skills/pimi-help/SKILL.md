@@ -5,11 +5,11 @@ description: Diagnose Pimi setup, hosts, providers, updates, logs, and connectiv
 
 # Pimi help
 
-Answer using the installed version and the affected host. Use the **pimi** skill when the user wants you to operate agents, chats, or automations.
+First find out which Pimi version the user runs and which machine has the problem. Use the **pimi** skill when the user wants you to operate agents, chats, or automations.
 
 ## Find the current instructions
 
-Use the local Pimi checkout when available. For an installed release, start with its release notes and check the linked setup or configuration guide. Prefer documentation for the user's version when behavior differs between releases.
+If a Pimi source checkout is on this machine, read its docs. Otherwise read the release notes for the installed version, then the guide below that matches the question.
 
 - [Pimi downloads](https://1ikeadragon.github.io/pimi/)
 - [Desktop release notes](https://github.com/1ikeadragon/pimi/releases/latest)
@@ -22,7 +22,7 @@ Use the local Pimi checkout when available. For an installed release, start with
 
 Use **Settings → About** to compare the app version with the host version. In the affected host's settings, open **Host → Full status**. A desktop install may manage a local daemon and connect to other daemons. Provider binaries, credentials, project folders, and daemon logs live on the machine that runs the selected daemon.
 
-For a remote host, identify whether the connection uses a relay, LAN, or VPN. Check which relay is configured before diagnosing pairing. Use the daemon's reported home and endpoint rather than assuming a default.
+For a remote host, find out whether the app connects through a relay, the LAN, or a VPN. For a pairing problem, check which relay is configured first. Take the home directory and endpoint from `pimi daemon status`; do not assume `~/.pimi` or the default port.
 
 ## Diagnose
 
@@ -49,4 +49,4 @@ For a desktop update, open **Settings → About → Check for updates**. For And
 
 ## Report a bug
 
-Capture the app and daemon versions, OS, install and connection methods, exact error, and a short reproduction. Read only the relevant log lines and redact credentials, pairing offers, tokens, passwords, and user code before sharing. [Pimi GitHub Issues](https://github.com/1ikeadragon/pimi/issues)
+Collect the app and daemon versions, the OS, how Pimi was installed, how the app connects, the exact error text, and the steps that trigger it. Copy only the log lines around the error. Before sharing, remove credentials, pairing offers, tokens, passwords, and the user's code. [Pimi GitHub Issues](https://github.com/1ikeadragon/pimi/issues)

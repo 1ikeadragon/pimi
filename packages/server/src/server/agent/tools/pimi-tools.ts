@@ -1341,8 +1341,7 @@ function createToolCatalog(
       "speak",
       {
         title: "Speak",
-        description:
-          "Speak text to the user via daemon-managed voice output. Blocks until playback completes.",
+        description: "Say text aloud to the user. Returns when the audio has finished playing.",
         inputSchema: {
           text: z
             .string()
@@ -1401,7 +1400,7 @@ function createToolCatalog(
       {
         title: "Suggest Pimi Review",
         description:
-          "Offer the user a button to review the changes in your current Git worktree. Use when the user asks to review the diff or when substantial changes are ready for review. Pass path when the changes are in another Git checkout, such as a repository inside the chat's folder. Include a short, concrete summary if helpful. The button opens Review only when the user clicks it.",
+          "Offer the user a button to review the changes in your current Git worktree. Call it when the user asks to review the diff, or when you finished a change that touches several files. Pass path when the changes are in another Git checkout, such as a repository inside the chat's folder. summary is one sentence on what changed, shown next to the button. The button opens Review only when the user clicks it.",
         inputSchema: PimiReviewSuggestionInput,
       },
       async ({ summary, path }) => {
@@ -1746,7 +1745,7 @@ function createToolCatalog(
           .boolean()
           .optional()
           .describe(
-            "True hides the chat from default lists and the sidebar; its contents stay durable and accessible. Omit to inherit your own visibility, and override only when the user explicitly asks. Not accepted with initialPrompt.",
+            "True hides the chat from default lists and the sidebar. Nothing is deleted: the chat still opens by ID. Omit it to use the same setting as your own chat, and set it only when the user asks. Not accepted with initialPrompt.",
           ),
         mode: z
           .enum(["branch-off", "checkout-branch", "checkout-pr"])
@@ -1967,7 +1966,7 @@ function createToolCatalog(
       title: "Create agent",
       description:
         scope === "agent"
-          ? "Starts a worker for this chat. When the user asks to open or start a new chat, call create_chat with initialPrompt instead. Creates an agent in your chat as your subagent; the user sees it as a card in this chat. Needs a focused initialPrompt. Create one per worker the user asked for, even on your own provider, and omit provider when no provider or model was named. Follow up with send_agent_prompt, and report in the chat when its completion notification arrives. Set inheritContext: true for work discussed in this chat unless the user wants an independent view. Keep the user's edit and launch constraints, use separate worktrees for parallel edits, and add the work to the Tasks board only when asked to track it. provider is a provider (codex) or provider/model (codex/gpt-5.4); omitted, it is your own. For another provider, omitting settings.modeId uses its default mode. Do not guess ids: call list_providers and list_models if unsure. For a machine the user names, call list_hosts and pass its serverId, a chatId from list_chats or create_chat there, and a provider/model from list_providers and list_models there; inheritContext, profile and cwd are this-host only."
+          ? "Starts a worker for this chat. When the user asks to open or start a new chat, call create_chat with initialPrompt instead. Creates an agent in your chat as your subagent; the user sees it as a card in this chat. initialPrompt must state the whole task: the worker starts with nothing else unless you set inheritContext. Create one per worker the user asked for, even on your own provider, and omit provider when no provider or model was named. Follow up with send_agent_prompt, and report in the chat when its completion notification arrives. Set inheritContext: true for work discussed in this chat unless the user wants an independent view. If the user said not to edit files, or named a mode, model or folder, pass that on. When two workers edit files at the same time, give each its own worktree. Add the work to the Tasks board only when asked to track it. provider is a provider (codex) or provider/model (codex/gpt-5.4, or opencode/opencode/big-pickle: OpenCode model ids contain a slash); omitted, it is your own. For another provider, omitting settings.modeId uses its default mode. Do not guess ids: call list_providers and list_models if unsure. For a machine the user names, call list_hosts and pass its serverId, a chatId from list_chats or create_chat there, and a provider/model from list_providers and list_models there; inheritContext, profile and cwd are this-host only."
           : "Create an agent. Without chatId it opens a new local chat. Needs an initialPrompt and either a provider (codex, or codex/gpt-5.4 for a model) or a profile that sets one. Omitting settings.modeId uses the provider's default mode. Do not guess ids: call list_providers and list_models if unsure. For a machine the user names, call list_hosts and pass its serverId, a chatId from list_chats or create_chat there, and a provider/model from list_providers and list_models there; inheritContext, profile and cwd are this-host only.",
       inputSchema: createAgentInputSchema,
       outputSchema: {
@@ -2362,7 +2361,7 @@ function createToolCatalog(
     {
       title: "Get agent status",
       description:
-        "Return the latest snapshot for an agent, including lifecycle state, capabilities, and pending permissions.",
+        "Return an agent's current state: its status (running, idle, error), provider, model, mode, and any permission requests waiting for an answer.",
       inputSchema: {
         agentId: z.string(),
       },
@@ -2411,7 +2410,8 @@ function createToolCatalog(
     "list_agents",
     {
       title: "List agents",
-      description: "List agents as compact metadata. Use chatId for one exact chat.",
+      description:
+        "List agents with their ID, title, provider, model, status and folder. Pass chatId to list only the agents of one chat.",
       inputSchema: {
         includeBackground: z.boolean().optional().default(false),
         includeArchived: z.boolean().optional().default(false),
@@ -2659,7 +2659,7 @@ function createToolCatalog(
     {
       title: "List scripts",
       description:
-        "List a chat's configured scripts and their lifecycle, service port, proxy URL, health, and terminal ID.",
+        "List a chat's configured scripts. Each has its state (running or stopped), service port, proxy URL, health, and terminal ID.",
       inputSchema: {
         chatId: z.string().describe("Chat ID whose configured scripts to list."),
       },
@@ -2708,7 +2708,7 @@ function createToolCatalog(
     "stop_script",
     {
       title: "Stop script",
-      description: "Stop a running script through its supervised terminal lifecycle.",
+      description: "Stop a running script. Pimi ends its process and closes its terminal.",
       inputSchema: {
         chatId: z.string().describe("Chat ID containing the running script."),
         scriptName: z.string().min(1).describe("Configured pimi.json script name to stop."),
@@ -3714,7 +3714,7 @@ function createToolCatalog(
     {
       title: "Inspect provider",
       description:
-        "Inspect compact provider capabilities for orchestration, including modes and draft feature settings. Use list_models for the full model list.",
+        "Show what one provider supports: its modes, its selected model, and the feature settings a new agent can set. Use list_models for the full model list.",
       inputSchema: inspectProviderInputSchema,
       outputSchema: {
         provider: AgentProviderEnum,
@@ -3775,7 +3775,7 @@ function createToolCatalog(
     "get_agent_activity",
     {
       title: "Get agent activity",
-      description: "Return recent agent timeline entries as a curated summary.",
+      description: "Return an agent's most recent messages and tool calls as text.",
       inputSchema: {
         agentId: z.string(),
         limit: z
@@ -3874,7 +3874,7 @@ function createToolCatalog(
     {
       title: "Respond to permission",
       description:
-        "Approve or deny a pending permission request with an AgentManager-compatible response payload. The target agent's chat records which agent answered.",
+        "Approve or deny a permission request an agent is waiting on. Get agentId and requestId from list_pending_permissions. response is { behavior: 'allow' } or { behavior: 'deny', message: 'why' }. The target agent's chat records which agent answered.",
       inputSchema: {
         agentId: z.string(),
         requestId: z.string(),

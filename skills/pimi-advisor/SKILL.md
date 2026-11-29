@@ -1,65 +1,82 @@
 ---
 name: pimi-advisor
-description: Spin up a single agent as an advisor — second opinion on the current task. Use when the user says "advisor", "second opinion", "what does X think", or wants an outside take without delegating the work itself.
+description: Ask one other agent for a second opinion on the current task. Use when the user says "advisor", "second opinion", "what does X think", or wants another agent's view without handing over the work.
 user-invocable: true
 argument-hint: "[--profile <name>] <question or topic>"
 ---
 
 # Pimi Advisor
 
-Single agent. Reads the situation you're in. Gives a judgment. You decide what to do — the advisor doesn't drive the work.
+Create one agent, ask it one question, and report its answer to the user. The advisor does not edit files and does not take over the task. You keep doing the work.
 
-Use the user's request and current conversation as input, including any arguments supplied with the skill invocation. Optional syntax: `[--profile <name>] <question or topic>`.
+Input: the user's request, this conversation, and any arguments. Optional syntax: `[--profile <name>] <question or topic>`.
 
-## Prerequisites
+## 1. Pick the advisor
 
-Read the **pimi** skill. Call `list_profiles` before choosing the advisor. Do not create the advisor until you have read the configured profiles and their `notes`.
+Read the **pimi** skill. Call `list_profiles` and read each profile's `notes` before you create the advisor.
 
-## Picking the advisor
+- The user named a profile (`--profile UI Work`): use that profile.
+- The user named a provider or model: pass it as `provider`.
+- Otherwise use the profile whose `notes` match the question: design, review, or finding a root cause. When two profiles match, use the one on a different provider than yours.
+- No profile matches: pick a provider and model with `list_providers` and `list_models`, and tell the user no profile matched.
 
-1. **User named a profile** (`--profile UI Work`) → select it by name.
-2. **Otherwise** choose the profile whose `notes` best fit the question. Match the actual work: design and approach, audit and review, or research and root-cause analysis.
-3. **Contrast helps.** When several profiles fit, prefer a different provider family from your own.
+Pass the profile's id or name as `profile` to `create_agent`.
 
-Materialize the selected profile into `create_agent` as described by the **pimi** skill. If no profile fits, use Pimi's provider discovery fallback.
+## 2. Write the briefing
 
-## The briefing
+The advisor may see only part of this chat, so the briefing must be complete without it. Write:
 
-Set `inheritContext: true` when the advisor runs on this host, so it can read this chat. The attached history may be shortened and does not define the task. Write the briefing so it stands without it:
+- The question, in one or two sentences.
+- What you already tried or ruled out, and why.
+- The paths of the files to read. Do not paste file contents.
+- What to send back: "Give me a recommendation and your reasons."
 
-- The question, sharply.
-- What you've considered and what you've ruled out.
-- Relevant files by path (don't paste — let the agent read).
-- Explicit ask: "give me a recommendation, with reasoning."
-
-End with the no-edits suffix:
+End the briefing with this exact text:
 
 ```
 This is analysis only. Do NOT edit, create, or delete any files. Do NOT write code.
 ```
 
-## Forwarded skills
+Example briefing:
 
-If the user's request contains another skill reference, such as `/unslop`, `/skill:unslop`, or `$unslop`, the user is asking the advisor to run that skill against the current task. Examples:
+```
+Should fetchPrice in src/cart.js retry with a loop or with recursion?
 
-- `/pimi-advisor /unslop` → advisor runs `/unslop` on the current diff.
-- `/pimi-advisor /unslop-risk` → advisor does an unslop-risk review.
-- `/pimi-advisor $diagnose this build failure` → advisor invokes `/diagnose`.
-- `/skill:pimi-advisor /skill:unslop` → advisor runs the `unslop` skill on the current diff in Pi.
-- `$pimi-advisor $unslop` → advisor runs the `unslop` skill on the current diff in Codex.
+Read src/cart.js lines 2-6. The recursive call passes `attempt` unchanged, so the retry never stops.
+I ruled out adding a retry library: the user wants no new dependencies.
 
-Parse the forwarded skill name from the user's request (`/<name>`, `/skill:<name>`, or `$<name>`), excluding this skill's own invocation. In the briefing, tell the advisor explicitly:
+Give me a recommendation and your reasons.
+
+This is analysis only. Do NOT edit, create, or delete any files. Do NOT write code.
+```
+
+## 3. Forwarded skills
+
+If the request names another skill (`/<name>`, `/skill:<name>`, or `$<name>`), the user wants the advisor to run that skill on the current task. Do not run it yourself.
+
+- `/pimi-advisor /unslop`: the advisor runs `unslop` on the current diff.
+- `/pimi-advisor $diagnose this build failure`: the advisor runs `diagnose` with the input "this build failure".
+- `/skill:pimi-advisor /skill:unslop` (Pi) and `$pimi-advisor $unslop` (Codex): the advisor runs `unslop` on the current diff.
+
+Take the skill name from the request, skipping this skill's own name. Put this line in the briefing:
 
 ```
 Invoke the `<name>` skill against this task. Load it the way your provider loads skills before doing anything else.
 ```
 
-Pass through any remaining arguments after the skill name as the skill's own input. The advisor — not you — runs the skill; you're still just the orchestrator handing it the work.
+Add any text after the skill name to the briefing as that skill's input.
 
-## Launch and synthesize
+## 4. Create the advisor and report
 
-Create the advisor agent via Pimi with a `[Advisor] <topic>` title and the briefing as the initial prompt. Wait for it to finish. Read its response. Synthesize for the user — the advisor's verdict + your recommendation.
+Call `create_agent` once with:
 
-## Persistent advisor
+- `title`: `[Advisor] <topic>`
+- `initialPrompt`: the briefing
+- `inheritContext: true` when the advisor runs on this host
+- `profile`, or `provider` when no profile matched
 
-If the user wants ongoing input ("keep this advisor for the next few decisions"), don't archive after the first reply. Send follow-ups when you need another take. Archive when the user says they're done, or when the topic shifts and a fresh context would serve better.
+End your turn and wait for the finish notification. Then tell the user two things: what the advisor recommended, and what you recommend. Say where you disagree with it.
+
+## Keeping the advisor
+
+If the user asks to keep the advisor for later questions, do not archive it. Ask follow-ups with `send_agent_prompt`. Archive it when the user says they are done, or when the next question is about a different topic.
