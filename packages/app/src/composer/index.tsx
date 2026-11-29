@@ -1255,6 +1255,8 @@ interface ComposerProps {
    * to tap on a phone. Accepting fills the empty composer and never sends.
    */
   suggestedPrompt?: string | null;
+  /** The suggestion opens a prompt the person finishes: accepting it adds a space to type after. */
+  suggestedPromptIsOpening?: boolean;
   /** Called once each time the composer goes from empty to holding text. */
   onStartTyping?: () => void;
   /**
@@ -1566,6 +1568,7 @@ function ComposerContentImpl({
   submitLabel,
   placeholder,
   suggestedPrompt = null,
+  suggestedPromptIsOpening = false,
   onStartTyping,
 }: ComposerContentProps) {
   const mode = resolveComposerInputMode(inputMode);
@@ -2644,9 +2647,10 @@ function ComposerContentImpl({
 
   const acceptSuggestedPrompt = useCallback(() => {
     if (!offeredPrompt) return;
-    replaceUserInput(offeredPrompt);
+    const text = suggestedPromptIsOpening ? `${offeredPrompt} ` : offeredPrompt;
+    replaceUserInput(text, { start: text.length, end: text.length });
     messageInputRef.current?.focus();
-  }, [offeredPrompt, replaceUserInput]);
+  }, [offeredPrompt, replaceUserInput, suggestedPromptIsOpening]);
 
   const handleCommandKeyPress = useCallback(
     (event: ComposerKeyPressEvent) => {

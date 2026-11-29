@@ -68,7 +68,7 @@ export function PromptSuggestionChips({
     return (
       <View style={styles.row} testID="prompt-starter-chips">
         {starters.slice(0, MAX_SUGGESTION_CHIPS).map((text) => (
-          <TextChip key={text} text={text} onPick={onPick} />
+          <TextChip key={text} text={text} opening onPick={onPick} />
         ))}
       </View>
     );
@@ -95,8 +95,17 @@ export function PromptSuggestionChips({
   );
 }
 
-function TextChip({ text, onPick }: { text: string; onPick: (text: string) => void }) {
-  const pick = useCallback(() => onPick(text), [onPick, text]);
+function TextChip({
+  text,
+  opening = false,
+  onPick,
+}: {
+  text: string;
+  /** The text opens a prompt the person finishes, so picking it adds a space to type after. */
+  opening?: boolean;
+  onPick: (text: string) => void;
+}) {
+  const pick = useCallback(() => onPick(opening ? `${text} ` : text), [onPick, opening, text]);
   return (
     <Button
       variant="secondary"

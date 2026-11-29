@@ -1832,7 +1832,7 @@ export async function createPimiDaemon(
       logger,
     }),
   });
-  nextPromptService.start();
+  await nextPromptService.start();
   const promptService = new PromptService({
     database: pimiDatabase,
     logger,

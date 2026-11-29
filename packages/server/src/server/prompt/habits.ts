@@ -67,6 +67,25 @@ export function createPromptHabitsStore(options: {
   });
 }
 
+// The suggestion a chat is showing, kept so a daemon restart does not lose it. The id is the chat's
+// agent id.
+export const StoredNextPromptSchema = z.object({ id: z.string(), text: z.string() });
+export type StoredNextPrompt = z.infer<typeof StoredNextPromptSchema>;
+
+// Rows in pimi.db: kind `prompt_next`, one per chat that has a suggestion on screen.
+export function createNextPromptStore(options: {
+  database: PimiDatabase;
+  logger: Logger;
+}): SqlRecordStore<StoredNextPrompt> {
+  return new SqlRecordStore({
+    database: options.database,
+    kind: "prompt_next",
+    schema: StoredNextPromptSchema,
+    logger: options.logger,
+    label: "next prompt",
+  });
+}
+
 export interface ModelCallCost {
   inputTokens: number;
   outputTokens: number;
