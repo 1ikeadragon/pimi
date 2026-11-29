@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { useTranslation } from "@/i18n/use-translation";
-import type { OverviewSummary } from "./model";
+import { formatDuration } from "@/utils/time";
+import type { OverviewSummary, WorkTotals } from "./model";
 
 function joinSummaryParts(parts: string[], conjunction: string): string {
   if (parts.length === 0) {
@@ -14,6 +15,26 @@ function joinSummaryParts(parts: string[], conjunction: string): string {
   }
   const firstCharacter = joined[0];
   return firstCharacter ? `${firstCharacter.toLocaleUpperCase()}${joined.slice(1)}` : joined;
+}
+
+export interface WorkLogHeader {
+  /** "Worked for 19s · 4 steps", or "Working · 2 steps" while it runs. */
+  label: string;
+  diffStat: WorkTotals["diffStat"];
+}
+
+/** The header a stretch of agent work leaves in the timeline: time taken, steps, lines changed. */
+export function useWorkLogHeader(totals: WorkTotals, isLoading: boolean): WorkLogHeader {
+  const { t } = useTranslation();
+  return useMemo(() => {
+    const lead = isLoading
+      ? t("toolCallGroup.working")
+      : t("toolCallGroup.workedFor", { duration: formatDuration(totals.elapsedMs) });
+    const steps = t(`toolCallGroup.steps.${totals.steps === 1 ? "one" : "other"}`, {
+      count: totals.steps,
+    });
+    return { label: `${lead} · ${steps}`, diffStat: totals.diffStat };
+  }, [isLoading, totals, t]);
 }
 
 /**

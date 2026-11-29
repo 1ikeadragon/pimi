@@ -1,5 +1,5 @@
 import type { MarkdownStyle } from "react-native-enriched-markdown";
-import type { Theme } from "@/styles/theme";
+import { CONTENT_LINE_HEIGHT_RATIO, type Theme } from "@/styles/theme";
 import { isWeb } from "@/constants/platform";
 
 // iOS Safari needs the prefix to override the gesture host's selection suppression.
@@ -19,25 +19,26 @@ export function createMarkdownStyles(
   const paragraph = {
     fontSize,
     fontFamily: theme.fontFamily.ui,
-    lineHeight: Math.round(fontSize * 1.4),
+    lineHeight: Math.round(fontSize * CONTENT_LINE_HEIGHT_RATIO),
     color: muted ? theme.colors.foregroundMuted : theme.colors.foreground,
     ...block,
   };
-  const heading = (scale: number) => ({
+  const heading = (scale: number, letterSpacing = 0) => ({
     ...paragraph,
     fontSize: Math.round(fontSize * scale),
     lineHeight: Math.round(fontSize * scale * 1.3),
-    fontWeight: "bold",
+    fontWeight: "600",
+    letterSpacing,
   });
   return {
     containerStyle: isWeb ? WEB_CONTAINER : undefined,
     selectionColor: theme.colors.terminal.selectionBackground,
     markdownStyle: {
       paragraph,
-      h1: heading(1.6),
-      h2: heading(1.4),
-      h3: heading(1.2),
-      h4: heading(1.1),
+      h1: heading(1.4, -0.3),
+      h2: heading(1.2, -0.2),
+      h3: heading(1.07),
+      h4: heading(1),
       h5: heading(1),
       h6: { ...heading(1), color: theme.colors.foregroundMuted },
       list: {
@@ -51,9 +52,9 @@ export function createMarkdownStyles(
       blockquote: {
         ...paragraph,
         color: `${theme.colors.foreground}cc`,
-        backgroundColor: theme.colors.surface1,
-        borderColor: theme.colors.surface2,
-        borderWidth: 3,
+        backgroundColor: "transparent",
+        borderColor: theme.colors.borderAccent,
+        borderWidth: 2,
         padding: 12,
         gapWidth: 8,
         admonitions: {
@@ -81,7 +82,7 @@ export function createMarkdownStyles(
         ...paragraph,
         fontFamily: theme.fontFamily.mono === "ui-monospace" && !isWeb ? "" : theme.fontFamily.mono,
         fontSize: theme.fontSize.code,
-        backgroundColor: theme.colors.surface2,
+        backgroundColor: theme.colors.surface1,
         borderColor: theme.colors.border,
         borderRadius: 8,
         padding: 12,
@@ -89,10 +90,10 @@ export function createMarkdownStyles(
       table: {
         ...paragraph,
         borderColor: theme.colors.border,
-        headerBackgroundColor: theme.colors.surface2,
-        headerTextColor: theme.colors.foreground,
-        rowEvenBackgroundColor: theme.colors.surface0,
-        rowOddBackgroundColor: theme.colors.surface1,
+        headerBackgroundColor: theme.colors.surface1,
+        headerTextColor: theme.colors.foregroundMuted,
+        rowEvenBackgroundColor: theme.colors.surfaceWorkspace,
+        rowOddBackgroundColor: theme.colors.surfaceWorkspace,
       },
       taskList: {
         checkedTextColor: theme.colors.foregroundMuted,

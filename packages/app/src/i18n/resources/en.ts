@@ -3354,6 +3354,12 @@ export const en = {
       one: "used {{count}} other tool",
       other: "used {{count}} other tools",
     },
+    workedFor: "Worked for {{duration}}",
+    working: "Working",
+    steps: {
+      one: "{{count}} step",
+      other: "{{count}} steps",
+    },
     pimiCalls: {
       one: "called Pimi {{count}} time",
       other: "called Pimi {{count}} times",

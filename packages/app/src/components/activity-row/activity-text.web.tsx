@@ -34,6 +34,7 @@ export const ActivityText = memo(function ActivityText({
   emphasized,
   running,
   shimmer,
+  quiet = false,
 }: ActivityTextProps) {
   useEffect(() => {
     if (shimmer) ensureShimmerKeyframes();
@@ -42,7 +43,7 @@ export const ActivityText = memo(function ActivityText({
   const settled = running && !shimmer;
   return (
     <Text style={[styles.text, shimmer && styles.shimmer]} numberOfLines={1}>
-      <Text style={styles.verb}>{verb}</Text>
+      <Text style={quiet && !emphasized ? styles.target : styles.verb}>{verb}</Text>
       {target ? (
         <Text
           style={[
@@ -62,7 +63,7 @@ const styles = StyleSheet.create((theme) => ({
   text: {
     flexShrink: 1,
     minWidth: 0,
-    fontSize: theme.fontSize.base,
+    fontSize: theme.fontSize.base - 1,
     fontWeight: theme.fontWeight.normal,
     color: theme.colors.foreground,
   },

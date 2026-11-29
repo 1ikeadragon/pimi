@@ -3,7 +3,7 @@ import { useTranslation } from "@/i18n/use-translation";
 import { Summary } from "lucide-react-native";
 import { useDisclosureHold } from "@/agent-stream/disclosure";
 import { ActivityRow } from "@/components/activity-row";
-import { useOverviewSummaryLabel } from "@/tool-calls/detail-level/overview/label";
+import { useWorkLogHeader } from "@/tool-calls/detail-level/overview/label";
 import type { CollapsedTurn } from "./model";
 
 /**
@@ -18,7 +18,8 @@ export const TurnSummaryLine = memo(function TurnSummaryLine({
   onExpandedChange: (hostId: string, expanded: boolean) => void;
 }) {
   const { t } = useTranslation();
-  const label = useOverviewSummaryLabel(turn.summary.tools) || t("turnSummary.details");
+  const header = useWorkLogHeader(turn.summary.work, false);
+  const label = turn.summary.work.steps > 0 ? header.label : t("turnSummary.details");
   const hold = useDisclosureHold();
   const toggle = useCallback(
     () => hold(() => onExpandedChange(turn.hostId, !turn.expanded)),
@@ -29,7 +30,9 @@ export const TurnSummaryLine = memo(function TurnSummaryLine({
     <ActivityRow
       testID="turn-summary"
       icon={Summary}
+      chevronLeading
       verb={label}
+      diffStat={header.diffStat}
       isExpanded={turn.expanded}
       onToggle={toggle}
       nested
