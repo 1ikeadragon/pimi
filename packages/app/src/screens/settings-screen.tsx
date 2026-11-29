@@ -79,7 +79,6 @@ import { BrowserDataSection } from "@/desktop/browser/settings/browser-data-sect
 import { IntegrationsSection } from "@/desktop/components/integrations-section";
 import { isElectronRuntime } from "@/desktop/host";
 import { openExternalUrl } from "@/utils/open-external-url";
-import { AsciiCredit } from "@/appearance/theme-picker";
 import { useDesktopAppUpdater } from "@/desktop/updates/use-desktop-app-updater";
 import { formatVersionWithPrefix } from "@/desktop/updates/desktop-updates";
 import { resolveAppVersion } from "@/utils/app-version";
@@ -473,7 +472,6 @@ function AboutSection({ appVersion, appVersionText, isDesktopApp }: AboutSection
       <View style={styles.aboutCommunity}>
         <PimiReleaseLinks />
       </View>
-      <AsciiCredit />
     </>
   );
 }
