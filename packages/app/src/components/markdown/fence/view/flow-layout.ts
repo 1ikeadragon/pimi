@@ -66,6 +66,12 @@ const RELAXATIONS = 4;
 /** How many times a rank too wide for the column is split in two before the flow scrolls. */
 const MAX_SPLITS = 12;
 /**
+ * A flow with more vertices than this (boxes, plus one per rank each edge passes) is dense: about
+ * 1ms of layout per 150 vertices for every shape tried. Flows an agent draws to be read have a
+ * few hundred at most.
+ */
+const DENSE_VERTICES = 1000;
+/**
  * Every box carries a tile in its kind's colour with the kind's icon. In a wide layout it is a
  * square on the leading side, as wide as a one-line box is tall. A compact layout is the phone's,
  * where boxes must fit side by side, so the tile becomes a strip across the top and the box grows
@@ -461,22 +467,27 @@ function orderLayers(vertices: readonly Vertex[], chains: readonly Chain[], rank
     });
     index(layer);
   };
-  const around = (rank: number) =>
-    (rank > 0 ? countCrossings(gaps[rank - 1], position) : 0) +
-    (rank < rankCount - 1 ? countCrossings(gaps[rank], position) : 0);
+  // Swapping two neighbours changes only the crossings between one's edges and the other's, so
+  // those are all that is counted: how many pairs cross with `first` placed before `second`.
+  const crossingsBetween = (first: number, second: number) => {
+    let crossings = 0;
+    for (const neighbours of [upward, downward]) {
+      for (const a of neighbours[first]) {
+        for (const b of neighbours[second]) if (position[a] > position[b]) crossings++;
+      }
+    }
+    return crossings;
+  };
   const transpose = () => {
-    layers.forEach((layer, rank) => {
+    for (const layer of layers) {
       for (let at = 0; at + 1 < layer.length; at++) {
         const [left, right] = [layer[at], layer[at + 1]];
         if (vertices[left].band !== vertices[right].band) continue;
-        const before = around(rank);
+        if (crossingsBetween(right, left) >= crossingsBetween(left, right)) continue;
         [layer[at], layer[at + 1]] = [right, left];
         [position[left], position[right]] = [at + 1, at];
-        if (around(rank) < before) continue;
-        [layer[at], layer[at + 1]] = [left, right];
-        [position[left], position[right]] = [at, at + 1];
       }
-    });
+    }
   };
   const total = () => gaps.reduce((sum, steps) => sum + countCrossings(steps, position), 0);
   let best = layers.map((layer) => layer.slice());
@@ -863,24 +874,31 @@ function stackingCost(above: Net, below: Net): number {
  */
 function assignTracks(nets: Net[]): number {
   const turning = nets.filter(({ low, high }) => high - low > 0.5);
-  const order: Net[] = [];
-  const left = new Set(turning);
-  while (left.size > 0) {
-    let pick: Net | null = null;
-    let least = Infinity;
-    for (const net of left) {
-      let score = 0;
-      for (const other of left) {
-        if (other !== net) score += stackingCost(net, other) - stackingCost(other, net);
-      }
-      if (score < least) {
-        least = score;
-        pick = net;
-      }
+  // Each net's score against the nets not yet picked: what it costs to stack it above them, less
+  // what it costs to stack it below. Every pair is costed once, and a pick is taken out of the
+  // others' scores.
+  const size = turning.length;
+  const margin = new Int32Array(size * size);
+  const score = new Int32Array(size);
+  for (let a = 0; a < size; a++) {
+    for (let b = a + 1; b < size; b++) {
+      const cost = stackingCost(turning[a], turning[b]) - stackingCost(turning[b], turning[a]);
+      margin[a * size + b] = cost;
+      margin[b * size + a] = -cost;
+      score[a] += cost;
+      score[b] -= cost;
     }
-    if (!pick) break;
-    left.delete(pick);
-    order.push(pick);
+  }
+  const order: Net[] = [];
+  const picked = new Uint8Array(size);
+  for (let picks = 0; picks < size; picks++) {
+    let pick = -1;
+    for (let at = 0; at < size; at++) {
+      if (!picked[at] && (pick < 0 || score[at] < score[pick])) pick = at;
+    }
+    picked[pick] = 1;
+    order.push(turning[pick]);
+    for (let at = 0; at < size; at++) score[at] -= margin[at * size + pick];
   }
   let count = 0;
   order.forEach((net, index) => {
@@ -1611,9 +1629,10 @@ export function buildFlowScene(flow: FlowNode, width: number): FlowScene {
   let natural: LaneMode = "none";
   if (graph.lanes.length > 0) natural = graph.staged ? "stages" : "swimlanes";
   const stacked: LaneMode = graph.lanes.length > 0 ? "stages" : "none";
+  const compactDown: Shape = { direction: "down", compact: true, lanes: natural, split: false };
   const shapes: Shape[] = [
     { direction: "down", compact: false, lanes: natural, split: false },
-    { direction: "down", compact: true, lanes: natural, split: false },
+    compactDown,
     { direction: "down", compact: true, lanes: stacked, split: true },
     { direction: "down", compact: true, lanes: stacked, split: true, terse: true },
   ];
@@ -1625,12 +1644,47 @@ export function buildFlowScene(flow: FlowNode, width: number): FlowScene {
     shapes.splice(-2, 0, { direction: "down", compact: false, lanes: stacked, split: false });
   }
   let narrowest: FlowLayout | null = null;
-  for (const shape of shapes) {
+  let queue = shapes;
+  while (queue.length > 0) {
+    const [shape, ...rest] = queue;
     const layout = layoutFlow(graph, shape, limit);
     if (naturalWidth(layout) <= limit) return paintLayout(graph, layout, width, false);
     if (!narrowest || naturalWidth(layout) < naturalWidth(narrowest)) narrowest = layout;
+    // A dense flow costs a layout's time for every shape and will scroll in all of them. It gets
+    // one more try, the plain compact downward shape, and none that lays out a rank at a time.
+    const dense = layout.vertices.length > DENSE_VERTICES;
+    queue = dense ? rest.filter((next) => next === compactDown) : rest;
   }
   return paintLayout(graph, narrowest ?? layoutFlow(graph, shapes[0], limit), width, true);
+}
+
+const UNMEASURED_SCENE: FlowScene = {
+  width: 0,
+  height: 0,
+  scrolls: false,
+  direction: "down",
+  lanes: [],
+  boxes: [],
+  edges: [],
+  targets: [],
+};
+const KEPT_SCENES = 24;
+const scenes = new Map<string, FlowScene>();
+
+/**
+ * The scene for a flow at a column width. The last few are kept by the flow's content and the
+ * width, so a flow that scrolls back into the chat, or is parsed again, is not laid out again.
+ * Nothing is laid out before the column has a width.
+ */
+export function flowSceneFor(flow: FlowNode, width: number): FlowScene {
+  if (width <= 0) return UNMEASURED_SCENE;
+  const key = `${width}\n${JSON.stringify(flow)}`;
+  let scene = scenes.get(key);
+  if (scene) scenes.delete(key);
+  else scene = buildFlowScene(flow, width);
+  scenes.set(key, scene);
+  if (scenes.size > KEPT_SCENES) scenes.delete(scenes.keys().next().value as string);
+  return scene;
 }
 
 const HIT_SLOP = 4;
