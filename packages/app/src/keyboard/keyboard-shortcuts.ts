@@ -300,6 +300,10 @@ export const SHORTCUT_HELP_ROW_ORDER: Record<ShortcutSectionId, readonly string[
 };
 
 const SHORTCUT_HELP_LABEL_KEYS: Record<string, string> = {
+  "chat-scroll-top": "settings.shortcuts.help.chatScrollTop",
+  "chat-scroll-bottom": "settings.shortcuts.help.chatScrollBottom",
+  "chat-scroll-prev-user": "settings.shortcuts.help.chatScrollPrevUser",
+  "chat-scroll-next-user": "settings.shortcuts.help.chatScrollNextUser",
   "toggle-action-items": "settings.shortcuts.help.actionItems",
   "composer-slash": "settings.shortcuts.help.composerSlash",
   "go-chats": "settings.shortcuts.help.goChats",
@@ -1116,6 +1120,55 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     // Not consumed: the composer takes focus and the slash is typed into it.
     preventDefault: false,
     help: { id: "composer-slash", section: "composer", label: "Slash command" },
+  },
+
+  {
+    id: "chat-scroll-top-cmd-up-mac",
+    action: "chat.scroll.edge",
+    combo: "Cmd+ArrowUp",
+    when: { mac: true, commandCenter: false, editable: false, terminal: false },
+    payload: { type: "delta", delta: -1 },
+    help: { id: "chat-scroll-top", section: "agent", label: "Jump to the top of the chat" },
+  },
+  {
+    id: "chat-scroll-top-ctrl-home-non-mac",
+    action: "chat.scroll.edge",
+    combo: "Ctrl+Home",
+    when: { mac: false, commandCenter: false, editable: false, terminal: false },
+    payload: { type: "delta", delta: -1 },
+    help: { id: "chat-scroll-top", section: "agent", label: "Jump to the top of the chat" },
+  },
+  {
+    id: "chat-scroll-bottom-cmd-down-mac",
+    action: "chat.scroll.edge",
+    combo: "Cmd+ArrowDown",
+    when: { mac: true, commandCenter: false, editable: false, terminal: false },
+    payload: { type: "delta", delta: 1 },
+    help: { id: "chat-scroll-bottom", section: "agent", label: "Jump to the latest message" },
+  },
+  {
+    id: "chat-scroll-bottom-ctrl-end-non-mac",
+    action: "chat.scroll.edge",
+    combo: "Ctrl+End",
+    when: { mac: false, commandCenter: false, editable: false, terminal: false },
+    payload: { type: "delta", delta: 1 },
+    help: { id: "chat-scroll-bottom", section: "agent", label: "Jump to the latest message" },
+  },
+  {
+    id: "chat-scroll-prev-user-alt-up",
+    action: "chat.scroll.user",
+    combo: "Alt+ArrowUp",
+    when: { commandCenter: false, editable: false, terminal: false },
+    payload: { type: "delta", delta: -1 },
+    help: { id: "chat-scroll-prev-user", section: "agent", label: "Previous message from you" },
+  },
+  {
+    id: "chat-scroll-next-user-alt-down",
+    action: "chat.scroll.user",
+    combo: "Alt+ArrowDown",
+    when: { commandCenter: false, editable: false, terminal: false },
+    payload: { type: "delta", delta: 1 },
+    help: { id: "chat-scroll-next-user", section: "agent", label: "Next message from you" },
   },
 
   {

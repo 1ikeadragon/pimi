@@ -6,6 +6,7 @@ import {
   focusListEdge,
   moveListFocus,
   openFocusedListRow,
+  scrollChat,
 } from "@/keyboard/focus-regions";
 import type { KeyboardActionDefinition } from "@/keyboard/keyboard-action-dispatcher";
 import type { ShortcutEffectAction } from "@/keyboard/shortcut-effect-actions";
@@ -58,6 +59,8 @@ const EFFECTS: Record<
   "sidebar.focus": focusChatList,
   "focus.cycle": (ctx, delta) => cycleFocusRegion(delta, ctx.active),
   "panel.action-items": openActionItems,
+  "chat.scroll.edge": (_ctx, delta) => scrollChat(delta === 1 ? "bottom" : "top"),
+  "chat.scroll.user": (_ctx, delta) => scrollChat(delta === 1 ? "next-user" : "prev-user"),
   "list.move": (_ctx, delta) => moveListFocus(delta),
   "list.edge": (_ctx, delta) => focusListEdge(delta === 1 ? "last" : "first"),
   "list.open": openFocusedListRow,

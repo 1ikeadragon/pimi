@@ -52,6 +52,8 @@ export type KeyboardActionId =
   | "go.automations"
   | "go.settings"
   | "panel.action-items"
+  | "chat.scroll.edge"
+  | "chat.scroll.user"
   | "list.move"
   | "list.edge"
   | "list.open"

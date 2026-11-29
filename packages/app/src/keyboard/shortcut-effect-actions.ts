@@ -6,6 +6,8 @@ export const SHORTCUT_EFFECT_ACTIONS = [
   "workspace.navigate.attention",
   "sidebar.focus",
   "focus.cycle",
+  "chat.scroll.edge",
+  "chat.scroll.user",
   "panel.action-items",
   "list.move",
   "list.edge",

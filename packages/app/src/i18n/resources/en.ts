@@ -4712,6 +4712,10 @@ export const en = {
       },
       help: {
         openProject: "Open project",
+        chatScrollTop: "Jump to the top of the chat",
+        chatScrollBottom: "Jump to the latest message",
+        chatScrollPrevUser: "Previous message from you",
+        chatScrollNextUser: "Next message from you",
         actionItems: "Action items",
         composerSlash: "Slash command",
         goChats: "Chat list",
