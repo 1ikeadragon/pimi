@@ -3,6 +3,9 @@ import { usePluginShortcutBindings } from "@/keyboard/use-plugin-shortcut-bindin
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "@/i18n/use-translation";
 import { Text, View } from "react-native";
+import { router } from "expo-router";
+import { Button } from "@/components/ui/button";
+import { buildSettingsSectionRoute } from "@/utils/host-routes";
 import { StyleSheet } from "react-native-unistyles";
 import { AdaptiveModalSheet, type SheetHeader } from "@/components/adaptive-modal-sheet";
 import { Shortcut } from "@/components/ui/shortcut";
@@ -48,9 +51,23 @@ export function KeyboardShortcutsDialog() {
   }, [open]);
 
   const handleClose = useCallback(() => setOpen(false), [setOpen]);
+  const handleCustomize = useCallback(() => {
+    setOpen(false);
+    router.push(buildSettingsSectionRoute("shortcuts"));
+  }, [setOpen]);
   const header = useMemo<SheetHeader>(
     () => ({
       title: t("settings.shortcuts.dialogTitle"),
+      actions: (
+        <Button
+          variant="ghost"
+          size="sm"
+          onPress={handleCustomize}
+          testID="keyboard-shortcuts-customize"
+        >
+          {t("settings.shortcuts.customize")}
+        </Button>
+      ),
       search: {
         onChange: setQuery,
         resetKey: Number(open),
@@ -58,7 +75,7 @@ export function KeyboardShortcutsDialog() {
         autoFocus: true,
       },
     }),
-    [open, t],
+    [handleCustomize, open, t],
   );
 
   return (
