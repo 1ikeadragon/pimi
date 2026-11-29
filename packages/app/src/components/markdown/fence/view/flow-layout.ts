@@ -13,10 +13,10 @@ import type { Box, Point } from "./scene";
 
 export type FlowDirection = "right" | "down";
 
-const FONT_SIZE = 12;
-const LINE_HEIGHT = 16;
+const FONT_SIZE = 13;
+const LINE_HEIGHT = 18;
 /** Average advance of a 12px UI-font glyph, rounded up for capitals in identifiers. */
-const CHARACTER_WIDTH = 6.8;
+const CHARACTER_WIDTH = 7.4;
 const BOX_PADDING_MAIN = 12;
 const BOX_PADDING_CROSS = 8;
 const TEXT_WIDTH = 140;
@@ -25,9 +25,9 @@ const NARROW_TEXT_WIDTH = 72;
 const MIN_BOX_WIDTH = 64;
 /** How many characters a word may run past its line before it is cut. */
 const WORD_OVERHANG = 3;
-const EDGE_LABEL_FONT_SIZE = 11;
-const EDGE_LABEL_CHARACTER_WIDTH = 6.2;
-const EDGE_LABEL_HEIGHT = 16;
+const EDGE_LABEL_FONT_SIZE = 12;
+const EDGE_LABEL_CHARACTER_WIDTH = 6.8;
+const EDGE_LABEL_HEIGHT = 18;
 const EDGE_LABEL_PADDING = 8;
 const RANK_GAP: Record<FlowDirection, number> = { right: 40, down: 32 };
 /** Between two stages: both bands' padding, the next band's header when it sits on this axis. */
@@ -55,11 +55,11 @@ const TILE_SIZE = LINE_HEIGHT + BOX_PADDING_CROSS * 2;
 const TILE_STRIP = 22;
 /**
  * The smallest scale a flow is drawn at to fit its column; below it the flow keeps this scale and
- * scrolls sideways. A judgement value, not a measured one: at 0.8 the 12px box labels draw at 9.6px
- * and the 11px edge labels at 8.8px, the smallest text that still reads on a phone. Smaller keeps
+ * scrolls sideways. A judgement value, not a measured one: at 0.9 the 13px box labels draw at 11.7px
+ * and the 12px edge labels at 10.8px, the smallest text that still reads on a phone. Smaller keeps
  * more of the graph in view and costs legibility; larger turns more graphs vertical or scrolling.
  */
-export const MIN_FIT_SCALE = 0.8;
+export const MIN_FIT_SCALE = 0.9;
 
 export { FONT_SIZE as FLOW_FONT_SIZE, LINE_HEIGHT as FLOW_LINE_HEIGHT };
 export { EDGE_LABEL_FONT_SIZE as FLOW_EDGE_LABEL_FONT_SIZE };

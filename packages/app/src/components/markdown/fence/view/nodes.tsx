@@ -106,7 +106,9 @@ export function ProgressView({ node }: { node: NodeOf<"progress"> }) {
       <View style={styles.progressHeader}>
         <Text style={styles.caption}>{node.label}</Text>
         <Text style={styles.progressValue}>
-          {node.value.toString()} / {node.max.toString()}
+          {node.max === 1
+            ? `${Math.round(node.value * 100)}%`
+            : `${node.value.toString()} / ${node.max.toString()}`}
         </Text>
       </View>
       <View style={styles.track}>
