@@ -83,6 +83,8 @@ const PIMI_APPEARANCE_VALUES: ReadonlySet<string> = new Set<PimiAppearance>([
   "system",
   "light",
   "dark",
+  "blush",
+  "plum",
   "paper",
   "sakura",
   "cel-night",

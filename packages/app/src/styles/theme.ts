@@ -1498,8 +1498,10 @@ export const COMMUNITY_THEME_OPTIONS = [
 ] as const;
 
 export const PIMI_APPEARANCE_THEMES = {
-  light: "pimiBlush",
-  dark: "pimiDark",
+  light: "light",
+  dark: "dark",
+  blush: "pimiBlush",
+  plum: "pimiDark",
   paper: "pimiPaper",
   sakura: "pimiSakura",
   "cel-night": "pimiCelNight",
