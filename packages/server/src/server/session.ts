@@ -1091,6 +1091,10 @@ export class Session {
         },
         listProviderAvailability: () => this.agentManager.listProviderAvailability(),
         listDraftFeatures: (config) => this.agentManager.listDraftFeatures(config),
+        hasRunningAgents: (provider) =>
+          this.agentManager
+            .listAgents({ includeInternal: true })
+            .some((agent) => agent.provider === provider && agent.lifecycle === "running"),
       },
       providerSnapshotManager,
       logger: this.sessionLogger,

@@ -58,6 +58,7 @@ export const en = {
     guide: "Update guide",
     update: "Update",
     updating: "Updating…",
+    agentsRunning: "Stop this provider's running agents to update.",
     updateFailed: "Update failed: {{error}}",
     updateDone: "Updated. Installed {{version}}.",
     updateStillOld: "The command finished but {{version}} is still installed.",
