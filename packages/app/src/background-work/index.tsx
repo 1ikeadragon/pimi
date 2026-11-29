@@ -141,7 +141,11 @@ function BackgroundWorkRow({
     <ComposerTrackRow opensPage={opensPage} testID={`background-work-row-${item.id}`}>
       <View style={styles.row}>
         <Text style={styles.title}>{title}</Text>
-        {command ? <Text style={styles.facts}>{command}</Text> : null}
+        {command ? (
+          <Text style={styles.command} numberOfLines={1}>
+            {command}
+          </Text>
+        ) : null}
         <Text style={styles.facts}>
           {kind} ·{" "}
           {live ? (
@@ -241,4 +245,9 @@ const styles = StyleSheet.create((theme) => ({
   row: { flexGrow: 1, flexShrink: 1, flexBasis: "auto", minWidth: 0 },
   title: { fontSize: theme.fontSize.base, color: theme.colors.foreground },
   facts: { fontSize: theme.fontSize.sm, color: theme.colors.foregroundMuted },
+  command: {
+    fontFamily: theme.fontFamily.mono,
+    fontSize: 12,
+    color: theme.colors.foregroundMuted,
+  },
 }));
