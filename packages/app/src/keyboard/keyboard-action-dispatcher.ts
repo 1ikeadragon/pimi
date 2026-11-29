@@ -66,7 +66,6 @@ export type KeyboardActionId =
   | "editor.add-next-occurrence"
   | "editor.select-all-occurrences"
   | "editor.go-to-line"
-  | "editor.go-to-symbol"
   // Command-center only: no keybind, so these are absent from route-shortcut.ts.
   | "workspace.rename"
   | "workspace.setup.show";
@@ -139,7 +138,6 @@ export type KeyboardActionDefinition =
   | { id: "editor.add-next-occurrence"; scope: KeyboardActionScope }
   | { id: "editor.select-all-occurrences"; scope: KeyboardActionScope }
   | { id: "editor.go-to-line"; scope: KeyboardActionScope }
-  | { id: "editor.go-to-symbol"; scope: KeyboardActionScope }
   | { id: "workspace.rename"; scope: KeyboardActionScope }
   | { id: "workspace.setup.show"; scope: KeyboardActionScope };
 

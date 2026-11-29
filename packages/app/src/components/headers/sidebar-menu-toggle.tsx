@@ -6,7 +6,6 @@ import { PanelLeft } from "lucide-react-native";
 import { HeaderToggleButton, headerIconSlotStyle } from "./header-toggle-button";
 import { selectIsAgentListOpen, usePanelStore } from "@/stores/panel-store";
 import { useIsCompactFormFactor } from "@/constants/layout";
-import { getShortcutOs } from "@/utils/shortcut-platform";
 import { useHasWindowChromeObstruction, useOwnsWindowChromeCorner } from "@/utils/desktop-window";
 import {
   extraMutedIconColorMapping,
@@ -58,10 +57,6 @@ function SidebarMenuToggleButton({
   const { t } = useTranslation();
   const isOpen = usePanelStore((state) => selectIsAgentListOpen(state, { isCompact: isMobile }));
   const toggleAgentListForLayout = usePanelStore((state) => state.toggleAgentListForLayout);
-  const toggleShortcutKeys = useMemo(
-    () => (getShortcutOs() === "mac" ? ["mod", "B"] : ["mod", "."]),
-    [],
-  );
 
   const handlePress = useCallback(() => {
     toggleAgentListForLayout({ isCompact: isMobile });
@@ -73,7 +68,7 @@ function SidebarMenuToggleButton({
     <HeaderToggleButton
       onPress={handlePress}
       tooltipLabel={t("shell.menu.toggleSidebar")}
-      tooltipKeys={toggleShortcutKeys}
+      tooltipAction="toggle-left-sidebar"
       tooltipSide={tooltipSide}
       testID={testID}
       nativeID={nativeID}

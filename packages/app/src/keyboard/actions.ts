@@ -61,7 +61,6 @@ export type KeyboardActionId =
   | "editor.add-next-occurrence"
   | "editor.select-all-occurrences"
   | "editor.go-to-line"
-  | "editor.go-to-symbol"
   | "shortcuts.dialog.toggle"
   | "workspace.terminal.new"
   | "workspace.new"

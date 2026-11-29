@@ -147,7 +147,6 @@ const PASSTHROUGH_DISPATCH: Record<string, KeyboardActionDefinition> = {
     scope: "workspace",
   },
   "editor.go-to-line": { id: "editor.go-to-line", scope: "workspace" },
-  "editor.go-to-symbol": { id: "editor.go-to-symbol", scope: "workspace" },
 };
 
 const SIMPLE_CALLBACKS: Record<string, ShortcutCallbackName> = {
