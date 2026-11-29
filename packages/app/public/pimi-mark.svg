@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
   <title>Pimi — a dog paw and a robotic paw</title>
-  <rect x="2" y="2" width="60" height="60" rx="13.5" fill="#3d282e"/>
+  <rect x="2" y="2" width="60" height="60" rx="13.5" fill="#100c15"/>
   <g transform="translate(6 6) scale(.81)">
     <g transform="translate(30 6) rotate(20 17.5 17) scale(.91)" fill="#e6b0bf">
       <path d="M1.8 10.2 5.4 8.7 8.3 10.4 10 14.7 8.2 17.3 4.5 18.8 1.8 16.8 .4 12.8Z M9.4 3.8 11.6 1.8 15.3 1.8 17.4 4V9.7L15.5 11.7H11.5L9.4 9.6Z M20.2 1.8H24.1L26.1 4V9.7L24.1 11.7H20.3L18.3 9.7V4Z M29.6 8.7 33.2 10.2 34.7 12.8 33.3 16.8 30.6 18.8 27 17.3 25.2 14.7 27 10.4Z"/>
