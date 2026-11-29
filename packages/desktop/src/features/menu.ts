@@ -65,6 +65,22 @@ export function reloadActiveBrowserOrWindow({
   win.webContents.reload();
 }
 
+/**
+ * Menu items that run the app's own keyboard shortcut. The renderer owns those shortcuts (they
+ * are rebindable and context-aware), so the item replays the key into the window instead of
+ * duplicating the action, and its accelerator is shown but not registered.
+ */
+function replayShortcut(
+  key: string,
+): (item: Electron.MenuItem, baseWin?: Electron.BaseWindow) => void {
+  return withBrowserWindow((win) => {
+    const modifiers: ("meta" | "control")[] = [process.platform === "darwin" ? "meta" : "control"];
+    win.webContents.sendInputEvent({ type: "keyDown", keyCode: key, modifiers });
+    win.webContents.sendInputEvent({ type: "char", keyCode: key, modifiers });
+    win.webContents.sendInputEvent({ type: "keyUp", keyCode: key, modifiers });
+  });
+}
+
 function buildApplicationMenuTemplate(
   options: ApplicationMenuOptions,
   capturing: boolean,
@@ -100,6 +116,19 @@ function buildApplicationMenuTemplate(
         ...(!isMac && options.onOpenSettings
           ? [{ label: "Settings…", accelerator: "Ctrl+,", click: options.onOpenSettings }]
           : []),
+        {
+          label: "Open Folder…",
+          accelerator: "CmdOrCtrl+O",
+          registerAccelerator: false,
+          click: replayShortcut("O"),
+        },
+        {
+          label: "Go to File…",
+          accelerator: "CmdOrCtrl+P",
+          registerAccelerator: false,
+          click: replayShortcut("P"),
+        },
+        { type: "separator" },
         {
           label: "New Window",
           accelerator: "CmdOrCtrl+Shift+N",
