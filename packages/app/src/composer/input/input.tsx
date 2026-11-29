@@ -180,6 +180,8 @@ export interface MessageInputProps {
   /** Dictation start gate from host runtime (socket connected + directory ready). */
   isReadyForDictation?: boolean;
   placeholder?: string;
+  /** Names the key that accepts the placeholder as text. Shown while the empty input has focus. */
+  acceptHintLabel?: string;
   autoFocus?: boolean;
   autoFocusKey?: string;
   disabled?: boolean;
@@ -699,6 +701,7 @@ interface ComposerTextSurfaceProps {
   focusHintVisible: boolean;
   focusInputKeys: ShortcutChord | null | undefined;
   focusHintLabel: string;
+  acceptHint: string | undefined;
 }
 
 /**
@@ -765,11 +768,17 @@ function ComposerTextSurface(props: ComposerTextSurfaceProps): React.ReactElemen
         chips={props.chips}
         autoFocus={props.autoFocus}
       />
-      <FocusHint
-        visible={props.focusHintVisible}
-        focusInputKeys={props.focusInputKeys}
-        label={props.focusHintLabel}
-      />
+      {props.acceptHint ? (
+        <Text style={styles.focusHintText} pointerEvents="none" testID="composer-accept-hint">
+          {props.acceptHint}
+        </Text>
+      ) : (
+        <FocusHint
+          visible={props.focusHintVisible}
+          focusInputKeys={props.focusInputKeys}
+          label={props.focusHintLabel}
+        />
+      )}
     </View>
   );
 }
@@ -1147,6 +1156,7 @@ interface ResolvedMessageInputProps {
   client: DaemonClient | null;
   isReadyForDictation: boolean | undefined;
   placeholder: string | undefined;
+  acceptHintLabel: string | undefined;
   autoFocus: boolean;
   autoFocusKey: string | undefined;
   disabled: boolean;
@@ -1196,6 +1206,7 @@ function resolveMessageInputProps(props: MessageInputProps): ResolvedMessageInpu
     client: props.client,
     isReadyForDictation: props.isReadyForDictation,
     placeholder: props.placeholder,
+    acceptHintLabel: props.acceptHintLabel,
     autoFocus: props.autoFocus ?? false,
     autoFocusKey: props.autoFocusKey,
     disabled: props.disabled ?? false,
@@ -1279,6 +1290,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
       client,
       isReadyForDictation,
       placeholder,
+      acceptHintLabel,
       autoFocus,
       autoFocusKey,
       disabled,
@@ -2188,6 +2200,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
             focusHintLabel={t("composer.input.focusHint", {
               shortcut: focusInputKeys ? formatShortcut(focusInputKeys[0], getShortcutOs()) : "",
             })}
+            acceptHint={isInputFocused && !value && !isFullscreen ? acceptHintLabel : undefined}
           />
         </RenderProfile>
       ),
@@ -2198,6 +2211,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
         textInputStyle,
         readOnlyTextStyle,
         placeholder,
+        acceptHintLabel,
         t,
         mode.accessibilityLabelKey,
         handleInputChange,

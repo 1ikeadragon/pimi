@@ -116,6 +116,7 @@ import { derivePendingPermissionKey, normalizeAgentSnapshot } from "@/utils/agen
 import type { WorkspaceFileOpenRequest } from "@/workspace/file-open";
 import { buildDraftAgentSetup, type ClientSlashCommand } from "@/client-slash-commands";
 import { openBrowserFromSlashCommand } from "@/desktop/browser/open-url";
+import { useNextPrompt } from "@/prompts/use-next-prompt";
 
 interface ChatAgentStateShape {
   serverId: string | null;
@@ -1673,6 +1674,7 @@ function ActiveAgentComposer({
   const paneContext = usePaneContext();
   const openInSidePane = useSettings((settings) => settings.openInSidePane);
   const { workspaceId, tabId, retargetCurrentTab } = paneContext;
+  const nextPrompt = useNextPrompt({ serverId, agentId });
   const { archiveAgent } = useArchiveAgent();
   const closeWorkspaceTab = useWorkspaceLayoutStore((state) => state.closeTab);
   const hideWorkspaceAgent = useWorkspaceLayoutStore((state) => state.hideAgent);
@@ -1781,6 +1783,8 @@ function ActiveAgentComposer({
         onMessageSent={onMessageSent}
         onClientSlashCommand={handleClientSlashCommand}
         isCompactLayout={isCompactComposerLayout}
+        suggestedPrompt={nextPrompt.text}
+        onStartTyping={nextPrompt.dismiss}
       />
     </View>
   );

@@ -49,7 +49,7 @@ const ANNOTATION_MARKER = /\[annotation \d+\]/;
 
 // Labels of chats the user did not prompt: subagents, Attack runs, and agents an automation or a
 // flow started. Their prompts repeat by construction.
-const NON_USER_LABELS = [
+export const NON_USER_LABELS = [
   PARENT_AGENT_ID_LABEL,
   ATTACK_RUN_LABEL,
   AUTOMATION_NODE_LABEL,
@@ -103,7 +103,7 @@ const USER_MESSAGES_SQL = `
   WHERE a.agent_id = ? AND r.type = 'user_message'
   ORDER BY r.seq`;
 
-function labelPath(label: string): string {
+export function labelPath(label: string): string {
   return `$.labels."${label}"`;
 }
 

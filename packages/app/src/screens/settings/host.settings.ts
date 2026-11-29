@@ -215,6 +215,11 @@ export const hostMetadataSettings = defineSettingsPage(
       title: t("settings.metadataGeneration.actionItems"),
       keywords: ["todo", "tasks", "extract", "recap"],
     },
+    {
+      id: "metadata.promptSuggestions",
+      title: t("settings.metadataGeneration.promptSuggestions"),
+      keywords: ["suggest", "ghost text", "tab", "autocomplete", "next prompt", "habits"],
+    },
   ],
 );
 

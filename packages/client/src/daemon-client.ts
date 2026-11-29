@@ -7911,6 +7911,46 @@ export class DaemonClient {
     });
   }
 
+  /** The suggested next prompt of one chat; null text when there is none. */
+  promptNextGet(options: {
+    agentId: string;
+    requestId?: string;
+  }): Promise<CorrelatedResponsePayload<"prompt.next.get.response">> {
+    return this.sendNamespacedCorrelatedSessionRequest({
+      requestId: options.requestId,
+      message: { type: "prompt.next.get.request", agentId: options.agentId },
+    });
+  }
+
+  /** Drops the chat's suggestion and stops the model call writing one. Sent when typing starts. */
+  promptNextDismiss(options: {
+    agentId: string;
+    requestId?: string;
+  }): Promise<CorrelatedResponsePayload<"prompt.next.dismiss.response">> {
+    return this.sendNamespacedCorrelatedSessionRequest({
+      requestId: options.requestId,
+      message: { type: "prompt.next.dismiss.request", agentId: options.agentId },
+    });
+  }
+
+  /** `prompt.next.update` pushes for every chat on this host. */
+  observePromptNext(
+    options: { signal?: AbortSignal } = {},
+  ): OwnedSubscription<CorrelatedResponsePayload<"session.events.set_subscription.response">> {
+    return this.observeEvents(["prompt.next.update"], options);
+  }
+
+  /** What the user usually opens a chat with in this project. */
+  promptStartersList(options: {
+    projectId: string;
+    requestId?: string;
+  }): Promise<CorrelatedResponsePayload<"prompt.starters.list.response">> {
+    return this.sendNamespacedCorrelatedSessionRequest({
+      requestId: options.requestId,
+      message: { type: "prompt.starters.list.request", projectId: options.projectId },
+    });
+  }
+
   async promptSuggestionsDismiss(options: {
     requestId?: string;
     projectId: string;

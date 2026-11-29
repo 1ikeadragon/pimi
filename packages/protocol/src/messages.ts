@@ -184,12 +184,19 @@ import {
   PromptDeleteRequestSchema,
   PromptSuggestionsListRequestSchema,
   PromptSuggestionsDismissRequestSchema,
+  PromptNextGetRequestSchema,
+  PromptNextDismissRequestSchema,
+  PromptStartersListRequestSchema,
   PromptListResponseSchema,
   PromptCreateResponseSchema,
   PromptUpdateResponseSchema,
   PromptDeleteResponseSchema,
   PromptSuggestionsListResponseSchema,
   PromptSuggestionsDismissResponseSchema,
+  PromptNextGetResponseSchema,
+  PromptNextDismissResponseSchema,
+  PromptNextUpdateSchema,
+  PromptStartersListResponseSchema,
 } from "./prompt/rpc-schemas.js";
 import {
   AttackRunStartRequestSchema,
@@ -382,6 +389,7 @@ export const PIMI_MODEL_FEATURE_KEYS = [
   "handoff",
   "actionItems",
   "recap",
+  "promptSuggestions",
 ] as const;
 
 // One optional model per Pimi model call site. A missing key means "same as the default".
@@ -397,6 +405,7 @@ const MutablePimiModelFeaturesSchema = z
     handoff: MutableStructuredGenerationProviderSchema.optional(),
     actionItems: MutableStructuredGenerationProviderSchema.optional(),
     recap: MutableStructuredGenerationProviderSchema.optional(),
+    promptSuggestions: MutableStructuredGenerationProviderSchema.optional(),
   })
   .strict();
 
@@ -413,6 +422,7 @@ const MutablePimiModelFeaturesPatchSchema = z
     handoff: MutableStructuredGenerationProviderSchema.nullable().optional(),
     actionItems: MutableStructuredGenerationProviderSchema.nullable().optional(),
     recap: MutableStructuredGenerationProviderSchema.nullable().optional(),
+    promptSuggestions: MutableStructuredGenerationProviderSchema.nullable().optional(),
   })
   .strict();
 
@@ -423,6 +433,8 @@ const MutableMetadataGenerationConfigSchema = z
     autoNaming: z.boolean(),
     // Off removes the Actions tab, header button and floating note, and stops every model call.
     actionItems: z.boolean(),
+    // Off stops the model calls and hides the suggested prompt in every composer.
+    promptSuggestions: z.boolean(),
   })
   .passthrough();
 
@@ -512,6 +524,7 @@ export const MutableDaemonConfigSchema = z
       providers: [],
       autoNaming: true,
       actionItems: true,
+      promptSuggestions: true,
     }),
     autoArchiveAfterMerge: z.boolean().default(false),
     supplyChain: PackagePolicySchema.default(DEFAULT_PACKAGE_POLICY),
@@ -570,6 +583,7 @@ export const MutableDaemonConfigPatchSchema = z
         features: MutablePimiModelFeaturesPatchSchema.optional(),
         autoNaming: z.boolean().optional(),
         actionItems: z.boolean().optional(),
+        promptSuggestions: z.boolean().optional(),
       })
       .passthrough()
       .optional(),
@@ -4174,6 +4188,7 @@ export const SessionEventSubscriptionSchema = z.enum([
   "agent.provider_subagents.update",
   "agent.background_work.update",
   "agent.action_items.update",
+  "prompt.next.update",
   "terminal_attention_required",
   "status.server_info",
   "status.daemon_config_changed",
@@ -4504,6 +4519,9 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   PromptDeleteRequestSchema,
   PromptSuggestionsListRequestSchema,
   PromptSuggestionsDismissRequestSchema,
+  PromptNextGetRequestSchema,
+  PromptNextDismissRequestSchema,
+  PromptStartersListRequestSchema,
   TaskListRequestSchema,
   TaskGetRequestSchema,
   TaskCreateRequestSchema,
@@ -8822,6 +8840,10 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   PromptDeleteResponseSchema,
   PromptSuggestionsListResponseSchema,
   PromptSuggestionsDismissResponseSchema,
+  PromptNextGetResponseSchema,
+  PromptNextDismissResponseSchema,
+  PromptNextUpdateSchema,
+  PromptStartersListResponseSchema,
   TaskListResponseSchema,
   TaskGetResponseSchema,
   TaskCreateResponseSchema,

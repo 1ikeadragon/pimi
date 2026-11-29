@@ -12,7 +12,7 @@ import { createPortal } from "react-dom";
 import { Text } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
-import { Annotation, EditorState, Prec, type Extension } from "@codemirror/state";
+import { Annotation, Compartment, EditorState, type Extension, Prec } from "@codemirror/state";
 import {
   Decoration,
   EditorView,
@@ -225,6 +225,9 @@ export const ComposerEditor = forwardRef<EditingTextInputHandle, ComposerEditorP
     const viewRef = useRef<EditorView | null>(null);
     const propsRef = useRef(props);
     propsRef.current = props;
+    // The placeholder changes while the editor lives (a suggested prompt), so it sits in a
+    // compartment that can be swapped without rebuilding the state.
+    const placeholderSlot = useRef(new Compartment()).current;
     const [mounts, setMounts] = useState<Map<HTMLElement, number>>(() => new Map());
     const mountChip = useCallback((element: HTMLElement, slot: number) => {
       setMounts((current) => new Map(current).set(element, slot));
@@ -248,7 +251,7 @@ export const ComposerEditor = forwardRef<EditingTextInputHandle, ComposerEditorP
             EditorView.lineWrapping,
             editorTheme,
             chipExtension(mountChip, unmountChip),
-            placeholderExtension(propsRef.current.placeholder),
+            placeholderSlot.of(placeholderExtension(propsRef.current.placeholder)),
             keymap.of([...defaultKeymap, ...historyKeymap]),
             EditorView.contentAttributes.of({
               "data-composer-input": "",
@@ -265,7 +268,7 @@ export const ComposerEditor = forwardRef<EditingTextInputHandle, ComposerEditorP
             composerUpdateReporter(propsRef),
           ],
         }),
-      [mountChip, unmountChip],
+      [mountChip, placeholderSlot, unmountChip],
     );
 
     useEffect(() => {
@@ -292,7 +295,13 @@ export const ComposerEditor = forwardRef<EditingTextInputHandle, ComposerEditorP
       if (!view) return;
       view.contentDOM.setAttribute("aria-label", accessibilityLabel);
       view.contentDOM.contentEditable = editable ? "true" : "false";
-    }, [accessibilityLabel, editable, placeholder]);
+    }, [accessibilityLabel, editable]);
+
+    useEffect(() => {
+      viewRef.current?.dispatch({
+        effects: placeholderSlot.reconfigure(placeholderExtension(placeholder)),
+      });
+    }, [placeholder, placeholderSlot]);
 
     useImperativeHandle(
       ref,
