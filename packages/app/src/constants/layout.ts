@@ -7,7 +7,7 @@ import { isWeb } from "@/constants/platform";
 export const FOOTER_HEIGHT = 75;
 
 // A bar of icon buttons: touch-sized it is one touch target tall, like an iOS navigation bar.
-const BAR_HEIGHT = { touch: TOUCH_TARGET, pointer: 36 };
+const BAR_HEIGHT = { touch: TOUCH_TARGET, pointer: 40 };
 
 // Shared header inner height from `md` up (excluding safe area insets and border).
 // Used by both agent header (ScreenHeader) and explorer sidebar header

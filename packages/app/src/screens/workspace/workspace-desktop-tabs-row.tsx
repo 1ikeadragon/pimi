@@ -13,7 +13,15 @@ import React, {
   type Dispatch,
   type SetStateAction,
 } from "react";
-import { Pressable, Text, View, type LayoutChangeEvent, type ScrollView } from "react-native";
+import {
+  Pressable,
+  Text,
+  View,
+  type LayoutChangeEvent,
+  type ScrollView,
+  type StyleProp,
+  type ViewStyle,
+} from "react-native";
 import { useFilePanelOpenWithMenu } from "@/file-panels";
 import {
   CopyX,
@@ -582,6 +590,8 @@ export interface WorkspaceDesktopTabsRowProps {
   onHidePane?: () => void;
   focusModeEnabled: boolean;
   onExitFocusMode: () => void;
+  /** Workspace chrome that shares this bar: the sidebar toggle before the tabs, actions after. */
+  chrome?: { leading: React.ReactNode; trailing: React.ReactNode } | null;
 }
 
 interface ResolvedWorkspaceDesktopTabsRowProps extends Omit<WorkspaceDesktopTabsRowProps, "tabs"> {
@@ -1141,6 +1151,7 @@ function ResolvedWorkspaceDesktopTabsRow({
   onHidePane,
   focusModeEnabled,
   onExitFocusMode,
+  chrome,
 }: ResolvedWorkspaceDesktopTabsRowProps) {
   const { t } = useTranslation();
   const isCompact = useIsCompactFormFactor();
@@ -1466,6 +1477,7 @@ function ResolvedWorkspaceDesktopTabsRow({
           />
         ))}
       </View>
+      <ChromeSlot chrome={chrome} side="leading" style={styles.chromeLeading} />
       <WorkspaceExitFocusModeButton
         visible={focusModeEnabled}
         onPress={onExitFocusMode}
@@ -1532,11 +1544,25 @@ function ResolvedWorkspaceDesktopTabsRow({
         onHidePane={onHidePane}
         onTogglePaneMaximized={onTogglePaneMaximized}
       />
+      <ChromeSlot chrome={chrome} side="trailing" style={styles.chromeTrailing} />
     </View>
   );
 
   return <RenderProfile id="WorkspaceDesktopTabsRow">{row}</RenderProfile>;
 }
+function ChromeSlot({
+  chrome,
+  side,
+  style,
+}: {
+  chrome: WorkspaceDesktopTabsRowProps["chrome"];
+  side: "leading" | "trailing";
+  style: StyleProp<ViewStyle>;
+}) {
+  const node = chrome ? chrome[side] : null;
+  return node ? <View style={style}>{node}</View> : null;
+}
+
 function ResolvedDesktopTabChip({
   serverId,
   workspaceId,
@@ -1692,6 +1718,18 @@ const styles = StyleSheet.create((theme) => ({
     backgroundColor: theme.colors.surfaceChrome,
   },
   tabsContainerIntegrated: { borderBottomColor: "transparent" },
+  chromeLeading: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingLeft: theme.spacing[2],
+  },
+  chromeTrailing: {
+    flexShrink: 0,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[1],
+    paddingRight: theme.spacing[2],
+  },
   tabsScroll: {
     minWidth: 0,
   },
