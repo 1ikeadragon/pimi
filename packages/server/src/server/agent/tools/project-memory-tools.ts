@@ -15,12 +15,12 @@ export function memoryRecallInstructions(policy: ProviderPimiToolsPolicy | undef
   const instructions = [];
   if (isPimiToolEnabled(policy, RECALL_PROJECT_MEMORY_TOOL)) {
     instructions.push(
-      `When prior project decisions or conventions matter, call ${RECALL_PROJECT_MEMORY_TOOL}.`,
+      `When the task depends on a decision or rule of this project that you were not told (for example which package manager or test command to use), call ${RECALL_PROJECT_MEMORY_TOOL} before you guess.`,
     );
   }
   if (isPimiToolEnabled(policy, RECALL_GLOBAL_MEMORY_TOOL)) {
     instructions.push(
-      `When preferences shared across projects matter, call ${RECALL_GLOBAL_MEMORY_TOOL}.`,
+      `When the task depends on a preference of the user that you were not told (for example how they write commit messages), call ${RECALL_GLOBAL_MEMORY_TOOL}.`,
     );
   }
   return instructions.length ? [instructions.join(" ")] : [];
