@@ -58,6 +58,7 @@ export function ProjectIconView({
 
   // At sidebar size the generated icon is a quiet colour square, not a letter tile.
   const swatch = size <= 16;
+  const boxCentered = useMemo(() => [box, FALLBACK_LAYOUT], [box]);
   const swatchStyles = useMemo(
     () => [
       box,
@@ -74,7 +75,7 @@ export function ProjectIconView({
   const fallback = useMemo(
     () =>
       swatch ? (
-        <View style={box}>
+        <View style={boxCentered}>
           <View style={swatchStyles} />
         </View>
       ) : (
@@ -82,7 +83,7 @@ export function ProjectIconView({
           <Text style={textStyles}>{initial}</Text>
         </View>
       ),
-    [box, fallbackStyles, initial, swatch, swatchStyles, textStyles],
+    [boxCentered, fallbackStyles, initial, swatch, swatchStyles, textStyles],
   );
 
   return iconDataUri ? (
