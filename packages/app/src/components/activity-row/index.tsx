@@ -26,7 +26,7 @@ import { useDetailWheelBlocker } from "./use-detail-wheel-blocker";
 /** Where a row's text starts, from the message text edge: glyph column, then the gap. */
 export const ACTIVITY_ROW_TEXT_OFFSET = 28;
 
-export type ActivityRowState = "idle" | "running" | "failed" | "canceled";
+export type ActivityRowState = "idle" | "running" | "waiting" | "failed" | "canceled";
 
 type GlyphComponent = ComponentType<{ size?: number; color?: string }>;
 
@@ -63,24 +63,41 @@ export interface ActivityRowProps {
 
 const mutedMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
 const dangerMapping = (theme: Theme) => ({ color: theme.colors.statusDanger });
+const accentMapping = (theme: Theme) => ({ color: theme.colors.accent });
+const warningMapping = (theme: Theme) => ({ color: theme.colors.statusWarning });
 const foregroundMapping = (theme: Theme) => ({ color: theme.colors.foreground });
 
-interface ThemedGlyphProps {
-  icon: GlyphComponent;
-  tone: "muted" | "danger";
-}
+type GlyphTone = "muted" | "danger" | "accent" | "warning";
 
-const mutedGlyphs = new WeakMap<GlyphComponent, GlyphComponent>();
-const dangerGlyphs = new WeakMap<GlyphComponent, GlyphComponent>();
+const TONE_MAPPING = {
+  muted: mutedMapping,
+  danger: dangerMapping,
+  accent: accentMapping,
+  warning: warningMapping,
+};
+const glyphCache: Record<GlyphTone, WeakMap<GlyphComponent, GlyphComponent>> = {
+  muted: new WeakMap(),
+  danger: new WeakMap(),
+  accent: new WeakMap(),
+  warning: new WeakMap(),
+};
 
-function themedGlyph(icon: GlyphComponent, tone: ThemedGlyphProps["tone"]): GlyphComponent {
-  const cache = tone === "muted" ? mutedGlyphs : dangerGlyphs;
+function themedGlyph(icon: GlyphComponent, tone: GlyphTone): GlyphComponent {
+  const cache = glyphCache[tone];
   const existing = cache.get(icon);
   if (existing) return existing;
-  const created = withUnistyles(icon, tone === "muted" ? mutedMapping : dangerMapping);
+  const created = withUnistyles(icon, TONE_MAPPING[tone]);
   cache.set(icon, created);
   return created;
 }
+
+const STATE_TONE: Record<ActivityRowState, GlyphTone> = {
+  idle: "muted",
+  canceled: "muted",
+  running: "accent",
+  waiting: "warning",
+  failed: "danger",
+};
 
 const ThemedChevron = withUnistyles(ChevronRight, mutedMapping);
 const ThemedOpenFile = withUnistyles(FileSymlink, mutedMapping);
@@ -328,7 +345,7 @@ export const ActivityRow = memo(function ActivityRow({
     isExpanded,
   });
 
-  const Glyph = themedGlyph(icon, failed ? "danger" : "muted");
+  const Glyph = themedGlyph(icon, STATE_TONE[state]);
   const showChevron = isInteractive && (isHovered || isNative || isCompact || isExpanded);
   const pressableStyle = usePressableStyle(inPanel, isHovered && isInteractive);
 
@@ -361,7 +378,7 @@ export const ActivityRow = memo(function ActivityRow({
             verb={verb}
             target={target}
             targetMono={targetMono}
-            emphasized={isHovered || isExpanded}
+            emphasized={isHovered || isExpanded || state === "waiting"}
             running={running}
             quiet={chevronLeading}
             shimmer={running && panelActive && !reduceMotion}

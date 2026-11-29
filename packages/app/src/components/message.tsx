@@ -25,7 +25,10 @@ import { useIsCompactFormFactor } from "@/constants/layout";
 import { isNative, isWeb } from "@/constants/platform";
 import { useRevealedText, type MarkdownPhase } from "@/hooks/use-revealed-text";
 import { CONTENT_LINE_HEIGHT_RATIO, ICON_SIZE, type Theme } from "@/styles/theme";
-import { buildToolCallPresentation } from "@/tool-calls/presentation";
+import {
+  buildToolCallPresentation,
+  type ToolCallPresentationIcon,
+} from "@/tool-calls/presentation";
 import type { TaskActivity, TodoEntry, UserMessageImageAttachment } from "@/types/stream";
 import { setAssistantMessageHeight } from "@/utils/assistant-message-height-estimate";
 import { isRenderProfileEnabled } from "@/utils/render-profiler";
@@ -34,7 +37,7 @@ import { getDefaultMarkdownClipboardEnvironment } from "@/utils/rich-clipboard-d
 import { formatDuration, formatMessageTimestamp } from "@/utils/time";
 import { resolveToolCallIcon } from "@/utils/tool-call-icon";
 import { useToolCallExpanded } from "@/tool-calls/expansion-context";
-import { RowPeek } from "@/agent-stream/work-panel/peek";
+import { LiveWaitingStepContext, RowPeek } from "@/agent-stream/work-panel/peek";
 import { useTargetAgentTitle } from "@/tool-calls/use-target-agent-title";
 import type { DaemonClient } from "@pimi/client/internal/daemon-client";
 import type { AgentMessage } from "@pimi/protocol/agent-message";
@@ -52,6 +55,7 @@ import {
   MessageSquarePlus,
   MicVocal,
   Scissors,
+  ShieldAlert,
   TriangleAlertIcon,
   XCircle,
 } from "lucide-react-native";
@@ -1271,6 +1275,24 @@ function toActivityRowState(status: ToolCallProps["status"]): ActivityRowState {
   }
 }
 
+// The step the approval card below the live panel is asking about reads "Needs approval" with a
+// shield, in the warning colour. Nothing runs, so it does not shimmer.
+function useApprovalWait(
+  itemId: string,
+  status: ToolCallProps["status"],
+  verb: string,
+  icon: ToolCallPresentationIcon,
+) {
+  const { t } = useTranslation();
+  const waitingId = useContext(LiveWaitingStepContext);
+  const waiting = waitingId === itemId && (status === "running" || status === "executing");
+  return {
+    state: waiting ? ("waiting" as const) : toActivityRowState(status),
+    verb: waiting ? t("activity.needsApproval") : verb,
+    icon: waiting ? ShieldAlert : icon,
+  };
+}
+
 function useRowPeek(
   itemId: string,
   detail: ToolCallDetail | undefined,
@@ -1533,6 +1555,7 @@ const ToolCallBase = memo(function ToolCall({
     maxDetailHeight,
   ]);
 
+  const approval = useApprovalWait(itemId, status, presentation.verb, presentation.icon);
   const shellStatus = useShellRowStatus({
     detail: presentation.detail,
     state: runState,
@@ -1554,15 +1577,15 @@ const ToolCallBase = memo(function ToolCall({
   return (
     <ActivityRow
       testID="tool-call-badge"
-      icon={presentation.icon}
-      verb={presentation.verb}
+      icon={approval.icon}
+      verb={approval.verb}
       target={presentation.target}
       targetMono={presentation.targetMono}
       diffStat={presentation.diffStat}
       meta={presentation.meta}
       peek={peek}
       status={shellStatus}
-      state={toActivityRowState(status)}
+      state={approval.state}
       isExpanded={shouldRenderInline && isExpanded}
       onToggle={presentation.canOpenDetails ? handleToggle : undefined}
       onOpenFile={handleOpenFile}

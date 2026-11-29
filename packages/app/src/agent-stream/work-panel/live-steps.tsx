@@ -8,7 +8,7 @@ import { summarizeToolCalls } from "@/tool-calls/detail-level/overview/model";
 import { OverviewToolCallGroupSheet } from "@/tool-calls/detail-level/overview/sheet";
 import { OverviewToolCallDetails } from "@/tool-calls/detail-level/overview/view";
 import { WorkPanel } from "./panel";
-import { LiveNewestStepContext } from "./peek";
+import { LiveNewestStepContext, LiveWaitingStepContext } from "./peek";
 
 /** How many steps the live panel shows: the running one and the two before it. */
 export const LIVE_WINDOW = 3;
@@ -27,11 +27,20 @@ function peekTargetId(calls: readonly GroupableItem[]): string | null {
   return calls[calls.length - 1]?.id ?? null;
 }
 
+function lastToolCallId(calls: readonly GroupableItem[]): string | null {
+  for (let i = calls.length - 1; i >= 0; i--) {
+    if (calls[i].kind !== "thought") return calls[i].id;
+  }
+  return null;
+}
+
 interface LiveStepsProps {
   run: ToolCallRun;
   /** "Show all" is on: desktop lifts the limit in place, compact opens the sheet. */
   showAll: boolean;
   isCompact: boolean;
+  /** A permission card is open: the newest tool call is what it is asking about. */
+  awaitingApproval: boolean;
   onClose: () => void;
   /** `standalone` false: a row opened here is never the run's "Show all". */
   renderCalls: (calls: readonly GroupableItem[], standalone: boolean) => ReactNode;
@@ -48,6 +57,7 @@ export const LiveSteps = memo(function LiveSteps({
   run,
   showAll,
   isCompact,
+  awaitingApproval,
   onClose,
   renderCalls,
 }: LiveStepsProps) {
@@ -56,26 +66,32 @@ export const LiveSteps = memo(function LiveSteps({
   const all = showAll && !isCompact;
   const window = useMemo(() => (all ? run.calls : run.calls.slice(-LIVE_WINDOW)), [all, run.calls]);
   const newestId = useMemo(() => peekTargetId(run.calls), [run.calls]);
+  const waitingId = useMemo(
+    () => (awaitingApproval ? lastToolCallId(run.calls) : null),
+    [awaitingApproval, run.calls],
+  );
   return (
-    <View style={styles.wrap} testID="live-tool-call-steps">
-      {all ? (
-        <OverviewToolCallDetails>{renderCalls(window, false)}</OverviewToolCallDetails>
-      ) : (
-        <LiveNewestStepContext.Provider value={newestId}>
-          <WorkPanel>{renderCalls(window, false)}</WorkPanel>
-        </LiveNewestStepContext.Provider>
-      )}
-      {isCompact ? (
-        <OverviewToolCallGroupSheet
-          visible={showAll}
-          summary={sentence}
-          icon={SHEET_ICON}
-          onClose={onClose}
-        >
-          {showAll ? renderCalls(run.calls, false) : null}
-        </OverviewToolCallGroupSheet>
-      ) : null}
-    </View>
+    <LiveWaitingStepContext.Provider value={waitingId}>
+      <View style={styles.wrap} testID="live-tool-call-steps">
+        {all ? (
+          <OverviewToolCallDetails>{renderCalls(window, false)}</OverviewToolCallDetails>
+        ) : (
+          <LiveNewestStepContext.Provider value={newestId}>
+            <WorkPanel>{renderCalls(window, false)}</WorkPanel>
+          </LiveNewestStepContext.Provider>
+        )}
+        {isCompact ? (
+          <OverviewToolCallGroupSheet
+            visible={showAll}
+            summary={sentence}
+            icon={SHEET_ICON}
+            onClose={onClose}
+          >
+            {showAll ? renderCalls(run.calls, false) : null}
+          </OverviewToolCallGroupSheet>
+        ) : null}
+      </View>
+    </LiveWaitingStepContext.Provider>
   );
 });
 

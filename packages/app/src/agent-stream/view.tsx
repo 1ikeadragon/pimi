@@ -1348,6 +1348,10 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
       expansion: toolCallExpansion,
     });
     const { liveRun, liveExpanded, summary: liveSummary, toggle: toggleLiveSteps } = live;
+    const awaitingApproval = useMemo(
+      () => pendingPermissionItems.some((perm) => perm.request.kind !== "question"),
+      [pendingPermissionItems],
+    );
     const liveStepsNode = useMemo(
       () =>
         liveRun ? (
@@ -1355,11 +1359,12 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
             run={liveRun}
             showAll={liveExpanded}
             isCompact={isMobile}
+            awaitingApproval={awaitingApproval}
             onClose={live.close}
             renderCalls={renderRunCalls}
           />
         ) : null,
-      [live.close, isMobile, liveExpanded, liveRun, renderRunCalls],
+      [live.close, isMobile, liveExpanded, liveRun, renderRunCalls, awaitingApproval],
     );
     const turnFooterStatus = useMemo(
       () => ({
@@ -1893,9 +1898,9 @@ function PermissionRequestCard({
 
   const { request } = permission;
   const isPlanRequest = request.kind === "plan";
-  const title = isPlanRequest
-    ? t("agentStream.permission.plan")
-    : (request.title ?? request.name ?? t("agentStream.permission.required"));
+  let title = request.title ?? request.name ?? t("agentStream.permission.required");
+  if (isPlanRequest) title = t("agentStream.permission.plan");
+  else if (request.detail?.type === "shell") title = t("agentStream.permission.runCommand");
   const description = request.description ?? "";
   const resolvedToolCallDetail = useMemo(
     () =>
@@ -1907,13 +1912,17 @@ function PermissionRequestCard({
     [request.detail, request.input],
   );
   const resolvedActions = useMemo((): AgentPermissionAction[] => {
+    const allowFirst = (list: AgentPermissionAction[]) => [
+      ...list.filter((a) => a.behavior !== "deny"),
+      ...list.filter((a) => a.behavior === "deny"),
+    ];
     if (request.kind === "question") {
       return [];
     }
     if (Array.isArray(request.actions) && request.actions.length > 0) {
-      return request.actions;
+      return allowFirst(request.actions);
     }
-    return [
+    return allowFirst([
       {
         id: "reject",
         label: t("agentStream.permission.deny"),
@@ -1929,7 +1938,7 @@ function PermissionRequestCard({
         behavior: "allow",
         variant: "primary",
       },
-    ];
+    ]);
   }, [isPlanRequest, request, t]);
 
   const planMarkdown = useMemo(() => {
@@ -2029,19 +2038,32 @@ function PermissionRequestCard({
           else testID = `permission-request-action-${action.id}`;
 
           return (
-            <PermissionActionButton
+            <View
               key={action.id}
-              action={action}
-              isRespondingAction={isRespondingAction}
-              isResponding={isResponding}
-              testID={testID}
-              onPress={handleActionPress}
-            />
+              style={
+                action.behavior === "deny" && !isMobile ? permissionStyles.denySlot : undefined
+              }
+            >
+              <PermissionActionButton
+                action={action}
+                isRespondingAction={isRespondingAction}
+                isResponding={isResponding}
+                testID={testID}
+                onPress={handleActionPress}
+              />
+            </View>
           );
         })}
       </View>
     ),
-    [optionsContainerStyle, resolvedActions, respondingActionId, isResponding, handleActionPress],
+    [
+      optionsContainerStyle,
+      resolvedActions,
+      respondingActionId,
+      isResponding,
+      handleActionPress,
+      isMobile,
+    ],
   );
 
   if (request.kind === "question") {
@@ -2200,6 +2222,9 @@ const permissionStyles = StyleSheet.create((theme) => ({
     marginVertical: theme.spacing[3],
     borderLeftWidth: 2,
     borderLeftColor: theme.colors.statusWarning,
+  },
+  denySlot: {
+    marginLeft: "auto",
   },
   optionsContainerColumn: {
     flexDirection: "column",
