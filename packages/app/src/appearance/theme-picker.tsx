@@ -43,13 +43,23 @@ const pimiOptions = [
   { mode: "system", label: "System", preview: "pimi-system" },
   {
     mode: "light",
-    label: "Blush",
+    label: "Light",
     preview: REGISTERED_THEMES[PIMI_APPEARANCE_THEMES.light],
   },
   {
     mode: "dark",
     label: "Dark",
     preview: REGISTERED_THEMES[PIMI_APPEARANCE_THEMES.dark],
+  },
+  {
+    mode: "blush",
+    label: "Blush",
+    preview: REGISTERED_THEMES[PIMI_APPEARANCE_THEMES.blush],
+  },
+  {
+    mode: "plum",
+    label: "Plum",
+    preview: REGISTERED_THEMES[PIMI_APPEARANCE_THEMES.plum],
   },
   {
     mode: "paper",
