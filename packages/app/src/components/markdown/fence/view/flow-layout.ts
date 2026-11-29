@@ -17,7 +17,8 @@ import type { Box, Point } from "./scene";
  *
  * Text is measured by character count, the same estimate the chart axes use, so the layout is
  * deterministic and needs no rendered text. A run of wide glyphs can overrun its box slightly.
- * Nothing is drawn scaled down: a flow too wide for its column is laid out again, narrower.
+ * A flow too wide for its column is laid out again, narrower. Only a long flow that reads
+ * rightward is drawn scaled down instead, while its text stays readable.
  */
 
 export type FlowDirection = "right" | "down";
@@ -142,6 +143,8 @@ export interface FlowScene {
   height: number;
   /** No layout fits the column, so the view scrolls sideways. */
   scrolls: boolean;
+  /** Drawn this much smaller than its coordinates say, to fit the column; 1 for real size. */
+  scale: number;
   direction: FlowDirection;
   lanes: FlowLane[];
   boxes: FlowBox[];
@@ -1613,6 +1616,7 @@ function paintLayout(
     width: round(width),
     height: round(height),
     scrolls,
+    scale: 1,
     direction: horizontal ? "right" : "down",
     lanes: lanes.filter((lane) => lane.box.width > 0 && lane.box.height > 0),
     boxes,
@@ -1621,29 +1625,9 @@ function paintLayout(
   };
 }
 
-/**
- * Lays a flow out for a column `width` wide, as the first shape that fits it. The flow's own form
- * says which way it reads, and the column says whether that way fits:
- *
- * - a long flow (a chain, a pipeline, a request path) goes rightward, then rightward with compact
- *   boxes, then downward;
- * - a broad flow (a tree, a set of branches) goes downward, then downward with compact boxes,
- *   then rightward;
- * - both end with downward compact boxes (narrower text under a tile strip), then the same with
- *   lanes stacked as stages and every rank wider than the column split in two, and last the same
- *   with edge labels cut to their shortest;
- * - a flow whose author wrote a direction keeps it, in every shape tried.
- *
- * Lanes are swimlanes until they are stacked, unless the edges already run forward through them.
- * The split shape is what a phone gets for a wide flow: lanes drawn side by side would need a
- * third of 340px each, which wraps every label to a sliver, while stacked bands each get the full
- * width and the reader only scrolls the chat, the way it already scrolls. A sideways scroll is
- * left for a flow in which one box and the edges passing it are wider than the column, and for a
- * flow written rightward that is longer than the column.
- */
-export function buildFlowScene(flow: FlowNode, width: number): FlowScene {
-  const graph = readGraph(flow);
-  const limit = width > 0 ? width : Infinity;
+/** The shapes to try for a flow, in order. */
+function shapesFor(graph: Graph) {
+  const { flow } = graph;
   let natural: LaneMode = "none";
   if (graph.lanes.length > 0) natural = graph.staged ? "stages" : "swimlanes";
   const stacked: LaneMode = graph.lanes.length > 0 ? "stages" : "none";
@@ -1665,12 +1649,45 @@ export function buildFlowScene(flow: FlowNode, width: number): FlowScene {
   else if (graph.long) shapes = [right, compactRight, down, compactDown, ...narrowDown];
   else shapes = [down, compactDown, right, ...narrowDown];
   const denseFallback = flow.direction === "right" ? compactRight : compactDown;
+  return { shapes, compactRight, denseFallback };
+}
+
+/**
+ * Lays a flow out for a column `width` wide, as the first shape that fits it. The flow's own form
+ * says which way it reads, and the column says whether that way fits:
+ *
+ * - a long flow (a chain, a pipeline, a request path) goes rightward, then rightward with compact
+ *   boxes, then the same drawn smaller to fit if its box text stays at `minFontSize` or above,
+ *   then downward;
+ * - a broad flow (a tree, a set of branches) goes downward, then downward with compact boxes,
+ *   then rightward;
+ * - both end with downward compact boxes (narrower text under a tile strip), then the same with
+ *   lanes stacked as stages and every rank wider than the column split in two, and last the same
+ *   with edge labels cut to their shortest;
+ * - a flow whose author wrote a direction keeps it, in every shape tried.
+ *
+ * Lanes are swimlanes until they are stacked, unless the edges already run forward through them.
+ * The split shape is what a phone gets for a wide flow: lanes drawn side by side would need a
+ * third of 340px each, which wraps every label to a sliver, while stacked bands each get the full
+ * width and the reader only scrolls the chat, the way it already scrolls. A sideways scroll is
+ * left for a flow in which one box and the edges passing it are wider than the column, and for a
+ * flow written rightward that is longer than the column.
+ */
+export function buildFlowScene(flow: FlowNode, width: number, minFontSize = 0): FlowScene {
+  const graph = readGraph(flow);
+  const limit = width > 0 ? width : Infinity;
+  const { shapes, compactRight, denseFallback } = shapesFor(graph);
+  const shrinks = minFontSize > 0 && !flow.direction && graph.long;
   let narrowest: FlowLayout | null = null;
   let queue = shapes;
   while (queue.length > 0) {
     const [shape, ...rest] = queue;
     const layout = layoutFlow(graph, shape, limit);
     if (naturalWidth(layout) <= limit) return paintLayout(graph, layout, width, false);
+    const scale = limit / naturalWidth(layout);
+    if (shrinks && shape === compactRight && FONT_SIZE * scale >= minFontSize) {
+      return { ...paintLayout(graph, layout, 0, false), scale };
+    }
     if (!narrowest || naturalWidth(layout) < naturalWidth(narrowest)) narrowest = layout;
     // A dense flow costs a layout's time for every shape and will scroll in all of them. It gets
     // one more try, the plain compact shape, and none that lays out a rank at a time.
@@ -1684,6 +1701,7 @@ const UNMEASURED_SCENE: FlowScene = {
   width: 0,
   height: 0,
   scrolls: false,
+  scale: 1,
   direction: "down",
   lanes: [],
   boxes: [],
@@ -1694,16 +1712,17 @@ const KEPT_SCENES = 24;
 const scenes = new Map<string, FlowScene>();
 
 /**
- * The scene for a flow at a column width. The last few are kept by the flow's content and the
+ * The scene for a flow at a column width. `minFontSize` is the smallest its box text may be drawn
+ * when it is shrunk to fit; 0 never shrinks it. The last few are kept by the flow's content and the
  * width, so a flow that scrolls back into the chat, or is parsed again, is not laid out again.
  * Nothing is laid out before the column has a width.
  */
-export function flowSceneFor(flow: FlowNode, width: number): FlowScene {
+export function flowSceneFor(flow: FlowNode, width: number, minFontSize = 0): FlowScene {
   if (width <= 0) return UNMEASURED_SCENE;
-  const key = `${width}\n${JSON.stringify(flow)}`;
+  const key = `${width}\n${minFontSize}\n${JSON.stringify(flow)}`;
   let scene = scenes.get(key);
   if (scene) scenes.delete(key);
-  else scene = buildFlowScene(flow, width);
+  else scene = buildFlowScene(flow, width, minFontSize);
   scenes.set(key, scene);
   if (scenes.size > KEPT_SCENES) scenes.delete(scenes.keys().next().value as string);
   return scene;

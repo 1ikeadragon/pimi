@@ -8,6 +8,7 @@ import { readChatVisual, type ChatVisual } from "@/chat-visuals/store";
 import { MermaidTabView } from "@/components/markdown/fence/mermaid/tab-view";
 import { FailedView, VisualRenderBoundary } from "@/components/markdown/fence/view";
 import { VegaPlot } from "@/components/markdown/fence/vega";
+import { FlowRealSizeContext } from "@/components/markdown/fence/view/flow";
 import { ViewNodeView } from "@/components/markdown/fence/view/registry";
 import { FlowRunGraphView } from "@/flows/flow-run-card";
 import { FileHtmlPreview } from "@/file-panels/html-preview";
@@ -78,7 +79,9 @@ function ChatVisualBody({
           <ChatVisualViewport>
             <View style={styles.content}>
               <VisualRenderBoundary key={visual.source} source={visual.source}>
-                <ViewNodeView node={visual.view.root} />
+                <FlowRealSizeContext.Provider value>
+                  <ViewNodeView node={visual.view.root} />
+                </FlowRealSizeContext.Provider>
               </VisualRenderBoundary>
             </View>
           </ChatVisualViewport>
