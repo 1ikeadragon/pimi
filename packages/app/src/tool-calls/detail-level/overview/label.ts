@@ -20,6 +20,8 @@ export interface WorkLogHeader {
   /** "4 steps", or "Working · 2 steps" while it runs. The turn's one duration is in its footer. */
   label: string;
   diffStat: WorkTotals["diffStat"];
+  /** "1 failed" in the danger colour, or undefined when nothing failed. */
+  failed: string | undefined;
 }
 
 /** The header a stretch of agent work leaves in the timeline: time taken, steps, lines changed. */
@@ -30,7 +32,9 @@ export function useWorkLogHeader(totals: WorkTotals, isLoading: boolean): WorkLo
       count: totals.steps,
     });
     const label = isLoading ? `${t("toolCallGroup.working")} · ${steps}` : steps;
-    return { label, diffStat: totals.diffStat };
+    const failed =
+      totals.failed > 0 ? t("agentStream.working.failed", { count: totals.failed }) : undefined;
+    return { label, diffStat: totals.diffStat, failed };
   }, [isLoading, totals, t]);
 }
 

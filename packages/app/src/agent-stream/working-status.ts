@@ -1,5 +1,5 @@
 import type { TFunction } from "i18next";
-import { describeToolCall, type GroupableItem } from "@/tool-calls/detail-level/grouping";
+import type { GroupableItem } from "@/tool-calls/detail-level/grouping";
 import { summarizeWork } from "@/tool-calls/detail-level/overview/model";
 import type { StreamItem } from "@/types/stream";
 
@@ -99,9 +99,6 @@ export interface LiveRunSummary {
 
 /** What the status line counts of the run it owns: tool calls (the sealed header's rule), and the failed ones. */
 export function summarizeLiveRun(calls: readonly GroupableItem[]): LiveRunSummary {
-  let failedCount = 0;
-  for (const call of calls) {
-    if (call.kind === "tool_call" && describeToolCall(call).status === "failed") failedCount += 1;
-  }
-  return { stepCount: summarizeWork(calls).steps, failedCount };
+  const { steps, failed } = summarizeWork(calls);
+  return { stepCount: steps, failedCount: failed };
 }

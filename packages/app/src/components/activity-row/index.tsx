@@ -51,6 +51,8 @@ export interface ActivityRowProps {
   diffStat?: { additions: number; deletions: number };
   /** Replaces the trailing text, the failed and stopped labels included. */
   status?: ReactNode;
+  /** "1 failed" after the diff stat in the danger colour; a header keeps it though a later step fixed it. */
+  failedText?: string;
   state?: ActivityRowState;
   isExpanded: boolean;
   /** A work-log header: a turning chevron leads in the glyph slot and the text rests muted. */
@@ -131,11 +133,13 @@ const TrailingMeta = memo(function TrailingMeta({
   text,
   failed,
   fade,
+  failedText,
 }: {
   diffStat: ActivityRowProps["diffStat"];
   text: string | undefined;
   failed: boolean;
   fade: boolean;
+  failedText: string | undefined;
 }) {
   return (
     <>
@@ -144,6 +148,7 @@ const TrailingMeta = memo(function TrailingMeta({
           <DiffStat additions={diffStat.additions} deletions={diffStat.deletions} />
         </View>
       ) : null}
+      {failedText ? <MetaLabel text={failedText} failed fade={false} /> : null}
       {text ? <MetaLabel text={text} failed={failed} fade={fade} /> : null}
     </>
   );
@@ -156,6 +161,7 @@ function RowTrailing({
   failed,
   status,
   fade,
+  failedText,
 }: {
   inPanel: boolean;
   diffStat: ActivityRowProps["diffStat"];
@@ -163,6 +169,7 @@ function RowTrailing({
   failed: boolean;
   status: ReactNode;
   fade: boolean;
+  failedText: string | undefined;
 }) {
   return (
     <>
@@ -172,6 +179,7 @@ function RowTrailing({
         text={status ? undefined : text}
         failed={failed}
         fade={fade}
+        failedText={failedText}
       />
       {status ? <View style={styles.meta}>{status}</View> : null}
     </>
@@ -374,6 +382,7 @@ export const ActivityRow = memo(function ActivityRow({
   peek,
   diffStat,
   status,
+  failedText,
   state = "idle",
   isExpanded,
   nested,
@@ -469,6 +478,7 @@ export const ActivityRow = memo(function ActivityRow({
             failed={failed}
             status={status}
             fade={justFinished}
+            failedText={failedText}
           />
           <RowChevron
             visible={showChevron}

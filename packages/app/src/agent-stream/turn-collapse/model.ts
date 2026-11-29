@@ -81,6 +81,7 @@ function isSameTurn(a: CollapsedTurn, b: CollapsedTurn): boolean {
   return (
     a.expanded === b.expanded &&
     a.summary.work.steps === b.summary.work.steps &&
+    a.summary.work.failed === b.summary.work.failed &&
     a.summary.work.diffStat?.additions === b.summary.work.diffStat?.additions &&
     a.summary.work.diffStat?.deletions === b.summary.work.diffStat?.deletions &&
     hasSameCounts(countsA, countsB) &&
