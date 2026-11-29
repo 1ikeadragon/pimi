@@ -695,8 +695,8 @@ const styles = StyleSheet.create((theme) => ({
     flexDirection: "row",
     alignItems: "flex-start",
     gap: theme.spacing[2],
-    paddingVertical: theme.spacing[2],
-    minHeight: 36,
+    paddingVertical: theme.spacing[1.5],
+    minHeight: 30,
   },
   mark: {
     width: 18,
@@ -707,7 +707,7 @@ const styles = StyleSheet.create((theme) => ({
   rowText: { flex: 1, minWidth: 0 },
   itemText: {
     color: theme.colors.foreground,
-    fontSize: theme.fontSize.base,
+    fontSize: theme.fontSize.base - 1,
   },
   itemTextDone: {
     color: theme.colors.foregroundMuted,
@@ -740,8 +740,10 @@ const styles = StyleSheet.create((theme) => ({
   },
   groupTitle: {
     color: theme.colors.foregroundMuted,
-    fontSize: theme.fontSize.sm,
+    fontSize: theme.fontSize.sm - 1,
     fontWeight: theme.fontWeight.medium,
+    letterSpacing: 0.5,
+    textTransform: "uppercase",
   },
   footer: {
     flexDirection: "row",

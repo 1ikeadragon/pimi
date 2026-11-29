@@ -283,9 +283,9 @@ const styles = StyleSheet.create((theme) => ({
     paddingHorizontal: theme.spacing[3],
     paddingVertical: theme.spacing[2],
     borderWidth: theme.borderWidth[1],
-    borderRadius: theme.borderRadius.lg,
+    borderRadius: theme.borderRadius.xl,
     borderColor: theme.colors.border,
-    backgroundColor: theme.colors.surface1,
+    backgroundColor: theme.colors.surfaceRaised,
     gap: theme.spacing[2],
   },
   // One control-height row plus the vertical padding, so the card does not move when a count resolves.

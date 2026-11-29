@@ -1846,7 +1846,8 @@ const styles = StyleSheet.create((theme) => ({
   },
   composerTitle: {
     fontSize: theme.fontSize["2xl"],
-    fontWeight: theme.fontWeight.normal,
+    fontWeight: theme.fontWeight.medium,
+    letterSpacing: -0.3,
     color: theme.colors.foreground,
   },
   composerHint: {
