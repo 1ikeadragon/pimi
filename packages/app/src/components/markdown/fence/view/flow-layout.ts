@@ -297,6 +297,11 @@ interface Graph {
   laneOf: number[];
   /** Every edge runs forward through the lanes as declared, so lanes can be stages of the flow. */
   staged: boolean;
+  /**
+   * More ranks from first box to last than boxes in the widest rank: a chain or a pipeline, which
+   * reads along a line. A tree or a set of branches is at least as broad as it is long.
+   */
+  long: boolean;
 }
 
 function readGraph(flow: FlowNode): Graph {
@@ -319,7 +324,15 @@ function readGraph(flow: FlowNode): Graph {
     plain.every(([from, to], index) =>
       back.has(index) ? laneOf[to] <= laneOf[from] : laneOf[from] <= laneOf[to],
     );
-  return { flow, edges, lanes, laneOf, staged };
+  const forward = plain.map(([from, to], index) =>
+    back.has(index) ? ([to, from] as const) : ([from, to] as const),
+  );
+  const perRank: number[] = [];
+  for (const rank of rankNodes(flow.nodes.length, forward, null)) {
+    perRank[rank] = (perRank[rank] ?? 0) + 1;
+  }
+  const long = perRank.length > Math.max(0, ...perRank);
+  return { flow, edges, lanes, laneOf, staged, long };
 }
 
 /**
@@ -1609,19 +1622,24 @@ function paintLayout(
 }
 
 /**
- * Lays a flow out for a column `width` wide, as the first of these that fits it:
+ * Lays a flow out for a column `width` wide, as the first shape that fits it. The flow's own form
+ * says which way it reads, and the column says whether that way fits:
  *
- * 1. rightward, unless the author asked for down;
- * 2. downward;
- * 3. downward with compact boxes: narrower text under a tile strip;
- * 4. the same with lanes stacked as stages and every rank wider than the column split in two;
- * 5. the same with edge labels cut to their shortest.
+ * - a long flow (a chain, a pipeline, a request path) goes rightward, then rightward with compact
+ *   boxes, then downward;
+ * - a broad flow (a tree, a set of branches) goes downward, then downward with compact boxes,
+ *   then rightward;
+ * - both end with downward compact boxes (narrower text under a tile strip), then the same with
+ *   lanes stacked as stages and every rank wider than the column split in two, and last the same
+ *   with edge labels cut to their shortest;
+ * - a flow whose author wrote a direction keeps it, in every shape tried.
  *
- * Lanes are swimlanes in 1 to 3 unless the edges already run forward through them. Step 4 is what
- * a phone gets for a wide flow: lanes drawn side by side would need a third of 340px each, which
- * wraps every label to a sliver, while stacked bands each get the full width and the reader only
- * scrolls the chat, the way it already scrolls. A sideways scroll is left for a flow in which one
- * box and the edges passing it are wider than the column.
+ * Lanes are swimlanes until they are stacked, unless the edges already run forward through them.
+ * The split shape is what a phone gets for a wide flow: lanes drawn side by side would need a
+ * third of 340px each, which wraps every label to a sliver, while stacked bands each get the full
+ * width and the reader only scrolls the chat, the way it already scrolls. A sideways scroll is
+ * left for a flow in which one box and the edges passing it are wider than the column, and for a
+ * flow written rightward that is longer than the column.
  */
 export function buildFlowScene(flow: FlowNode, width: number): FlowScene {
   const graph = readGraph(flow);
@@ -1629,20 +1647,24 @@ export function buildFlowScene(flow: FlowNode, width: number): FlowScene {
   let natural: LaneMode = "none";
   if (graph.lanes.length > 0) natural = graph.staged ? "stages" : "swimlanes";
   const stacked: LaneMode = graph.lanes.length > 0 ? "stages" : "none";
-  const compactDown: Shape = { direction: "down", compact: true, lanes: natural, split: false };
-  const shapes: Shape[] = [
-    { direction: "down", compact: false, lanes: natural, split: false },
-    compactDown,
+  const right: Shape = { direction: "right", compact: false, lanes: natural, split: false };
+  const compactRight: Shape = { ...right, compact: true };
+  const down: Shape = { direction: "down", compact: false, lanes: natural, split: false };
+  const compactDown: Shape = { ...down, compact: true };
+  const narrowDown: Shape[] = [
     { direction: "down", compact: true, lanes: stacked, split: true },
     { direction: "down", compact: true, lanes: stacked, split: true, terse: true },
   ];
-  if (flow.direction !== "down") {
-    shapes.unshift({ direction: "right", compact: false, lanes: natural, split: false });
-  }
   // Lanes as bands with full-size boxes read better than squeezed boxes, when the bands fit.
   if (natural === "swimlanes") {
-    shapes.splice(-2, 0, { direction: "down", compact: false, lanes: stacked, split: false });
+    narrowDown.unshift({ direction: "down", compact: false, lanes: stacked, split: false });
   }
+  let shapes: Shape[];
+  if (flow.direction === "right") shapes = [right, compactRight, { ...compactRight, terse: true }];
+  else if (flow.direction === "down") shapes = [down, compactDown, ...narrowDown];
+  else if (graph.long) shapes = [right, compactRight, down, compactDown, ...narrowDown];
+  else shapes = [down, compactDown, right, ...narrowDown];
+  const denseFallback = flow.direction === "right" ? compactRight : compactDown;
   let narrowest: FlowLayout | null = null;
   let queue = shapes;
   while (queue.length > 0) {
@@ -1651,9 +1673,9 @@ export function buildFlowScene(flow: FlowNode, width: number): FlowScene {
     if (naturalWidth(layout) <= limit) return paintLayout(graph, layout, width, false);
     if (!narrowest || naturalWidth(layout) < naturalWidth(narrowest)) narrowest = layout;
     // A dense flow costs a layout's time for every shape and will scroll in all of them. It gets
-    // one more try, the plain compact downward shape, and none that lays out a rank at a time.
+    // one more try, the plain compact shape, and none that lays out a rank at a time.
     const dense = layout.vertices.length > DENSE_VERTICES;
-    queue = dense ? rest.filter((next) => next === compactDown) : rest;
+    queue = dense ? rest.filter((next) => next === denseFallback) : rest;
   }
   return paintLayout(graph, narrowest ?? layoutFlow(graph, shapes[0], limit), width, true);
 }
