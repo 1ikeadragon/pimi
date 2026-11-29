@@ -38,7 +38,7 @@ ${ROOTS} [data-pheading] *${NOT_MONO}{font-family:var(--pimi-heading-font);}
 :root:is([data-skin="pixel"],[data-skin="terminal"]) :is(input,textarea,[contenteditable]){caret-shape:block;}
 
 :root[data-skin="terminal"] body::after{content:"";position:fixed;inset:0;z-index:2147483646;pointer-events:none;
-  background:repeating-linear-gradient(0deg,rgba(0,0,0,.16) 0 1px,transparent 1px 3px);}
+  background:repeating-linear-gradient(0deg,rgba(0,0,0,.08) 0 1px,transparent 1px 3px);}
 @media (prefers-contrast: more){:root[data-skin="terminal"] body::after{display:none;}}
 
 :root[data-skin="pixel"] .${BUTTON_CLASS_NAME}{clip-path:${STEPPED};}
