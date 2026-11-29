@@ -277,6 +277,7 @@ function SidebarWorkspaceMenuItems({
           surface={surface}
           testID={`sidebar-workspace-menu-pin-${workspaceKey}`}
           leading={isPinned ? unpinLeadingIcon : pinLeadingIcon}
+          shortcutAction="pin-workspace"
           onSelect={onTogglePin}
         >
           {isPinned ? t("sidebar.workspace.actions.unpin") : t("sidebar.workspace.actions.pin")}

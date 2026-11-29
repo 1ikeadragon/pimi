@@ -5,18 +5,37 @@ import { useHardwareKeyboardPresent } from "@/keyboard";
 import { normalizeDisplayChord } from "@/components/ui/normalize-display-chord";
 import { formatShortcut, type ShortcutKey } from "@/utils/format-shortcut";
 import { getShortcutOs } from "@/utils/shortcut-platform";
+import { useShortcutKeys } from "@/hooks/use-shortcut-keys";
 
-export function Shortcut({
-  keys,
-  chord,
-  style,
-  textStyle,
-}: {
+interface ShortcutBadgeProps {
   keys?: ShortcutKey[];
   chord?: ShortcutKey[][];
   style?: StyleProp<ViewStyle>;
   textStyle?: StyleProp<TextStyle>;
-}): ReactElement | null {
+}
+
+/**
+ * A key badge. Pass `action` (a shortcut help id such as "toggle-left-sidebar")
+ * and the badge shows whatever key that action has now, rebinds included.
+ * `keys` and `chord` are for keys that are not in the shortcut table.
+ */
+export function Shortcut({
+  action,
+  ...badge
+}: ShortcutBadgeProps & { action?: string }): ReactElement | null {
+  return action ? <ActionShortcut action={action} {...badge} /> : <ShortcutBadge {...badge} />;
+}
+
+function ActionShortcut({
+  action,
+  chord,
+  ...badge
+}: ShortcutBadgeProps & { action: string }): ReactElement | null {
+  const actionChord = useShortcutKeys(action);
+  return <ShortcutBadge {...badge} chord={actionChord ?? chord} />;
+}
+
+function ShortcutBadge({ keys, chord, style, textStyle }: ShortcutBadgeProps): ReactElement | null {
   const shortcutsAvailable = useHardwareKeyboardPresent();
   const displayChord = normalizeDisplayChord(chord, keys);
   const shortcutOs = getShortcutOs();

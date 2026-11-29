@@ -3,7 +3,6 @@ import { Text, View, type PressableProps, type StyleProp, type ViewStyle } from 
 import { StyleSheet } from "react-native-unistyles";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Shortcut } from "@/components/ui/shortcut";
-import { useShortcutKeys } from "@/hooks/use-shortcut-keys";
 import type { ShortcutKey } from "@/utils/format-shortcut";
 import { isWeb } from "@/constants/platform";
 import {
@@ -53,8 +52,6 @@ export function HeaderToggleButton({
       ? ({ "aria-expanded": expandedState } as Record<string, boolean>)
       : null;
 
-  const actionChord = useShortcutKeys(tooltipAction ?? null);
-
   const combinedStyle = useIconButtonChromeStyle({
     size: "large",
     disabled: Boolean(disabled),
@@ -79,7 +76,7 @@ export function HeaderToggleButton({
         {tooltipContent ?? (
           <View style={styles.tooltipRow}>
             <Text style={styles.tooltipText}>{tooltipLabel}</Text>
-            <Shortcut chord={actionChord ?? undefined} keys={tooltipKeys} style={styles.shortcut} />
+            <Shortcut action={tooltipAction} keys={tooltipKeys} style={styles.shortcut} />
           </View>
         )}
       </TooltipContent>

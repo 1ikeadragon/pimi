@@ -64,6 +64,8 @@ interface ToolbarButtonCommonProps extends Omit<
   /** A circular highlight, for buttons inside a pill-shaped container. */
   round?: boolean;
   shortcut?: ShortcutKey[][] | null;
+  /** A shortcut help id. The tooltip shows that action's current key. */
+  shortcutAction?: string;
   tooltipSide?: "left" | "right" | "top" | "bottom";
   style?: StyleProp<ViewStyle>;
 }
@@ -86,6 +88,7 @@ export function ToolbarButton({
   compact = false,
   round = false,
   shortcut,
+  shortcutAction,
   tooltipSide = "bottom",
   style,
   kind = "action",
@@ -110,7 +113,9 @@ export function ToolbarButton({
     <TooltipContent side={tooltipSide} align="center" offset={8}>
       <View style={styles.tooltipRow}>
         {tooltipBody ?? <Text style={styles.tooltipText}>{label}</Text>}
-        {shortcut ? <Shortcut chord={shortcut} /> : null}
+        {shortcut || shortcutAction ? (
+          <Shortcut action={shortcutAction} chord={shortcut ?? undefined} />
+        ) : null}
       </View>
     </TooltipContent>
   );
