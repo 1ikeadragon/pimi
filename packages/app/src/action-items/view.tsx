@@ -463,7 +463,7 @@ function DoneGroup({
   );
 }
 
-/** A checked-off item: one quiet line. The evidence opens on press; Undo sits at the row end. */
+/** A checked-off item: one quiet line. The evidence opens on press; reopening sits at the row end. */
 function DoneRow({
   item,
   lastRunAt,
@@ -493,14 +493,14 @@ function DoneRow({
         <Text style={styles.doneText} numberOfLines={1}>
           {item.text}
         </Text>
-        {canUndo && (hovered || isNative) ? (
+        {hovered || isNative ? (
           <Button
             variant="ghost"
             size="xs"
             onPress={handleToggle}
             testID={`action-item-undo-${item.id}`}
           >
-            {t("actionItems.undo")}
+            {canUndo ? t("actionItems.undo") : t("actionItems.reopen")}
           </Button>
         ) : null}
       </PressHighlight>
