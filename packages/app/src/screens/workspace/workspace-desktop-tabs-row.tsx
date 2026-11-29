@@ -1773,7 +1773,7 @@ const styles = StyleSheet.create((theme) => ({
   tab: {
     height: CONTROL_HEIGHTS.sm,
     paddingHorizontal: TAB_CHIP_HORIZONTAL_PADDING,
-    borderRadius: theme.borderRadius.md,
+    borderRadius: theme.borderRadius.md + 1,
     flexDirection: "row",
     alignItems: "center",
     gap: theme.spacing[1],
@@ -1827,7 +1827,7 @@ const styles = StyleSheet.create((theme) => ({
     flexShrink: 1,
     minWidth: 0,
     color: theme.colors.foregroundMuted,
-    fontSize: theme.fontSize.base,
+    fontSize: theme.fontSize.base - 1,
     fontWeight: theme.fontWeight.normal,
     userSelect: "none",
   },
