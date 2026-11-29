@@ -300,8 +300,10 @@ export function buildLightSemanticColors(tint: LightThemeConfig) {
     surface4: tint.surface4,
     surfaceDiffEmpty: tint.surfaceDiffEmpty,
     surfaceSidebar: tint.surfaceSidebar,
-    surfaceSidebarHover: tint.surface3,
-    surfaceSidebarSelected: tint.surface4,
+    surfaceSidebarHover: tint.surface2,
+    // The selected row is raised: the page colour with a hairline, not a darker fill.
+    surfaceSidebarSelected: tint.surface0,
+    surfaceRaised: tint.surface0,
     surfaceWorkspace: tint.surface0,
     surfaceWindow: tint.surface0,
     surfaceChrome: tint.surfaceSidebar,
@@ -359,18 +361,18 @@ export function buildLightSemanticColors(tint: LightThemeConfig) {
 
 const lightSemanticColors = buildLightSemanticColors({
   surface0: "#ffffff",
-  surface1: "#fafafa",
-  surface2: "#f4f4f5",
-  surface3: "#e4e4e7",
-  surface4: "#d4d4d8",
-  surfaceDiffEmpty: "#f6f6f6",
-  surfaceSidebar: "#f4f4f5",
-  foreground: "#1a1a1e",
-  foregroundMuted: "#71717a",
-  foregroundExtraMuted: "#a1a1aa",
-  border: "#e4e4e7",
-  borderAccent: "#ececf1",
-  accent: "#20744A",
+  surface1: "#f7f7f8",
+  surface2: "#f1f1f3",
+  surface3: "#e8e8eb",
+  surface4: "#d9d9de",
+  surfaceDiffEmpty: "#f4f4f6",
+  surfaceSidebar: "#f7f7f8",
+  foreground: "#17171a",
+  foregroundMuted: "#5f5f67",
+  foregroundExtraMuted: "#9797a0",
+  border: "#e9e9ec",
+  borderAccent: "#d9d9de",
+  accent: "#17834f",
   accentBright: "#239956",
   accentForeground: "#ffffff",
   primary: "#18181b",
@@ -436,8 +438,9 @@ export function buildDarkSemanticColors(tint: DarkThemeConfig) {
     surface4: tint.surface4,
     surfaceDiffEmpty: tint.surfaceDiffEmpty,
     surfaceSidebar: tint.surfaceSidebar,
-    surfaceSidebarHover: tint.surface1,
+    surfaceSidebarHover: tint.surface2,
     surfaceSidebarSelected: tint.surface2,
+    surfaceRaised: tint.surface2,
     surfaceWorkspace: tint.surface1,
     surfaceWindow: tint.surface0,
     surfaceChrome: tint.surfaceSidebar,
@@ -498,24 +501,26 @@ export function buildDarkSemanticColors(tint: DarkThemeConfig) {
 // Dark tint definitions
 // ---------------------------------------------------------------------------
 
-// Pimi — subtle teal-green tint (default)
+// Pimi — neutral graphite (default); green is the accent only
 const pimiDarkColors = buildDarkSemanticColors({
-  surface0: "#181B1A",
-  surface1: "#1E2120",
-  surface2: "#272A29",
-  surface3: "#434645",
-  surface4: "#595B5B",
-  surfaceDiffEmpty: "#252827",
-  surfaceSidebar: "#141716",
-  foregroundMuted: "#A1A5A4",
-  foregroundExtraMuted: "#717574",
-  border: "#252B2A",
-  borderAccent: "#2F3534",
-  accent: "#20744A",
-  accentBright: "#7ccba0",
-  destructive: "#c64f43", // warm red, hue ~7 — reads as red (not pink) against the green tint
-  terminalBlack: "#141716",
-  terminalBrightBlack: "#434645",
+  surface0: "#0e0e10",
+  surface1: "#111113",
+  surface2: "#19191c",
+  surface3: "#26262a",
+  surface4: "#35353a",
+  surfaceDiffEmpty: "#17171a",
+  surfaceSidebar: "#0b0b0c",
+  foreground: "#ececef",
+  foregroundMuted: "#9a9aa2",
+  foregroundExtraMuted: "#64646c",
+  border: "#222226",
+  borderAccent: "#303035",
+  accent: "#3ecf8e",
+  accentBright: "#7ee2b3",
+  accentForeground: "#06130c", // the accent is bright enough to need dark ink
+  destructive: "#c64f43", // warm red, hue ~7
+  terminalBlack: "#0b0b0c",
+  terminalBrightBlack: "#26262a",
 });
 
 // Zinc — neutral gray, no tint
@@ -630,6 +635,9 @@ export const FONT_SIZE = {
   "4xl": 26,
 } as const;
 
+/** Prose line height as a multiple of the font size (chat text, composer input). */
+export const CONTENT_LINE_HEIGHT_RATIO = 1.55;
+
 export const LINE_HEIGHT = {
   diff: 22,
 } as const;
@@ -641,7 +649,9 @@ export const ICON_SIZE = {
   lg: 20,
 } as const;
 
-export const ICON_STROKE_WIDTH = 1.5;
+/** Stroke for glyphs at 13-16px; bigger touch glyphs thin to `ICON_STROKE_WIDTH_LARGE`. */
+export const ICON_STROKE_WIDTH = 1.75;
+export const ICON_STROKE_WIDTH_LARGE = 1.55;
 
 export const FONT_WEIGHT = {
   normal: "normal" as const,
@@ -723,21 +733,21 @@ const commonTheme: CommonTheme = {
 
 const darkShadow = {
   sm: {
-    shadowColor: "rgba(0, 0, 0, 0.25)",
-    shadowOffset: { width: 0, height: 2 },
-    shadowRadius: 4,
+    shadowColor: "rgba(0, 0, 0, 0.30)",
+    shadowOffset: { width: 0, height: 1 },
+    shadowRadius: 2,
     elevation: 2,
   },
   md: {
-    shadowColor: "rgba(0, 0, 0, 0.20)",
-    shadowOffset: { width: 0, height: 4 },
-    shadowRadius: 8,
+    shadowColor: "rgba(0, 0, 0, 0.35)",
+    shadowOffset: { width: 0, height: 6 },
+    shadowRadius: 20,
     elevation: 8,
   },
   lg: {
-    shadowColor: "rgba(0, 0, 0, 0.40)",
-    shadowOffset: { width: 0, height: 12 },
-    shadowRadius: 24,
+    shadowColor: "rgba(0, 0, 0, 0.55)",
+    shadowOffset: { width: 0, height: 16 },
+    shadowRadius: 40,
     elevation: 8,
   },
 } as const;
@@ -785,21 +795,21 @@ export const darkPureBlackTheme = buildDarkTheme(pureBlackDarkColors);
 
 const lightShadow = {
   sm: {
-    shadowColor: "rgba(0, 0, 0, 0.08)",
-    shadowOffset: { width: 0, height: 2 },
-    shadowRadius: 8,
+    shadowColor: "rgba(0, 0, 0, 0.06)",
+    shadowOffset: { width: 0, height: 1 },
+    shadowRadius: 2,
     elevation: 2,
   },
   md: {
-    shadowColor: "rgba(0, 0, 0, 0.04)",
+    shadowColor: "rgba(0, 0, 0, 0.07)",
     shadowOffset: { width: 0, height: 4 },
     shadowRadius: 16,
     elevation: 4,
   },
   lg: {
-    shadowColor: "rgba(0, 0, 0, 0.08)",
-    shadowOffset: { width: 0, height: 8 },
-    shadowRadius: 24,
+    shadowColor: "rgba(0, 0, 0, 0.14)",
+    shadowOffset: { width: 0, height: 12 },
+    shadowRadius: 32,
     elevation: 8,
   },
 } as const;
