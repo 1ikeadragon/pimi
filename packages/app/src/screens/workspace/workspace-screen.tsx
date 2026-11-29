@@ -3543,11 +3543,6 @@ function WorkspaceScreenContent({
           onClosePane={actions.pane?.close}
           isLoading={isWorkspaceHeaderLoading}
           title={editorTitle ?? workspaceHeaderTitle}
-          subtitle={editorTitle ? "" : workspaceHeaderSubtitle}
-          isSubtitleDistinct={!editorTitle && isWorkspaceHeaderSubtitleDistinct}
-          currentBranchName={currentBranchName}
-          serverId={normalizedServerId}
-          workspaceId={normalizedWorkspaceId}
           onToggleExplorer={handleToggleExplorerSidebar}
           explorerToggleLabel={explorerSidebarToggleLabel}
           explorerToggleAccessibilityState={explorerSidebarToggleAccessibilityState}
@@ -3600,14 +3595,12 @@ function WorkspaceScreenContent({
       isMobile,
       isRouteFocused,
       isWorkspaceHeaderLoading,
-      isWorkspaceHeaderSubtitleDistinct,
       normalizedServerId,
       normalizedWorkspaceId,
       openImportSheet,
       showCreateBrowserTab,
       showWorkspaceSetup,
       workspaceDirectory,
-      workspaceHeaderSubtitle,
       workspaceHeaderTitle,
       workspacePanelActive,
     ],
