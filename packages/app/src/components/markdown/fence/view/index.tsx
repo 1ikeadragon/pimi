@@ -4,6 +4,7 @@ import { ChevronDown, ChevronRight } from "lucide-react-native";
 import { Button } from "@/components/ui/button";
 import { useTranslation } from "@/i18n/use-translation";
 import { StyleSheet } from "react-native-unistyles";
+import { blockJsonError } from "@pimi/protocol/chat-json";
 import type { ChartNode, ChatView } from "@pimi/protocol/chat-view";
 import { OpenInTabButton, useOpenChatVisualInTab } from "../open-in-tab";
 import { ChartView } from "./chart";
@@ -74,7 +75,8 @@ export function PendingView({ source }: { source: string }) {
 
 /**
  * A block that ended without a valid view. The agent's data stays one click away, so nothing is
- * lost, but a broken block reads as a note rather than a wall of JSON in the reply.
+ * lost, but a broken block reads as a note rather than a wall of JSON in the reply. When the
+ * source is not JSON at all, the parser's error is shown, so the reader can see what broke.
  */
 export function FailedView({
   source,
@@ -89,6 +91,7 @@ export function FailedView({
 }) {
   const [open, setOpen] = useState(false);
   const toggle = useCallback(() => setOpen((value) => !value), []);
+  const reason = useMemo(() => blockJsonError(source), [source]);
   return (
     <VisualCard title={pendingTitle(source)} testID="chat-view-failed">
       <View style={styles.failedRow}>
@@ -103,6 +106,11 @@ export function FailedView({
           {open ? hideLabel : showLabel}
         </Button>
       </View>
+      {reason ? (
+        <Text selectable style={styles.caption} testID="chat-view-failed-reason">
+          {reason}
+        </Text>
+      ) : null}
       {open ? (
         <ScrollView horizontal style={styles.source}>
           <Text selectable style={styles.sourceText}>
