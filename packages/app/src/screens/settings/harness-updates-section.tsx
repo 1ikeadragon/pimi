@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { ExternalLink } from "@/components/ui/external-link";
 import { SettingsSection } from "@/components/settings/headings/settings-section";
 import { useHarnessUpdates } from "@/hooks/use-harness-updates";
+import { useSessionStore } from "@/stores/session-store";
 import { settingsStyles } from "@/styles/settings";
 import { SettingAnchor } from "@/settings-index/anchor";
 
@@ -68,6 +69,7 @@ export function HarnessUpdatesSection({ serverId }: { serverId: string }) {
               key={update.provider}
               update={update}
               first={index === 0}
+              serverId={serverId}
               runUpdate={runUpdate}
             />
           ))}
@@ -85,13 +87,24 @@ type RunUpdate = ReturnType<typeof useHarnessUpdates>["runUpdate"];
 function HarnessUpdateRow({
   update: { provider, label, channel, installedVersion, latestVersion, status, update },
   first,
+  serverId,
   runUpdate,
 }: {
   update: ProviderHarnessUpdate;
   first: boolean;
+  serverId: string;
   runUpdate: RunUpdate;
 }) {
   const { t } = useTranslation();
+  // An update swaps the binary a running agent is executing; the host refuses it too.
+  const busy = useSessionStore((state) => {
+    const agents = state.sessions[serverId]?.agents;
+    if (!agents) return false;
+    for (const agent of agents.values()) {
+      if (agent.provider === provider && agent.status === "running") return true;
+    }
+    return false;
+  });
   const [running, setRunning] = useState(false);
   const [output, setOutput] = useState("");
   const [result, setResult] = useState<string | null>(null);
@@ -139,6 +152,7 @@ function HarnessUpdateRow({
             size="sm"
             variant="secondary"
             loading={running}
+            disabled={busy}
             onPress={run}
             testID={`provider-harness-update-${provider}`}
           >
@@ -152,6 +166,11 @@ function HarnessUpdateRow({
       {canUpdate ? (
         <Text style={styles.command} selectable testID={`provider-harness-command-${provider}`}>
           {update.command}
+        </Text>
+      ) : null}
+      {canUpdate && busy && !running ? (
+        <Text style={settingsStyles.rowHint} testID={`provider-harness-busy-${provider}`}>
+          {t("harnessUpdates.agentsRunning")}
         </Text>
       ) : null}
       {output ? (

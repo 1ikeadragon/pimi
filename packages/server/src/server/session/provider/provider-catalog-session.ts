@@ -30,6 +30,7 @@ export interface ProviderCatalogSessionHost {
   publishSnapshot(project: () => SessionOutboundMessage | null): void;
   listProviderAvailability(): Promise<ProviderAvailability[]>;
   listDraftFeatures(config: AgentSessionConfig): Promise<AgentFeature[]>;
+  hasRunningAgents(provider: AgentProvider): boolean;
 }
 
 export interface ProviderCatalogSessionOptions {
@@ -393,6 +394,19 @@ export class ProviderCatalogSession {
   async handleHarnessUpdateRunRequest(
     msg: Extract<SessionInboundMessage, { type: "provider.harness_update.run.request" }>,
   ): Promise<void> {
+    // An update swaps the binary a running agent is executing.
+    if (this.host.hasRunningAgents(msg.provider)) {
+      this.host.emit({
+        type: "provider.harness_update.run.response",
+        payload: {
+          requestId: msg.requestId,
+          ok: false,
+          error: "This provider has running agents. Stop them first.",
+          updates: [],
+        },
+      });
+      return;
+    }
     const { ok, error, updates } = await this.providerSnapshotManager.runHarnessUpdate(
       msg.provider,
       (chunk) =>
