@@ -180,9 +180,9 @@ const styles = StyleSheet.create((theme) => ({
     backgroundColor: theme.colors.surface1,
     borderColor: theme.colors.border,
     borderWidth: 1,
-    borderRadius: theme.borderRadius.xl,
-    padding: theme.spacing[4],
-    gap: theme.spacing[3],
+    borderRadius: theme.borderRadius.lg,
+    padding: theme.spacing[3],
+    gap: theme.spacing[2],
   },
   header: {
     flexDirection: "row",
@@ -195,7 +195,7 @@ const styles = StyleSheet.create((theme) => ({
   heading: { flex: 1, minWidth: 0 },
   title: {
     color: theme.colors.foreground,
-    fontSize: theme.fontSize.base,
+    fontSize: 13,
     fontWeight: theme.fontWeight.medium,
   },
   caption: { color: theme.colors.foregroundMuted, fontSize: theme.fontSize.sm },

@@ -157,17 +157,16 @@ const styles = StyleSheet.create((theme) => ({
   card: {
     flex: 1,
     minWidth: 0,
-    backgroundColor: theme.colors.surface1,
     borderColor: theme.colors.border,
-    borderWidth: 1,
-    borderRadius: theme.borderRadius.xl,
+    borderWidth: theme.borderWidth[1],
+    borderRadius: theme.borderRadius.lg,
     padding: theme.spacing[4],
     gap: theme.spacing[3],
   },
   cardTitle: {
     color: theme.colors.foreground,
-    fontSize: theme.fontSize.base,
-    fontWeight: theme.fontWeight.semibold,
+    fontSize: 13,
+    fontWeight: theme.fontWeight.medium,
   },
   row: {
     flexDirection: "row",
