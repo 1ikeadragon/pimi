@@ -81,6 +81,46 @@ function replayShortcut(
   });
 }
 
+export interface MenuRecentItem {
+  /** Opaque to the menu: handed back to the window when the item is picked. */
+  id: string;
+  label: string;
+  kind: "project" | "file";
+}
+
+let recentItems: MenuRecentItem[] = [];
+
+function sendMenuCommand(payload: { command: string; id?: string }) {
+  return withBrowserWindow((win) => {
+    win.webContents.send("pimi:event:menu-command", { payload });
+  });
+}
+
+function buildRecentSubmenu(): Electron.MenuItemConstructorOptions[] {
+  if (recentItems.length === 0) return [{ label: "No Recent Items", enabled: false }];
+  const entry = (item: MenuRecentItem): Electron.MenuItemConstructorOptions => ({
+    label: item.label,
+    click: sendMenuCommand({ command: "open-recent", id: item.id }),
+  });
+  const projects = recentItems.filter((item) => item.kind === "project").map(entry);
+  const files = recentItems.filter((item) => item.kind === "file").map(entry);
+  return [
+    ...projects,
+    ...(projects.length && files.length ? [{ type: "separator" as const }] : []),
+    ...files,
+  ];
+}
+
+function isRecentItem(value: unknown): value is MenuRecentItem {
+  if (typeof value !== "object" || value === null) return false;
+  const item = value as Record<string, unknown>;
+  return (
+    typeof item.id === "string" &&
+    typeof item.label === "string" &&
+    (item.kind === "project" || item.kind === "file")
+  );
+}
+
 function buildApplicationMenuTemplate(
   options: ApplicationMenuOptions,
   capturing: boolean,
@@ -117,11 +157,20 @@ function buildApplicationMenuTemplate(
           ? [{ label: "Settings…", accelerator: "Ctrl+,", click: options.onOpenSettings }]
           : []),
         {
+          label: "Open File…",
+          click: sendMenuCommand({ command: "open-file" }),
+        },
+        {
           label: "Open Folder…",
           accelerator: "CmdOrCtrl+O",
           registerAccelerator: false,
           click: replayShortcut("O"),
         },
+        {
+          label: "Open Recent",
+          submenu: buildRecentSubmenu(),
+        },
+        { type: "separator" },
         {
           label: "Go to File…",
           accelerator: "CmdOrCtrl+P",
@@ -266,6 +315,12 @@ export function setupApplicationMenu(options: ApplicationMenuOptions): void {
 
   // Disable the zoom accelerators while capturing a shortcut so combos like
   // Cmd+- / Cmd+= reach the renderer instead of zooming the window.
+  // The window owns the project registry and the files it opened, so it reports the recent list.
+  ipcMain.handle("pimi:menu:set-recent", (_event, items: unknown) => {
+    recentItems = Array.isArray(items) ? items.filter(isRecentItem).slice(0, 24) : [];
+    rebuildApplicationMenu();
+  });
+
   ipcMain.handle("pimi:menu:set-capturing-shortcut", (_event, capturing?: boolean) => {
     capturingShortcut = capturing === true;
     rebuildApplicationMenu();
