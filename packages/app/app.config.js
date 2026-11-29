@@ -70,7 +70,7 @@ export default {
     },
     android: {
       adaptiveIcon: {
-        backgroundColor: "#3a2c34",
+        backgroundColor: "#100c15",
         foregroundImage: "./assets/images/pimi-android-foreground.png",
       },
       edgeToEdgeEnabled: true,

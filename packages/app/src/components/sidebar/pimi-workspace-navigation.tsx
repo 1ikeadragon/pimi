@@ -658,10 +658,8 @@ const styles = StyleSheet.create((theme) => ({
   brandMark: {
     width: 18,
     height: 18,
-    borderRadius: skinRadius(theme, 5),
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: theme.colors.surface3,
   },
   brandName: {
     fontSize: theme.fontSize.base,
