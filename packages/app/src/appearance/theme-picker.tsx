@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "@/i18n/use-translation";
 import {
   Image,
@@ -31,7 +31,6 @@ import { openExternalUrl } from "@/utils/open-external-url";
 import { ASCII_THUMBNAILS } from "./ascii-thumbnails";
 
 import { skinRadius } from "@/styles/skin";
-import { labelCase } from "@/styles/label";
 type BuiltInThemePreference = Exclude<AppSettings["theme"], typeof PLUGIN_THEME_PREFERENCE>;
 
 // System leads the grid because it is the default.
@@ -106,7 +105,7 @@ const pimiOptions = [
   })),
 ] as const;
 
-/** Steps one tile left or right in picker order (built-ins, then plugin themes), wrapping. */
+/** Steps one tile left or right in picker order (built-ins, ASCII, then plugin themes), wrapping. */
 export function useThemeStep(): (delta: 1 | -1) => void {
   const { settings, updateSettings } = useAppSettings();
   const { options: pluginThemes, selected: selectedPluginTheme, select } = useContributedThemes();
@@ -182,16 +181,6 @@ function PimiThemePicker({ bridge }: { bridge: NonNullable<DesktopHostBridge["pi
             selectMode={selectMode}
           />
         ))}
-        {pluginThemes.map((option) => (
-          <PluginThemeTile
-            key={option.id}
-            option={option}
-            selected={selectedPluginTheme?.id === option.id}
-            onSelect={select}
-          />
-        ))}
-      </View>
-      <AsciiGroup>
         {ASCII_THEME_NAMES.map((name) => (
           <AsciiThemeTile
             key={name}
@@ -201,7 +190,16 @@ function PimiThemePicker({ bridge }: { bridge: NonNullable<DesktopHostBridge["pi
             onSelect={selectMode}
           />
         ))}
-      </AsciiGroup>
+        {pluginThemes.map((option) => (
+          <PluginThemeTile
+            key={option.id}
+            option={option}
+            selected={selectedPluginTheme?.id === option.id}
+            onSelect={select}
+          />
+        ))}
+      </View>
+      <AsciiCredit />
       <Text style={styles.hint}>Applies to all Pimi windows.</Text>
       {error && (
         <Text style={styles.error} accessibilityRole="alert">
@@ -268,16 +266,6 @@ function BuiltInThemePicker() {
             onSelect={selectBuiltIn}
           />
         ))}
-        {pluginThemes.map((option) => (
-          <PluginThemeTile
-            key={option.id}
-            option={option}
-            selected={selectedPluginTheme?.id === option.id}
-            onSelect={select}
-          />
-        ))}
-      </View>
-      <AsciiGroup>
         {ASCII_THEME_NAMES.map((name) => (
           <AsciiThemeTile
             key={name}
@@ -286,20 +274,14 @@ function BuiltInThemePicker() {
             onSelect={selectBuiltIn}
           />
         ))}
-      </AsciiGroup>
-    </View>
-  );
-}
-
-/** The ASCII background themes: their own group, picture tiles, and the artist's credit. */
-function AsciiGroup({ children }: { children: ReactNode }) {
-  const { t } = useTranslation();
-  const label = t("settings.appearance.theme.asciiGroup");
-  return (
-    <View style={styles.group}>
-      <Text style={styles.groupLabel}>{label}</Text>
-      <View style={styles.grid} accessibilityRole="radiogroup" accessibilityLabel={label}>
-        {children}
+        {pluginThemes.map((option) => (
+          <PluginThemeTile
+            key={option.id}
+            option={option}
+            selected={selectedPluginTheme?.id === option.id}
+            onSelect={select}
+          />
+        ))}
       </View>
       <AsciiCredit />
     </View>
@@ -515,13 +497,6 @@ function SystemThemePreview({
 const styles = StyleSheet.create((theme) => ({
   pimiSettings: { gap: theme.spacing[3] },
   hint: { color: theme.colors.foregroundMuted, fontSize: theme.fontSize.sm },
-  group: { gap: theme.spacing[3] },
-  groupLabel: {
-    color: theme.colors.foregroundMuted,
-    fontSize: theme.fontSize.sm,
-    fontWeight: theme.fontWeight.medium,
-    ...labelCase(theme),
-  },
   credit: { color: theme.colors.foregroundMuted, fontSize: theme.fontSize.sm },
   error: { color: theme.colors.destructive, fontSize: theme.fontSize.sm },
   // Columns fill the row: each cell is a fixed fraction of it, and the half-gap padding on every
