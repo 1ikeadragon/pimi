@@ -107,7 +107,7 @@ export function SupplyChainSection({ serverId }: { serverId: string }) {
           <SettingsRow label={t("settings.supplyChain.days")}>
             <View style={styles.stepper}>
               <Button
-                variant="outline"
+                variant="secondary"
                 onPress={decrease}
                 disabled={saving || policy.minAgeDays <= PACKAGE_POLICY_MIN_AGE_DAYS_MIN}
                 accessibilityLabel={t("settings.supplyChain.fewerDays")}
@@ -119,7 +119,7 @@ export function SupplyChainSection({ serverId }: { serverId: string }) {
                 {policy.minAgeDays}
               </Text>
               <Button
-                variant="outline"
+                variant="secondary"
                 onPress={increase}
                 disabled={saving || policy.minAgeDays >= PACKAGE_POLICY_MIN_AGE_DAYS_MAX}
                 accessibilityLabel={t("settings.supplyChain.moreDays")}

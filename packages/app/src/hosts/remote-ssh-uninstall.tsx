@@ -299,7 +299,7 @@ function UninstallCard({
           </Text>
         </View>
         <Button
-          variant="outline"
+          variant="secondary"
           leftIcon={trashIcon}
           onPress={handleOpen}
           testID="remote-ssh-uninstall-button"

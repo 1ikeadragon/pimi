@@ -177,7 +177,7 @@ export function LanguageServerModal({
               : t("settings.languageServers.test")}
           </Button>
           <Button
-            variant="default"
+            variant="primary"
             style={styles.action}
             onPress={handleSaveVoid}
             disabled={pending !== null}

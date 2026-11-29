@@ -66,7 +66,7 @@ function RecapBody({ serverId, range }: { serverId: string; range: RecapRange })
       <View style={styles.stack}>
         <UsageMessage text={t("usageRecap.loadError")} />
         <View style={styles.retry}>
-          <Button variant="outline" onPress={retry}>
+          <Button variant="secondary" onPress={retry}>
             {t("usageRecap.retry")}
           </Button>
         </View>

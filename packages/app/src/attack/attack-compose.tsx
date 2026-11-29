@@ -206,7 +206,7 @@ export function AttackCompose({
             <View style={styles.badgeBar}>
               <Button
                 size="sm"
-                variant="default"
+                variant="primary"
                 leftIcon={StickyNote}
                 onPress={onTogglePanel}
                 testID="attack-preflight-badge"
@@ -256,7 +256,7 @@ export function AttackCompose({
               {preflight ? null : (
                 <Button
                   size="sm"
-                  variant="outline"
+                  variant="secondary"
                   leftIcon={CalendarClock}
                   onPress={onSchedules}
                   testID="attack-schedules-button"
@@ -292,7 +292,7 @@ export function AttackCompose({
                   />
                 </View>
               ) : null}
-              <Button size="sm" variant="outline" onPress={onSkip} testID="attack-preflight-skip">
+              <Button size="sm" variant="secondary" onPress={onSkip} testID="attack-preflight-skip">
                 {t("attack.preflight.skip")}
               </Button>
             </View>

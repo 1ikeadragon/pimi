@@ -176,7 +176,7 @@ export function UsageOverview({ serverId }: { serverId: string }) {
           text={t(busy ? "usageOverview.empty.scanning" : "usageOverview.empty.noHistory")}
         />
         <UsageScanNotice scan={breakdown.scan} rescanError={rescanError} />
-        <Button variant="outline" onPress={rescan}>
+        <Button variant="secondary" onPress={rescan}>
           {t("usageOverview.empty.rescan")}
         </Button>
       </View>

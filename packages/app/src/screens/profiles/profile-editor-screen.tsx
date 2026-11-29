@@ -245,7 +245,7 @@ function ProfileEditorForm({
         <View style={styles.actionGroup}>
           {profile ? (
             <Button
-              variant="outline"
+              variant="secondary"
               leftIcon={Play}
               onPress={handleTryIt}
               disabled={state.isSubmitting}
@@ -286,7 +286,7 @@ function ProfileEditorForm({
             {t("common.actions.cancel")}
           </Button>
           <Button
-            variant="default"
+            variant="primary"
             onPress={handleSave}
             disabled={!state.canSubmit}
             testID="profile-save"

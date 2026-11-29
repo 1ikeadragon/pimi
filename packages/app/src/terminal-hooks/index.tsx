@@ -76,7 +76,7 @@ export function TerminalHooksSection({ serverId }: { serverId: string }) {
           error={isError ? "Could not change hooks on this host." : undefined}
         >
           <Button
-            variant="outline"
+            variant="secondary"
             disabled={!canChange}
             onPress={handleToggle}
             testID="pimi-terminal-hooks-toggle"
@@ -141,7 +141,7 @@ function TerminalHooksStatusRow({
     <SettingsRow label="Installation status" hint={hint}>
       {needsRepair && !isFetching ? (
         <Button
-          variant="outline"
+          variant="secondary"
           disabled={!canChange}
           onPress={onRetry}
           testID="pimi-terminal-hooks-retry"

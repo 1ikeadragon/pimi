@@ -186,7 +186,7 @@ function DaemonCliStatusModal({
           {cliStatusOutput ?? ""}
         </Text>
         <View style={styles.modalActions}>
-          <Button variant="outline" onPress={onClose}>
+          <Button variant="secondary" onPress={onClose}>
             {t("common.actions.close")}
           </Button>
           <Button onPress={onCopy}>{t("common.actions.copy")}</Button>
@@ -281,12 +281,12 @@ function DaemonInfoCard(props: DaemonInfoCardProps) {
         </View>
         <View style={styles.actionGroup}>
           {daemonLogs?.logPath ? (
-            <Button variant="outline" leftIcon={copyIcon} onPress={handleCopyLogPath}>
+            <Button variant="secondary" leftIcon={copyIcon} onPress={handleCopyLogPath}>
               {t("desktop.daemon.logs.copyPath")}
             </Button>
           ) : null}
           <Button
-            variant="outline"
+            variant="secondary"
             leftIcon={fileTextIcon}
             onPress={handleOpenLogs}
             disabled={!daemonLogs}
@@ -301,7 +301,7 @@ function DaemonInfoCard(props: DaemonInfoCardProps) {
           <Text style={settingsStyles.rowHint}>{t("desktop.daemon.fullStatus.hint")}</Text>
         </View>
         <Button
-          variant="outline"
+          variant="secondary"
           leftIcon={activityIcon}
           onPress={handleRunCliStatus}
           disabled={isLoadingCliStatus}
@@ -449,7 +449,7 @@ export function LocalDaemonSection() {
                   </Text>
                   <Text style={settingsStyles.rowHint}>{daemonStatus.home}</Text>
                 </View>
-                <Button variant="outline" onPress={handleStop} disabled={isStopping}>
+                <Button variant="secondary" onPress={handleStop} disabled={isStopping}>
                   {isStopping
                     ? t("desktop.daemon.lifecycle.stopping")
                     : t("desktop.daemon.lifecycle.stop")}

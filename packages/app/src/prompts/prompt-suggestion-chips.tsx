@@ -87,7 +87,7 @@ function SuggestionChip({
   const pick = useCallback(() => onPick(suggestion.text), [onPick, suggestion.text]);
   return (
     <Button
-      variant="outline"
+      variant="secondary"
       numberOfLines={1}
       onPress={pick}
       style={styles.chip}

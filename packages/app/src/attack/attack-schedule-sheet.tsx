@@ -95,7 +95,7 @@ export function AttackScheduleSheet({
         {adding ? null : (
           <Button
             size="sm"
-            variant="outline"
+            variant="secondary"
             leftIcon={Plus}
             onPress={onAdd}
             testID="attack-schedule-add"
@@ -226,7 +226,7 @@ function ScheduleRow({
         />
         <Button
           size="sm"
-          variant="outline"
+          variant="secondary"
           leftIcon={Play}
           onPress={onNow}
           disabled={busy}
@@ -478,7 +478,7 @@ function ScheduleForm({
           {t("attack.schedules.cancel")}
         </Button>
         <Button
-          variant="default"
+          variant="primary"
           loading={saving}
           disabled={saving || !client || !model}
           onPress={onSavePress}

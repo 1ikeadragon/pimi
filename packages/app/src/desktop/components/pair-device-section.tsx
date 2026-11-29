@@ -222,14 +222,14 @@ function PairDeviceBody(props: PairDeviceBodyProps) {
         />
         <View style={styles.actions}>
           <Button
-            variant="outline"
+            variant="secondary"
             leftIcon={RotateCw}
             style={FLEX_ONE_STYLE}
             onPress={props.onRetry}
           >
             {t("pairing.device.retry")}
           </Button>
-          <Button variant="default" style={FLEX_ONE_STYLE} onPress={props.onAddHost}>
+          <Button variant="primary" style={FLEX_ONE_STYLE} onPress={props.onAddHost}>
             {t("pairing.device.addAnotherHost")}
           </Button>
         </View>
@@ -254,7 +254,7 @@ function PairDeviceBody(props: PairDeviceBodyProps) {
         <View style={styles.statusDot} />
         <Text style={styles.statusText}>{t("pairing.device.relayOn")}</Text>
         <Button
-          variant="outline"
+          variant="secondary"
           size="sm"
           loading={props.disablePending}
           onPress={props.onDisableRelay}
@@ -272,7 +272,7 @@ function PairDeviceBody(props: PairDeviceBodyProps) {
         <Alert size="sm" variant="error" description={props.resetError.message} />
       ) : null}
       <Button
-        variant="outline"
+        variant="secondary"
         size="sm"
         leftIcon={RotateCw}
         loading={props.resetPending}
@@ -290,7 +290,7 @@ function OfferLoadError({ message, onRetry }: { message: string; onRetry: () => 
   const { t } = useTranslation();
   return (
     <Alert size="sm" variant="error" description={message}>
-      <Button variant="outline" leftIcon={RotateCw} onPress={onRetry}>
+      <Button variant="secondary" leftIcon={RotateCw} onPress={onRetry}>
         {t("pairing.device.retry")}
       </Button>
     </Alert>
@@ -332,7 +332,7 @@ function RelayConsent(props: PairDeviceBodyProps) {
         </Button>
         {!needsRelay ? (
           <Button
-            variant="default"
+            variant="primary"
             style={FLEX_ONE_STYLE}
             loading={props.enablePending}
             onPress={props.onEnableRelay}
@@ -389,7 +389,7 @@ export function PairingOffer(
             accessibilityLabel={t("pairing.link.label")}
           />
         </View>
-        <Button variant="outline" leftIcon={props.copied ? Check : Copy} onPress={props.onCopy}>
+        <Button variant="secondary" leftIcon={props.copied ? Check : Copy} onPress={props.onCopy}>
           {props.copied ? t("pairing.device.copied") : t("pairing.device.copy")}
         </Button>
       </View>

@@ -99,7 +99,7 @@ export function ProjectEditSheet({
           {t("common.actions.cancel")}
         </Button>
         <Button
-          variant="default"
+          variant="primary"
           style={styles.footerButton}
           onPress={handleSubmit}
           disabled={!state.canSubmit}
@@ -154,7 +154,7 @@ export function ProjectEditSheet({
               textStyle={styles.previewText}
             />
             <Button
-              variant="outline"
+              variant="secondary"
               size={size}
               onPress={handleChooseImage}
               disabled={isSaving}

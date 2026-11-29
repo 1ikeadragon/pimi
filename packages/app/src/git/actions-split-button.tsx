@@ -17,7 +17,7 @@ import { inlineUnistylesStyle } from "@/styles/unistyles-inline-style";
 import type { ShortcutKey } from "@/utils/format-shortcut";
 import { actionsWithoutPrimary, type GitAction, type GitActions } from "@/git/policy";
 import { useGitActionRunner } from "@/git/use-actions";
-import { HEADER_CONTROL_HEIGHT } from "@/components/ui/control-geometry";
+import { bySizing, HEADER_CONTROL_HEIGHT } from "@/components/ui/control-geometry";
 
 interface GitActionsSplitButtonProps {
   gitActions: GitActions;
@@ -275,7 +275,7 @@ const styles = StyleSheet.create((theme) => ({
     height: HEADER_CONTROL_HEIGHT,
     flexDirection: "row",
     alignItems: "stretch",
-    borderRadius: theme.borderRadius.md,
+    borderRadius: 7,
     borderWidth: theme.borderWidth[1],
     borderColor: theme.colors.borderAccent,
     overflow: "hidden",
@@ -283,7 +283,7 @@ const styles = StyleSheet.create((theme) => ({
   splitButtonPrimary: {
     paddingHorizontal: {
       xs: theme.spacing[3],
-      md: theme.spacing[2],
+      md: 10,
     },
     justifyContent: "center",
     position: "relative",
@@ -298,7 +298,7 @@ const styles = StyleSheet.create((theme) => ({
     alignItems: "center",
     justifyContent: "center",
     gap: theme.spacing[1],
-    borderRadius: theme.borderRadius.md,
+    borderRadius: 7,
     borderWidth: theme.borderWidth[1],
     borderColor: theme.colors.borderAccent,
   },
@@ -306,10 +306,10 @@ const styles = StyleSheet.create((theme) => ({
     opacity: 0.6,
   },
   splitButtonText: {
-    fontSize: theme.fontSize.base,
-    lineHeight: theme.fontSize.base * 1.5,
+    fontSize: theme.fontSize.sm,
+    lineHeight: theme.fontSize.sm * 1.5,
     color: theme.colors.foreground,
-    fontWeight: theme.fontWeight.normal,
+    fontWeight: theme.fontWeight.medium,
   },
   splitButtonContent: {
     flexDirection: "row",
@@ -324,7 +324,7 @@ const styles = StyleSheet.create((theme) => ({
     transform: [{ scale: 0.8 }],
   },
   splitButtonCaret: {
-    width: HEADER_CONTROL_HEIGHT,
+    width: bySizing({ touch: 36, pointer: 22 }),
     alignItems: "center",
     justifyContent: "center",
     borderLeftWidth: theme.borderWidth[1],
@@ -335,7 +335,7 @@ const styles = StyleSheet.create((theme) => ({
     height: HEADER_CONTROL_HEIGHT,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: theme.borderRadius.md,
+    borderRadius: 7,
   },
   overflowMenuButton: {
     marginRight: -theme.spacing[2],

@@ -19,16 +19,14 @@ import type {
   ViewStyle,
 } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
-import {
-  controlIconSize,
-  createControlGeometry,
-  type ControlSize,
-} from "@/components/ui/control-geometry";
+import { createControlGeometry } from "@/components/ui/control-geometry";
 import type { Theme } from "@/styles/theme";
 import { PRESS_CLASS_NAME, PRESS_SCALE } from "@/styles/motion";
 import { isNative } from "@/constants/platform";
 
-type ButtonVariant = "default" | "secondary" | "outline" | "ghost" | "destructive";
+/** `xs` is for chips and in-row actions, `sm` for bars and cards, `md` for forms and dialogs. */
+export type ButtonSize = "xs" | "sm" | "md";
+type ButtonVariant = "primary" | "accent" | "secondary" | "ghost" | "destructive";
 
 type LeftIcon =
   | ReactElement
@@ -77,14 +75,13 @@ function ButtonIcon({ loading, leftIcon, iconSize, iconColor }: ButtonIconProps)
 const ThemedButtonIcon = withUnistyles(ButtonIcon);
 
 const foregroundIconMapping = (theme: Theme) => ({ iconColor: theme.colors.foreground });
+const primaryIconMapping = (theme: Theme) => ({ iconColor: theme.colors.surface0 });
+const destructiveIconMapping = (theme: Theme) => ({ iconColor: theme.colors.destructive });
 const foregroundMutedIconMapping = (theme: Theme) => ({
   iconColor: theme.colors.foregroundMuted,
 });
 const accentForegroundIconMapping = (theme: Theme) => ({
   iconColor: theme.colors.accentForeground,
-});
-const destructiveForegroundIconMapping = (theme: Theme) => ({
-  iconColor: theme.colors.destructiveForeground,
 });
 
 const styles = StyleSheet.create((theme) => {
@@ -95,45 +92,54 @@ const styles = StyleSheet.create((theme) => {
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "center",
-      gap: theme.spacing[2],
+      gap: 6,
       borderRadius: theme.borderRadius.lg,
       borderWidth: 1,
       borderColor: "transparent",
       _web: { _classNames: PRESS_CLASS_NAME },
     },
-    md: {
-      ...geometry.buttonMd,
-    },
-    sm: {
-      ...geometry.buttonSm,
-    },
+    xs: { ...geometry.buttonXs },
+    md: { ...geometry.buttonMd },
+    sm: { ...geometry.buttonSm },
+    iconOnlyXs: geometry.buttonIconOnlyXs,
     iconOnlySm: geometry.buttonIconOnlySm,
     iconOnlyMd: geometry.buttonIconOnlyMd,
-    default: {
+    primary: {
+      backgroundColor: theme.colors.foreground,
+      borderColor: theme.colors.foreground,
+    },
+    primaryHovered: { opacity: 0.9 },
+    accent: {
       backgroundColor: theme.colors.accent,
       borderColor: theme.colors.accent,
     },
-    secondary: {
-      backgroundColor: theme.colors.surface3,
-      borderColor: theme.colors.surface3,
+    accentHovered: {
+      backgroundColor: theme.colors.accentBright,
+      borderColor: theme.colors.accentBright,
     },
-    outline: {
+    secondary: {
       backgroundColor: "transparent",
       borderColor: theme.colors.borderAccent,
     },
+    secondaryHovered: { backgroundColor: theme.colors.surface2 },
     ghost: {
       backgroundColor: "transparent",
       borderColor: "transparent",
     },
+    ghostHovered: { backgroundColor: theme.colors.surface3 },
     destructive: {
-      backgroundColor: theme.colors.destructive,
-      borderColor: theme.colors.destructive,
+      backgroundColor: "transparent",
+      borderColor: `${theme.colors.destructive}66`,
     },
+    destructiveHovered: { backgroundColor: `${theme.colors.destructive}1a` },
     pressed: {
       opacity: 0.85,
     },
     pressedWeb: {
       transform: [{ scale: PRESS_SCALE }],
+    },
+    pressedGhostWeb: {
+      transform: [{ scale: 0.96 }],
     },
     disabled: {
       opacity: theme.opacity[50],
@@ -146,11 +152,17 @@ const styles = StyleSheet.create((theme) => {
     textSm: {
       ...geometry.buttonTextSm,
     },
-    textDefault: {
+    textXs: {
+      ...geometry.buttonTextXs,
+    },
+    textPrimary: {
+      color: theme.colors.surface0,
+    },
+    textAccent: {
       color: theme.colors.accentForeground,
     },
     textDestructive: {
-      color: theme.colors.destructiveForeground,
+      color: theme.colors.destructive,
     },
     textGhost: {
       color: theme.colors.foregroundMuted,
@@ -162,9 +174,26 @@ const styles = StyleSheet.create((theme) => {
 });
 
 // Web answers a press with a scale that PRESS_CLASS_NAME eases; native dims.
-function resolvePressedStyle(): ViewStyle {
-  return isNative ? styles.pressed : styles.pressedWeb;
+function resolvePressedStyle(variant: ButtonVariant): ViewStyle {
+  if (isNative) return styles.pressed;
+  return variant === "ghost" ? styles.pressedGhostWeb : styles.pressedWeb;
 }
+
+// Looked up per render: Unistyles resolves `styles.*` against the current theme when read.
+const ICON_ONLY_KEY = { xs: "iconOnlyXs", sm: "iconOnlySm", md: "iconOnlyMd" } as const;
+function variantStyleOf(variant: ButtonVariant): ViewStyle {
+  return styles[variant];
+}
+function hoverStyleOf(variant: ButtonVariant): ViewStyle {
+  return styles[`${variant}Hovered`];
+}
+function sizeStyleOf(size: ButtonSize): ViewStyle {
+  return styles[size];
+}
+function iconOnlyStyleOf(size: ButtonSize): ViewStyle {
+  return styles[ICON_ONLY_KEY[size]];
+}
+const ICON_SIZES: Record<ButtonSize, number> = { xs: 13, sm: 14, md: 15 };
 
 export function Button({
   children,
@@ -186,7 +215,7 @@ export function Button({
   Omit<PressableProps, "style"> & {
     ref?: React.Ref<View>;
     variant?: ButtonVariant;
-    size?: ControlSize;
+    size?: ButtonSize;
     leftIcon?: LeftIcon;
     trailing?: ReactNode;
     style?: StyleProp<ViewStyle>;
@@ -197,25 +226,14 @@ export function Button({
 >) {
   const [hovered, setHovered] = useState(false);
   const containedSize = useContainedControlSize();
-  const size = sizeProp ?? containedSize ?? "md";
+  const size: ButtonSize = sizeProp ?? containedSize ?? "md";
   const isDisabled = disabled || loading;
 
-  let variantStyle: ViewStyle;
-  if (variant === "default") {
-    variantStyle = styles.default;
-  } else if (variant === "secondary") {
-    variantStyle = styles.secondary;
-  } else if (variant === "outline") {
-    variantStyle = styles.outline;
-  } else if (variant === "ghost") {
-    variantStyle = styles.ghost;
-  } else {
-    variantStyle = styles.destructive;
-  }
-
+  const variantStyle = variantStyleOf(variant);
+  const hoverStyle = hovered && !isDisabled ? hoverStyleOf(variant) : null;
   const isIconOnly = children == null && leftIcon != null;
-  const sizeStyle = size === "sm" ? styles.sm : styles.md;
-  const iconOnlyStyle = size === "sm" ? styles.iconOnlySm : styles.iconOnlyMd;
+  const sizeStyle = sizeStyleOf(size);
+  const iconOnlyStyle = iconOnlyStyleOf(size);
   const isGhostHovered = hovered && variant === "ghost";
 
   // The caller's handlers run too: a button that warms data on hover must not lose them here.
@@ -240,18 +258,21 @@ export function Button({
       sizeStyle,
       isIconOnly ? iconOnlyStyle : null,
       variantStyle,
-      pressed ? resolvePressedStyle() : null,
+      hoverStyle,
+      pressed ? resolvePressedStyle(variant) : null,
       isDisabled ? styles.disabled : null,
       style,
     ],
-    [sizeStyle, isIconOnly, iconOnlyStyle, variantStyle, isDisabled, style],
+    [sizeStyle, isIconOnly, iconOnlyStyle, variantStyle, hoverStyle, variant, isDisabled, style],
   );
 
   const resolvedTextStyle = useMemo(
     () => [
       styles.text,
       size === "sm" ? styles.textSm : null,
-      variant === "default" ? styles.textDefault : null,
+      size === "xs" ? styles.textXs : null,
+      variant === "primary" ? styles.textPrimary : null,
+      variant === "accent" ? styles.textAccent : null,
       variant === "destructive" ? styles.textDestructive : null,
       variant === "ghost" ? styles.textGhost : null,
       textStyle,
@@ -266,12 +287,9 @@ export function Button({
   );
 
   function resolveIconMapping() {
-    if (variant === "default") {
-      return accentForegroundIconMapping;
-    }
-    if (variant === "destructive") {
-      return destructiveForegroundIconMapping;
-    }
+    if (variant === "primary") return primaryIconMapping;
+    if (variant === "accent") return accentForegroundIconMapping;
+    if (variant === "destructive") return destructiveIconMapping;
     if (variant === "ghost") {
       return isGhostHovered ? foregroundIconMapping : foregroundMutedIconMapping;
     }
@@ -291,7 +309,7 @@ export function Button({
       <ThemedButtonIcon
         loading={loading}
         leftIcon={leftIcon}
-        iconSize={controlIconSize[size]}
+        iconSize={ICON_SIZES[size]}
         uniProps={resolveIconMapping()}
       />
       {children != null ? (

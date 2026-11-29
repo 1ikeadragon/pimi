@@ -149,7 +149,7 @@ export function AgentSkillsRow({
       >
         <View style={styles.controls}>
           {needsUpdate ? (
-            <Button variant="outline" onPress={handleUpdate} disabled={disabled || isWorking}>
+            <Button variant="secondary" onPress={handleUpdate} disabled={disabled || isWorking}>
               {isWorking
                 ? t("settings.host.skills.actions.working")
                 : t("settings.host.skills.actions.update")}

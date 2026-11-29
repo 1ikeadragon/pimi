@@ -102,7 +102,7 @@ function FilePanelSettingsRowView({
           </DropdownMenuContent>
         </DropdownMenu>
         <Button
-          variant="outline"
+          variant="secondary"
           onPress={askAgain}
           disabled={associatedPanelId === null}
           accessibilityLabel={t("settings.files.askAgainFor", { label })}

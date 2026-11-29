@@ -93,7 +93,7 @@ export function SidebarProjectEmptyState({
         {t("sidebar.actions.addProject")}
       </Button>
       <Button
-        variant="outline"
+        variant="secondary"
         size="sm"
         leftIcon={Import}
         style={styles.action}

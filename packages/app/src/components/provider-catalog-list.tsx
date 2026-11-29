@@ -92,7 +92,7 @@ function CatalogTile({ entry, width, installing, onInstall }: CatalogTileProps) 
       </View>
       <Button
         size="sm"
-        variant="outline"
+        variant="secondary"
         disabled={installing}
         loading={installing}
         onPress={handleInstall}

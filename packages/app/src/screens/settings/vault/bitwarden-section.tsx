@@ -58,7 +58,7 @@ export function BitwardenSection({ serverId, operator }: BitwardenSectionProps) 
           variant="info"
           title={t("settings.vault.bitwarden.rebinding", { name: rebind.name })}
         >
-          <Button variant="outline" onPress={cancelRebind}>
+          <Button variant="secondary" onPress={cancelRebind}>
             {t("settings.vault.bitwarden.cancelRebind")}
           </Button>
         </Alert>
@@ -120,11 +120,11 @@ function CommandCard({
           {command}
         </Text>
         <View style={styles.actions}>
-          <Button variant="outline" onPress={copy} testID={`${testID}-copy`}>
+          <Button variant="secondary" onPress={copy} testID={`${testID}-copy`}>
             {copied ? t("settings.vault.bitwarden.copied") : t("settings.vault.bitwarden.copy")}
           </Button>
           <Button
-            variant="outline"
+            variant="secondary"
             onPress={onCheckAgain}
             disabled={pending}
             testID={`${testID}-check`}
@@ -219,7 +219,7 @@ function OpenState({ serverId, data }: { serverId: string; data: VaultBitwardenS
         {t("settings.vault.bitwarden.open", { count: data.indexedItems ?? 0, when: until })}
       </Text>
       <Button
-        variant="outline"
+        variant="secondary"
         onPress={dropNow}
         disabled={drop.isPending}
         testID="vault-bitwarden-drop"
@@ -341,7 +341,7 @@ function FieldButton({
 }) {
   const press = useCallback(() => onChoose({ item, field }), [field, item, onChoose]);
   return (
-    <Button variant="outline" onPress={press} testID={`vault-bitwarden-field-${field}`}>
+    <Button variant="secondary" onPress={press} testID={`vault-bitwarden-field-${field}`}>
       {field}
     </Button>
   );

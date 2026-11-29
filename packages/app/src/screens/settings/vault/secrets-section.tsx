@@ -96,20 +96,20 @@ export function SecretsSection({ serverId, secrets, grants, operator }: SecretsS
         <View style={styles.add}>
           <View style={styles.choices}>
             <Button
-              variant={mode === "typed" ? "secondary" : "outline"}
+              variant={mode === "typed" ? "secondary" : "secondary"}
               onPress={showTyped}
               testID="vault-add-typed"
             >
               {t("settings.vault.secrets.addTyped")}
             </Button>
             <Button
-              variant={mode === "env" ? "secondary" : "outline"}
+              variant={mode === "env" ? "secondary" : "secondary"}
               onPress={showEnv}
               testID="vault-add-env"
             >
               {t("settings.vault.secrets.addEnv")}
             </Button>
-            <Button variant="outline" onPress={showBitwarden} testID="vault-add-bitwarden">
+            <Button variant="secondary" onPress={showBitwarden} testID="vault-add-bitwarden">
               {t("settings.vault.secrets.addBitwarden")}
             </Button>
           </View>
@@ -209,13 +209,13 @@ function SecretRow({
             />
           ) : null}
           {isBitwarden && missing !== null ? (
-            <Button variant="outline" onPress={rebind} disabled={!operator}>
+            <Button variant="secondary" onPress={rebind} disabled={!operator}>
               {t("settings.vault.secrets.rebind")}
             </Button>
           ) : null}
           {isBitwarden ? null : (
             <Button
-              variant="outline"
+              variant="secondary"
               onPress={startReplace}
               disabled={!operator || mode !== "idle"}
             >
@@ -223,7 +223,7 @@ function SecretRow({
             </Button>
           )}
           <Button
-            variant="outline"
+            variant="secondary"
             onPress={askRemove}
             disabled={!operator || pending || mode === "confirmRemove"}
           >
@@ -245,7 +245,7 @@ function SecretRow({
             {t("settings.vault.secrets.removeConfirm", { name: secret.name, count: approved })}
           </Text>
           <View style={styles.trailing}>
-            <Button variant="outline" onPress={backToIdle}>
+            <Button variant="secondary" onPress={backToIdle}>
               {t("settings.vault.secrets.keep")}
             </Button>
             <Button onPress={confirmRemove} disabled={pending}>
@@ -315,7 +315,7 @@ function ReplaceValueForm({
         </Text>
       ) : null}
       <View style={styles.trailing}>
-        <Button variant="outline" onPress={onDone}>
+        <Button variant="secondary" onPress={onDone}>
           {t("settings.vault.secrets.cancel")}
         </Button>
         <Button
@@ -483,7 +483,7 @@ function AddSecretForm({ serverId, operator, onAdded, onClose }: AddSecretFormPr
         </Text>
       ) : null}
       <View style={styles.trailing}>
-        <Button variant="outline" onPress={onClose}>
+        <Button variant="secondary" onPress={onClose}>
           {t("settings.vault.secrets.cancel")}
         </Button>
         <Button onPress={submit} disabled={!canSubmit} testID="vault-add-secret-submit">

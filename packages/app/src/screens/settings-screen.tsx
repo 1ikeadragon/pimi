@@ -713,14 +713,14 @@ function DesktopAppUpdateRow() {
       </View>
       <View style={styles.aboutUpdateActions}>
         <Button
-          variant="outline"
+          variant="secondary"
           onPress={handleCheckForUpdates}
           disabled={isChecking || isInstalling}
         >
           {isChecking ? t("settings.about.updates.checking") : t("settings.about.updates.check")}
         </Button>
         <Button
-          variant="default"
+          variant="primary"
           onPress={handleInstallUpdate}
           disabled={isChecking || isInstalling || !isUpdateReady}
         >

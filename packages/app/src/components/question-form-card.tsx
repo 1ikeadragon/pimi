@@ -583,7 +583,7 @@ export function QuestionFormCard({
         </Button>
         <Button
           size="sm"
-          variant="default"
+          variant="primary"
           leftIcon={Check}
           loading={pendingAction === "submit"}
           disabled={primaryDisabled}

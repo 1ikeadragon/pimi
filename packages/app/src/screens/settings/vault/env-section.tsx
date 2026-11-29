@@ -78,7 +78,7 @@ export function EnvSection({ serverId, candidates, operator }: EnvSectionProps) 
                 hint={t("settings.vault.env.neededHint")}
               >
                 <View style={styles.trailing}>
-                  <Button variant="outline" disabled>
+                  <Button variant="secondary" disabled>
                     {t("settings.vault.env.hide")}
                   </Button>
                   <Button disabled>{t("settings.vault.env.move")}</Button>
@@ -119,7 +119,7 @@ function EnvRow({
           <StatusBadge label={t("settings.vault.env.hidden")} variant="success" size="xs" />
         ) : (
           <>
-            <Button variant="outline" onPress={hide} disabled={!operator || pending}>
+            <Button variant="secondary" onPress={hide} disabled={!operator || pending}>
               {t("settings.vault.env.hide")}
             </Button>
             <Button onPress={move} disabled={!operator || pending}>

@@ -180,7 +180,7 @@ function BlameCard({ commit, actions }: { commit: Committed; actions: BlameActio
         {commit.sha.slice(0, 8)}
       </Button>
       <View style={styles.actions}>
-        <Button size="sm" variant="outline" leftIcon={FileDiff} onPress={actions.openChanges}>
+        <Button size="sm" variant="secondary" leftIcon={FileDiff} onPress={actions.openChanges}>
           Open changes
         </Button>
         <Button

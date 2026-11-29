@@ -17,7 +17,7 @@ export function PimiSkillsLibrary({ serverId }: { serverId: string }) {
   const canChoose = !isWorking && Boolean(status?.available.length);
   const choose = useMemo(
     () => (
-      <Button variant="outline" onPress={openChooser} disabled={!canChoose}>
+      <Button variant="secondary" onPress={openChooser} disabled={!canChoose}>
         Choose skills
       </Button>
     ),
@@ -41,7 +41,7 @@ export function PimiSkillsLibrary({ serverId }: { serverId: string }) {
         <SettingsCard>
           <SettingsRow label={message}>
             {connected && !isLoading ? (
-              <Button variant="outline" onPress={retry}>
+              <Button variant="secondary" onPress={retry}>
                 Retry
               </Button>
             ) : null}

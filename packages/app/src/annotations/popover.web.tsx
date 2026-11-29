@@ -421,7 +421,7 @@ export function AnnotationNoteEditor({
           <Button size="sm" variant="ghost" onPress={cancel} testID="annotation-cancel">
             {t("common.actions.cancel")}
           </Button>
-          <Button size="sm" variant="default" onPress={save} testID="annotation-save">
+          <Button size="sm" variant="primary" onPress={save} testID="annotation-save">
             {t("common.actions.save")}
           </Button>
         </View>

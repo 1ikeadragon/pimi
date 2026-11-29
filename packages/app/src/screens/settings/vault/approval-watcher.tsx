@@ -140,7 +140,7 @@ function ApprovalToast({
   return (
     <View style={styles.row} testID="vault-approval-toast">
       <Text style={styles.message}>{t("vaultApprovals.toast", { chat })}</Text>
-      <Button size="sm" variant="outline" onPress={press} testID="vault-approval-toast-action">
+      <Button size="sm" variant="secondary" onPress={press} testID="vault-approval-toast-action">
         {t("vaultRequest.review")}
       </Button>
     </View>

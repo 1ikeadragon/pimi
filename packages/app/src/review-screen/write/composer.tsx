@@ -161,7 +161,7 @@ export function ReviewComposer({
         ) : null}
         <Button
           size="sm"
-          variant="default"
+          variant="primary"
           disabled={disabled || !hasText}
           onPress={submit}
           testID={`${testID}-submit`}

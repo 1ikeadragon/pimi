@@ -1004,7 +1004,7 @@ function EditorToolbar(props: {
         <ViewToggles {...props} />
         <Button
           size="sm"
-          variant="default"
+          variant="primary"
           onPress={props.onSave}
           loading={props.saving}
           disabled={!state.canSave}
@@ -1110,7 +1110,7 @@ function RunControls(props: {
       {automation.status === "pending" ? (
         <Button
           size="sm"
-          variant="outline"
+          variant="secondary"
           onPress={props.onApprove}
           loading={props.approving}
           disabled={props.dirty}
@@ -1121,7 +1121,7 @@ function RunControls(props: {
       ) : null}
       <Button
         size="sm"
-        variant="outline"
+        variant="secondary"
         leftIcon={Play}
         onPress={props.onRunNow}
         loading={props.runningNow}
@@ -1514,7 +1514,7 @@ function DescribePanel({
         <Text style={styles.describeOr}>{t("automationEditor.describe.or")}</Text>
         <Button
           size="sm"
-          variant="default"
+          variant="primary"
           leftIcon={Sparkles}
           onPress={handlePress}
           loading={starting}

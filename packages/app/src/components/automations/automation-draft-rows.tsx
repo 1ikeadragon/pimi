@@ -96,7 +96,7 @@ function DraftRow({
         {failed ? (
           <Button
             size="sm"
-            variant="outline"
+            variant="secondary"
             onPress={handleRetry}
             loading={busy}
             testID="automation-draft-retry"

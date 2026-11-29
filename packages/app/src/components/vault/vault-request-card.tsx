@@ -342,7 +342,12 @@ export function VaultRequestCard({ serverId, request }: VaultRequestCardProps) {
           />
         )}
         {state.touchCancelled ? (
-          <Button variant="outline" onPress={retry} disabled={pending} testID="vault-request-retry">
+          <Button
+            variant="secondary"
+            onPress={retry}
+            disabled={pending}
+            testID="vault-request-retry"
+          >
             {t("vaultRequest.retry")}
           </Button>
         ) : null}
@@ -406,7 +411,7 @@ function ApprovalActions({ choices, pending, stacked, onAct }: ApprovalActionsPr
   return (
     <>
       <Button
-        variant="outline"
+        variant="secondary"
         onPress={deny}
         disabled={pending}
         style={stacked ? styles.fullWidth : undefined}
@@ -415,7 +420,7 @@ function ApprovalActions({ choices, pending, stacked, onAct }: ApprovalActionsPr
         {t("vaultRequest.deny")}
       </Button>
       <Button
-        variant="default"
+        variant="primary"
         onPress={once}
         disabled={pending}
         style={stacked ? styles.fullWidth : undefined}
@@ -502,7 +507,7 @@ function SimpleActions({
   const needsText = isUnlock ? path === "passphrase" && !hasPassphrase : !hasMaster;
   return (
     <Button
-      variant="default"
+      variant="primary"
       onPress={press}
       disabled={pending || needsText}
       style={stacked ? styles.fullWidth : undefined}
