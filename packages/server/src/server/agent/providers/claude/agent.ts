@@ -3250,7 +3250,7 @@ class ClaudeAgentSession implements AgentSession {
     );
     this.closed = true;
     this.shellOutputTail.stopAll();
-    this.toolOutput.stopAll();
+    this.toolOutput.close();
     await this.ensureHistoryReady();
     this.rejectAllPendingPermissions(new Error("Claude session closed"));
     // AgentManager settles the run after runtime release. Preserve cleanup records
