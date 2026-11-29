@@ -43,6 +43,8 @@ export interface ActivityRowProps {
   status?: ReactNode;
   state?: ActivityRowState;
   isExpanded: boolean;
+  /** A work-log header: a turning chevron leads in the glyph slot and the text rests muted. */
+  chevronLeading?: boolean;
   /** The details are rows on their own rail, so they start at the glyph column. */
   nested?: boolean;
   onToggle?: () => void;
@@ -106,10 +108,40 @@ const TrailingMeta = memo(function TrailingMeta({
   );
 });
 
-function RowChevron({ visible, expanded }: { visible: boolean; expanded: boolean }) {
+function RowGlyph({
+  Glyph,
+  chevronLeading,
+  expanded,
+}: {
+  Glyph: GlyphComponent;
+  chevronLeading: boolean | undefined;
+  expanded: boolean;
+}) {
+  if (chevronLeading) return <RowChevron visible expanded={expanded} inGlyph />;
+  return <Glyph size={ICON_SIZE.sm} />;
+}
+
+function RowChevron({
+  visible,
+  expanded,
+  inGlyph = false,
+  hidden = false,
+}: {
+  visible: boolean;
+  expanded: boolean;
+  inGlyph?: boolean;
+  /** Not drawn at all: a row with nothing to open, or one whose chevron leads. */
+  hidden?: boolean;
+}) {
+  if (hidden) return null;
   return (
     <View
-      style={[styles.chevron, !visible && styles.chevronHidden, expanded && styles.chevronOpen]}
+      style={[
+        styles.chevron,
+        inGlyph && styles.chevronInGlyph,
+        !visible && styles.chevronHidden,
+        expanded && styles.chevronOpen,
+      ]}
       pointerEvents="none"
     >
       <ThemedChevron size={ICON_SIZE.sm} />
@@ -223,6 +255,7 @@ export const ActivityRow = memo(function ActivityRow({
   state = "idle",
   isExpanded,
   nested,
+  chevronLeading,
   onToggle,
   onOpenFile,
   onDetailHoverChange,
@@ -280,7 +313,7 @@ export const ActivityRow = memo(function ActivityRow({
           {...accessibility}
         >
           <View style={styles.glyph}>
-            <Glyph size={ICON_SIZE.sm} />
+            <RowGlyph Glyph={Glyph} chevronLeading={chevronLeading} expanded={isExpanded} />
           </View>
           <ActivityText
             verb={verb}
@@ -288,11 +321,16 @@ export const ActivityRow = memo(function ActivityRow({
             targetMono={targetMono}
             emphasized={isHovered || isExpanded}
             running={running}
+            quiet={chevronLeading}
             shimmer={running && panelActive && !reduceMotion}
           />
           <TrailingMeta diffStat={diffStat} text={status ? undefined : trailing} failed={failed} />
           {status ? <View style={styles.meta}>{status}</View> : null}
-          {isInteractive ? <RowChevron visible={showChevron} expanded={isExpanded} /> : null}
+          <RowChevron
+            visible={showChevron}
+            expanded={isExpanded}
+            hidden={!isInteractive || Boolean(chevronLeading)}
+          />
         </PressHighlight>
         {onOpenFile ? <OpenFileButton visible={isHovered} onOpenFile={onOpenFile} /> : null}
       </View>
@@ -322,9 +360,9 @@ const styles = StyleSheet.create((theme) => ({
     flexShrink: 1,
     flexDirection: "row",
     alignItems: "center",
-    height: bySizing({ touch: 36, pointer: 28 }),
+    height: bySizing({ touch: 36, pointer: 26 }),
     paddingHorizontal: theme.spacing[2],
-    borderRadius: theme.borderRadius.lg,
+    borderRadius: theme.borderRadius.md + 1,
   },
   pressableHovered: {
     backgroundColor: theme.colors.interactionHighlight,
@@ -337,7 +375,7 @@ const styles = StyleSheet.create((theme) => ({
     height: 16,
     alignItems: "center",
     justifyContent: "center",
-    marginRight: theme.spacing[3],
+    marginRight: theme.spacing[2],
     flexShrink: 0,
   },
   meta: {
@@ -359,6 +397,9 @@ const styles = StyleSheet.create((theme) => ({
     alignItems: "center",
     justifyContent: "center",
     flexShrink: 0,
+  },
+  chevronInGlyph: {
+    marginLeft: 0,
   },
   chevronHidden: {
     opacity: 0,

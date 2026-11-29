@@ -1,6 +1,7 @@
 import { getPimiToolActionLabel } from "@pimi/protocol/pimi-tool-presentation/index";
 import { isTurnTrigger } from "@/agent-stream/turn-membership";
 
+import { toolCallDiffStat } from "@/tool-calls/presentation";
 import { describeToolCall, type GroupableItem, type ToolCallRun } from "../grouping";
 
 const DIRECT_SEARCH_TOOL_SUFFIX_PATTERN = /(?:^|[_.:/])(?:web_search|llm_context)$/;
@@ -68,6 +69,51 @@ export function summarizeToolCalls(calls: readonly GroupableItem[]): OverviewSum
     searchCount,
     otherToolCount,
     pimiActions,
+  };
+}
+
+export interface WorkTotals {
+  /** Tool calls in the stretch; reasoning does not count as a step. */
+  steps: number;
+  /** First call to the last call's start. A run ending in a long command reads a little short. */
+  elapsedMs: number;
+  /** Lines added and removed across every edit; absent when nothing was edited. */
+  diffStat: { additions: number; deletions: number } | undefined;
+}
+
+// A call's diff is a line diff; totals recompute on every stream update, so each call is counted once.
+const diffStatByCall = new WeakMap<object, { additions: number; deletions: number } | null>();
+
+function callDiffStat(call: GroupableItem) {
+  const cached = diffStatByCall.get(call);
+  if (cached !== undefined) return cached;
+  const descriptor = describeToolCall(call as Parameters<typeof describeToolCall>[0]);
+  const stat = toolCallDiffStat(descriptor.detail, descriptor.metadata) ?? null;
+  diffStatByCall.set(call, stat);
+  return stat;
+}
+
+/** What a stretch of tool calls cost and changed, for the "Worked for 19s · 4 steps" header. */
+export function summarizeWork(calls: readonly GroupableItem[]): WorkTotals {
+  let steps = 0;
+  let additions = 0;
+  let deletions = 0;
+  for (const call of calls) {
+    if (call.kind === "thought" || isTurnTrigger(call)) continue;
+    steps += 1;
+    const stat = callDiffStat(call);
+    if (stat) {
+      additions += stat.additions;
+      deletions += stat.deletions;
+    }
+  }
+  const first = calls[0];
+  const last = calls.at(-1);
+  return {
+    steps,
+    elapsedMs:
+      first && last ? Math.max(0, last.timestamp.getTime() - first.timestamp.getTime()) : 0,
+    diffStat: additions + deletions > 0 ? { additions, deletions } : undefined,
   };
 }
 

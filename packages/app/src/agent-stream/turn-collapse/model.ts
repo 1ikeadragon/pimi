@@ -5,13 +5,19 @@ import {
   type ThoughtItem,
   type ToolCallItem,
 } from "@/types/stream";
-import { summarizeToolCalls, type OverviewSummary } from "@/tool-calls/detail-level/overview/model";
+import {
+  summarizeToolCalls,
+  summarizeWork,
+  type OverviewSummary,
+  type WorkTotals,
+} from "@/tool-calls/detail-level/overview/model";
 import { readPimiDelegationToolCall } from "@/utils/pimi-delegation";
 import { isPimiActionTool, isPimiPermissionResponseTool } from "@pimi/protocol/pimi-task";
 import { resolvePimiToolLeaf } from "@pimi/protocol/pimi-tool-presentation/index";
 
 export interface TurnSummary {
   tools: OverviewSummary;
+  work: WorkTotals;
 }
 
 export interface CollapsedTurn {
@@ -61,7 +67,7 @@ function summarizeTurn(
     if ((item.kind === "tool_call" || item.kind === "thought") && !staysVisibleWhenCollapsed(item))
       calls.push(...(getGroupedCalls(item.id) ?? [item]));
   }
-  return { tools: summarizeToolCalls(calls) };
+  return { tools: summarizeToolCalls(calls), work: summarizeWork(calls) };
 }
 
 function hasWork(summary: TurnSummary): boolean {
@@ -74,6 +80,7 @@ function isSameTurn(a: CollapsedTurn, b: CollapsedTurn): boolean {
   const { pimiActions: actionsB, ...countsB } = b.summary.tools;
   return (
     a.expanded === b.expanded &&
+    a.summary.work.steps === b.summary.work.steps &&
     hasSameCounts(countsA, countsB) &&
     hasSameCounts(actionsA, actionsB)
   );

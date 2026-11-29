@@ -124,6 +124,14 @@ function computeDiffStat(
   return change.additions + change.deletions > 0 ? change : undefined;
 }
 
+/** The lines a tool call added and removed, for summaries that total a stretch of work. */
+export function toolCallDiffStat(
+  detail: ToolCallDetail | undefined,
+  metadata: Record<string, unknown> | undefined,
+): { additions: number; deletions: number } | undefined {
+  return computeDiffStat(detail, readToolBodyOmitted(metadata) > 0);
+}
+
 function displayStatus(status: ToolCallStatus): ToolCallDisplayInput["status"] {
   return status === "executing" ? "running" : status;
 }

@@ -19,7 +19,7 @@ import {
 } from "react";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { useTranslation } from "@/i18n/use-translation";
-import type { Theme } from "@/styles/theme";
+import { CONTENT_LINE_HEIGHT_RATIO, type Theme } from "@/styles/theme";
 import {
   controlSizingForLayout,
   TOOLBAR_CONTROL_GAP,
@@ -2467,7 +2467,7 @@ const styles = StyleSheet.create((theme: Theme) => ({
     // line box is the same for every line. Web keeps the CSS value.
     ...(isWeb
       ? ({
-          lineHeight: theme.fontSize.content * 1.4,
+          lineHeight: theme.fontSize.content * CONTENT_LINE_HEIGHT_RATIO,
           outlineStyle: "none",
           outlineWidth: 0,
           outlineColor: "transparent",

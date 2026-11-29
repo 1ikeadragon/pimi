@@ -1,4 +1,4 @@
-import React, { memo, useCallback, useRef, type ReactNode } from "react";
+import React, { memo, useCallback, useMemo, useRef, type ReactNode } from "react";
 import { ScrollView } from "react-native";
 import { ListCollapse } from "lucide-react-native";
 import { StyleSheet } from "react-native-unistyles";
@@ -6,8 +6,8 @@ import { useDisclosureHold } from "@/agent-stream/disclosure";
 import { IndentRail } from "@/components/indent-rail";
 import { ActivityRow } from "@/components/activity-row";
 import { useIsCompactFormFactor } from "@/constants/layout";
-import { useOverviewSummaryLabel } from "./label";
-import type { OverviewToolCallGroup } from "./model";
+import { useWorkLogHeader } from "./label";
+import { summarizeWork, type OverviewToolCallGroup } from "./model";
 import { OverviewToolCallGroupSheet } from "./sheet";
 
 interface OverviewGroupProps {
@@ -48,7 +48,9 @@ export const OverviewToolCallGroupView = memo(function OverviewToolCallGroupView
   children,
 }: OverviewGroupProps) {
   const isCompact = useIsCompactFormFactor();
-  const aggregateSummary = useOverviewSummaryLabel(group.summary);
+  const totals = useMemo(() => summarizeWork(group.run.calls), [group.run.calls]);
+  const header = useWorkLogHeader(totals, group.isLoading);
+  const aggregateSummary = header.label;
   const hold = useDisclosureHold();
   const toggle = useCallback(() => {
     const apply = () => onExpandedChange(group.run.id, !expanded);
@@ -71,6 +73,8 @@ export const OverviewToolCallGroupView = memo(function OverviewToolCallGroupView
           testID="tool-call-group"
           icon={ListCollapse}
           verb={aggregateSummary}
+          diffStat={header.diffStat}
+          chevronLeading
           state={group.isLoading ? "running" : "idle"}
           isExpanded={false}
           isLastInSequence={isLastInSequence}
@@ -88,6 +92,8 @@ export const OverviewToolCallGroupView = memo(function OverviewToolCallGroupView
       testID="tool-call-group"
       icon={ListCollapse}
       verb={aggregateSummary}
+      diffStat={header.diffStat}
+      chevronLeading
       state={group.isLoading ? "running" : "idle"}
       isExpanded={expanded}
       isLastInSequence={isLastInSequence}
