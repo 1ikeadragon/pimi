@@ -136,7 +136,13 @@ export class OpenCodeRuntimeClient implements AgentClient {
     const selection = await this.selectService();
     if (selection.kind === "explicit") return null;
     if (selection.kind === "discovered") {
-      return { channel: "opencode-v2" as const, version: selection.version };
+      // The running service has no binary path; the installed CLI, if any, says how to update it.
+      const installed = await probeHarnessInstallation("opencode", this.settings).catch(() => null);
+      return {
+        channel: "opencode-v2" as const,
+        version: selection.version,
+        update: installed?.update ?? null,
+      };
     }
     return probeHarnessInstallation("opencode", this.settings);
   }

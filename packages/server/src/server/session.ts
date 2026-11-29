@@ -3481,6 +3481,8 @@ export class Session {
         return this.providerCatalogSession.handleRefreshProvidersSnapshotRequest(msg);
       case "provider.harness_updates.check.request":
         return this.providerCatalogSession.handleHarnessUpdatesRequest(msg);
+      case "provider.harness_update.run.request":
+        return this.providerCatalogSession.handleHarnessUpdateRunRequest(msg);
       case "provider.instructions.list.request":
         return this.instructionsSession.handleListRequest(msg);
       case "provider_diagnostic_request":
