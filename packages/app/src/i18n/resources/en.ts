@@ -1734,6 +1734,7 @@ export const en = {
     keepOpen: "Keep open",
     markDoneAction: "Mark done",
     undo: "Undo",
+    reopen: "Reopen",
     rowActions: "Item actions",
     edit: "Edit",
     addToTasks: "Add to Tasks",
