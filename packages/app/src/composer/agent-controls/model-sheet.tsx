@@ -8,12 +8,13 @@ import {
   type LayoutChangeEvent,
   type PressableStateCallbackType,
 } from "react-native";
-import { StyleSheet } from "react-native-unistyles";
+import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import type { AgentProvider } from "@pimi/protocol/agent-types";
 import { AdaptiveModalSheet } from "@/components/adaptive-modal-sheet";
 import { ComboboxTrigger } from "@/components/ui/combobox-trigger";
 import { TailEllipsisText } from "@/components/ui/tail-ellipsis-text";
-import { useProviderIcon } from "@/components/provider-icons";
+import { useProviderIcon, type ProviderIconComponent } from "@/components/provider-icons";
+import type { Theme } from "@/styles/theme";
 import { ModelBrowser, useModelBrowser } from "@/components/model-browser";
 import { resolveModelBrowserScrolling } from "@/components/model-browser-view";
 import { AgentControlTrigger } from "@/composer/agent-controls/control";
@@ -377,8 +378,6 @@ function ModelSheetTrigger({
     thinkingLabel: iconOnly ? null : thinkingLabel,
     glyphSize: glyph.size,
   });
-  const providerIconColor =
-    glyph.tone === "foreground" ? styles.providerIconForeground.color : styles.providerIcon.color;
   const triggerStyle = useCallback(
     ({ hovered, pressed }: PressableStateCallbackType) => [
       styles.trigger,
@@ -404,10 +403,11 @@ function ModelSheetTrigger({
       >
         {ModelIcon ? (
           <ComposerToolbarGlyph role={glyphRole}>
-            <ModelIcon
+            <ThemedProviderGlyph
+              Icon={ModelIcon}
               size={glyph.size}
               strokeWidth={glyph.strokeWidth}
-              color={providerIconColor}
+              uniProps={glyph.tone === "foreground" ? foregroundIconColor : mutedIconColor}
             />
           </ComposerToolbarGlyph>
         ) : null}
@@ -530,12 +530,6 @@ const styles = StyleSheet.create((theme) => ({
     fontSize: theme.fontSize.base,
     fontWeight: theme.fontWeight.normal,
   },
-  providerIcon: {
-    color: theme.colors.foregroundMuted,
-  },
-  providerIconForeground: {
-    color: theme.colors.foreground,
-  },
   sheetBody: {
     paddingHorizontal: 0,
     paddingTop: 0,
@@ -575,3 +569,22 @@ const styles = StyleSheet.create((theme) => ({
     gap: theme.spacing[1],
   },
 }));
+
+function ProviderGlyph({
+  Icon,
+  size,
+  strokeWidth,
+  color,
+}: {
+  Icon: ProviderIconComponent;
+  size: number;
+  strokeWidth?: number;
+  color: string;
+}) {
+  return <Icon size={size} strokeWidth={strokeWidth} color={color} />;
+}
+
+// The trigger stays mounted across theme changes, so the color must come from Unistyles, not a render-time read.
+const ThemedProviderGlyph = withUnistyles(ProviderGlyph);
+const mutedIconColor = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
+const foregroundIconColor = (theme: Theme) => ({ color: theme.colors.foreground });
