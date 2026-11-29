@@ -7,6 +7,16 @@ interface Client {
   request(method: string, params?: unknown, timeoutMs?: number): Promise<unknown>;
 }
 
+/** The process id inside an inventory item id, which is `[threadId, processId]` as JSON. */
+export function readCodexBackgroundProcessId(id: string): string | null {
+  try {
+    const parsed: unknown = JSON.parse(id);
+    return Array.isArray(parsed) && typeof parsed[1] === "string" ? parsed[1] : null;
+  } catch {
+    return null;
+  }
+}
+
 export class CodexBackgroundInventory {
   private generation = 0;
   private client: Client | null = null;
@@ -176,6 +186,7 @@ async function readInventories(client: Client, threads: string[]) {
           id,
           kind: "shell",
           canStop: true,
+          hasOutput: true,
           description: null,
           ...(row.command ? { command: row.command } : {}),
         });
