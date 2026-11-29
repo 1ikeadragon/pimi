@@ -227,7 +227,9 @@ export function ChatVisualViewport({
   const frameStyle = useMemo(
     () =>
       inlineUnistylesStyle(
-        content
+        // At 100% the frame takes the content's own height. A frame fixed to a measured height
+        // clipped a chart that appeared after the first measure to its loading caption.
+        content && scale !== 1
           ? { width: content.width * scale, height: content.height * scale }
           : { width: layoutWidth },
       ),
