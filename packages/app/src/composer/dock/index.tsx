@@ -63,13 +63,16 @@ export function ComposerDock({
           fullscreen ? [styles.fullscreenComposer, fullscreenFrame] : [styles.composer, constraint]
         }
       >
-        {fullscreen ? null : <View pointerEvents="none" style={styles.fade} />}
+        {fullscreen ? null : <View pointerEvents="none" style={styles.fade} dataSet={DOCK_FADE} />}
         {composer}
       </View>
       {overlay}
     </View>
   );
 }
+
+// appearance.css hides the fade over a window backdrop, where it would paint a solid band.
+const DOCK_FADE = { "pimi-dock-fade": "" };
 
 const styles = StyleSheet.create((theme) => ({
   surface: { flex: 1, overflow: "hidden" },

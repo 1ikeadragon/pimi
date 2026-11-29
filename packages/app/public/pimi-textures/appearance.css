@@ -99,6 +99,11 @@
   background-repeat: no-repeat;
 }
 
+/* The composer's fade ends on the solid workspace colour; over a backdrop that is a band. */
+:root[data-backdrop] [data-pimi-dock-fade] {
+  display: none;
+}
+
 :root[data-backdrop="scrim"] [data-pimi-backdrop] {
   background-position: center;
 }
