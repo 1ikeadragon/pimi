@@ -19,6 +19,8 @@ import { Button } from "@/components/ui/button";
 import { isWeb } from "@/constants/platform";
 import { useAppSettings } from "@/hooks/use-settings";
 import { usePimiWorkbenchMode } from "@/desktop/use-pimi-workbench";
+import { useRecentFiles } from "@/desktop/recent-files";
+import { useWorkspaceDirectory } from "@/stores/session-store-hooks";
 import { pinTab } from "@/workspace-tabs/preview-tab";
 import { usePaneContext } from "@/panels/pane-context";
 import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
@@ -212,6 +214,15 @@ function EditableTextFile({
     return () => model.dispose({ flush: true });
   }, [model]);
   const { serverId: paneServerId, tabId: paneTabId } = usePaneContext();
+  const workspaceDirectory = useWorkspaceDirectory(paneServerId, workspaceId);
+  useEffect(() => {
+    if (workspaceDirectory) {
+      useRecentFiles.getState().record({
+        serverId: paneServerId,
+        path: `${workspaceDirectory.replace(/[\\/]+$/, "")}/${params.path}`,
+      });
+    }
+  }, [paneServerId, params.path, workspaceDirectory]);
   useEffect(() => {
     tab.setModified(snapshot.modified);
     // Editing a preview tab keeps it: the next opened file no longer replaces it.
