@@ -35,6 +35,7 @@ const exceptions = {
   "workspace.search.run.update": ["workspace.search.run.request"],
   "workspace.search.replace.update": ["workspace.search.replace.request"],
   "daemon.update.progress": ["daemon.update.request"],
+  "provider.harness_update.run.progress": ["provider.harness_update.run.request"],
   // Transcription belongs to the explicitly retained voice operation, not a request ID.
   transcription_result: [],
   // This legacy requestId is a producer marker; checkout updates require event demand.

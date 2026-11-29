@@ -6438,6 +6438,25 @@ export class DaemonClient {
     });
   }
 
+  /** Updates one provider's CLI on the host, passing its output to `onOutput` as it runs. */
+  async runProviderHarnessUpdate(provider: string, onOutput: (chunk: string) => void) {
+    const requestId = this.createRequestId();
+    const unsubscribe = this.on("provider.harness_update.run.progress", (message) => {
+      if (message.payload.requestId === requestId) onOutput(message.payload.chunk);
+    });
+    try {
+      return await this.sendNamespacedCorrelatedSessionRequest<"provider.harness_update.run.response">(
+        {
+          requestId,
+          message: { type: "provider.harness_update.run.request", provider },
+          timeout: 11 * 60_000,
+        },
+      );
+    } finally {
+      unsubscribe();
+    }
+  }
+
   /** The instruction files and prompts that reach an agent or a new chat, in load order. */
   async listProviderInstructions(target: InstructionsTarget) {
     return this.sendNamespacedCorrelatedSessionRequest<"provider.instructions.list.response">({

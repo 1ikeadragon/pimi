@@ -56,6 +56,11 @@ export const en = {
     empty: "No supported harness installation was detected.",
     installed: "Installed {{version}}",
     guide: "Update guide",
+    update: "Update",
+    updating: "Updating…",
+    updateFailed: "Update failed: {{error}}",
+    updateDone: "Updated. Installed {{version}}.",
+    updateStillOld: "The command finished but {{version}} is still installed.",
     notice: "{{providers}} updates are available. See Settings → Providers.",
     status: {
       current: "Up to date",

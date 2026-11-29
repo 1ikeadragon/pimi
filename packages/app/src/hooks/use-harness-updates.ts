@@ -32,5 +32,17 @@ export function useHarnessUpdates(serverId: string) {
       }),
     );
   }, [client, enabled, queryClient, serverId]);
-  return { ...query, enabled, checkNow };
+  /** Updates one provider's CLI on the host, then stores the version check the host runs after. */
+  const runUpdate = useCallback(
+    async (provider: string, onOutput: (chunk: string) => void) => {
+      if (!enabled || !client) throw new Error("Host is not connected.");
+      const result = await client.runProviderHarnessUpdate(provider, onOutput);
+      if (result.updates.length > 0)
+        queryClient.setQueryData(queryKey, { updates: result.updates });
+      return result;
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [client, enabled, queryClient, serverId],
+  );
+  return { ...query, enabled, checkNow, runUpdate };
 }
