@@ -127,3 +127,34 @@ export const finishEntering = (_values: EntryAnimationsValues) => {
     animations: { opacity: withTiming(1, { duration: FINISH_MS }) },
   };
 };
+
+export const SEAL_MS = 260;
+export const SEAL_FADE_MS = 180;
+export const INOUT = Easing.bezier(0.4, 0, 0.2, 1);
+const SEAL_WINDOW_MS = 300;
+
+/**
+ * The seal hand-off. The live panel records its height as it lays out and stamps the seal when it
+ * unmounts. The sealed row of the same run, mounting within 300ms, takes the stamp once and
+ * collapses a spacer of that height, so the panel reads as one object shrinking into its summary.
+ * Nothing else depends on this: with no stamp the swap is instant.
+ */
+let liveBody = { runId: "", height: 0 };
+let sealStamp = { runId: "", height: 0, at: 0 };
+
+export function recordLiveBody(runId: string, height: number): void {
+  liveBody = { runId, height };
+}
+
+export function stampSeal(runId: string): void {
+  if (liveBody.runId !== runId) return;
+  sealStamp = { runId, height: liveBody.height, at: Date.now() };
+}
+
+/** Height the panel had, once, for the sealed row of that run. 0 when there is nothing to collapse. */
+export function claimSeal(runId: string): number {
+  if (sealStamp.runId !== runId || Date.now() - sealStamp.at > SEAL_WINDOW_MS) return 0;
+  const { height } = sealStamp;
+  sealStamp = { runId: "", height: 0, at: 0 };
+  return height;
+}
