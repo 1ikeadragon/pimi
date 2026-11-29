@@ -206,11 +206,13 @@ const AgentMetadataGenerationSchema = z
         handoff: StructuredGenerationProviderConfigSchema.optional(),
         actionItems: StructuredGenerationProviderConfigSchema.optional(),
         recap: StructuredGenerationProviderConfigSchema.optional(),
+        promptSuggestions: StructuredGenerationProviderConfigSchema.optional(),
       })
       .strict()
       .optional(),
     autoNaming: z.boolean().optional(),
     actionItems: z.boolean().optional(),
+    promptSuggestions: z.boolean().optional(),
   })
   .strict();
 

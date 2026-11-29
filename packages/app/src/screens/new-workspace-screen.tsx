@@ -118,6 +118,7 @@ import { buildNewWorkspaceProjectIconTargets } from "./new-workspace/project-ico
 import { useNewWorkspaceProjectPicker } from "./new-workspace/project-picker";
 import { useNewWorkspaceForm } from "./new-workspace/form";
 import { useRememberedBaseRef } from "./new-workspace/remembered-base-ref";
+import { usePromptStarters } from "@/prompts/use-next-prompt";
 import { PromptSuggestionChips } from "@/prompts/prompt-suggestion-chips";
 import { ImportSessionButton } from "./new-workspace/import-session-button";
 import { useImportSession } from "@/hooks/use-import-session";
@@ -1662,6 +1663,11 @@ export function NewWorkspaceScreen({
     [replaceChatText],
   );
 
+  const promptStarters = usePromptStarters({
+    serverId: selectedServerId,
+    projectId: selectedProjectId,
+    enabled: !isTerminalLaunch,
+  });
   const isComposerFullscreen = composerEditing.isFullscreen(isTerminalLaunch);
   const composer = isTerminalLaunch ? (
     <Composer
@@ -1723,6 +1729,8 @@ export function NewWorkspaceScreen({
       onFocusInput={captureComposerFocus}
       commandDraft={composerState?.commandDraft}
       agentControls={agentControlsWithDisabled}
+      suggestedPrompt={promptStarters.first}
+      suggestedPromptIsOpening
     />
   );
   return (
@@ -1740,6 +1748,8 @@ export function NewWorkspaceScreen({
         <PromptSuggestionChips
           serverId={selectedServerId}
           projectId={selectedProjectId}
+          starters={promptStarters.starters}
+          startersSettled={promptStarters.isSettled}
           textSource={chatDraft.textSource}
           hasAttachments={chatDraft.attachments.length > 0}
           isTerminalLaunch={isTerminalLaunch}

@@ -36,6 +36,7 @@ import {
 import { useTranslation } from "@/i18n/use-translation";
 import { i18n } from "@/i18n/i18next";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
+import { Button } from "@/components/ui/button";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { getDesktopHost } from "@/desktop/host";
 import {
@@ -1255,6 +1256,15 @@ interface ComposerProps {
   /** Overrides the mode's default placeholder, for text only the caller can build. */
   placeholder?: string;
   /**
+   * A prompt offered while the composer is empty: ghost text accepted with Tab on desktop, a chip
+   * to tap on a phone. Accepting fills the empty composer and never sends.
+   */
+  suggestedPrompt?: string | null;
+  /** The suggestion opens a prompt the person finishes: accepting it adds a space to type after. */
+  suggestedPromptIsOpening?: boolean;
+  /** Called once each time the composer goes from empty to holding text. */
+  onStartTyping?: () => void;
+  /**
    * The host that also lays out the dock and chrome shares this session so its
    * fullscreen state and the composer's agree. Defaults to the tab's session for
    * `inputMode`.
@@ -1562,6 +1572,9 @@ function ComposerContentImpl({
   readOnly = false,
   submitLabel,
   placeholder,
+  suggestedPrompt = null,
+  suggestedPromptIsOpening = false,
+  onStartTyping,
 }: ComposerContentProps) {
   const mode = resolveComposerInputMode(inputMode);
   const { t } = useTranslation();
@@ -1610,12 +1623,24 @@ function ComposerContentImpl({
   const isDesktopWebBreakpoint = resolveIsDesktopWebBreakpoint(isCompactFormFactor);
   const { finePointer: hasFinePointer } = usePointerCapabilities();
   const isDesktopLayout = resolveIsDesktopWebBreakpoint(isCompactLayout);
-  const messagePlaceholder = resolveMessagePlaceholder(inputMode, isDesktopLayout, t, placeholder);
   const hasText = useSyncExternalStore(
     textSource.subscribe,
     () => textSource.getSnapshot().trim().length > 0,
     () => textSource.getSnapshot().trim().length > 0,
   );
+  // Offered only over an empty draft, so accepting it can never add to text that is there.
+  const offeredPrompt =
+    !hasText && attachments.length === 0 && !readOnly && inputMode === "chat"
+      ? suggestedPrompt
+      : null;
+  // A keyboard gets ghost text and Tab; a touch screen gets a chip to tap.
+  const ghostPrompt = isDesktopLayout && hasFinePointer ? offeredPrompt : null;
+  const chipPrompt = ghostPrompt ? null : offeredPrompt;
+  const messagePlaceholder =
+    ghostPrompt ?? resolveMessagePlaceholder(inputMode, isDesktopLayout, t, placeholder);
+  useEffect(() => {
+    if (hasText) onStartTyping?.();
+  }, [hasText, onStartTyping]);
   const setUserInput = onChangeText;
   const workspaceAttachments = useWorkspaceAttachmentsForScopes(attachmentScopeKeys);
   const {
@@ -2625,9 +2650,21 @@ function ComposerContentImpl({
     [readLoadedSentMessages, recall, replaceUserInput, setSelectedAttachments],
   );
 
+  const acceptSuggestedPrompt = useCallback(() => {
+    if (!offeredPrompt) return;
+    const text = suggestedPromptIsOpening ? `${offeredPrompt} ` : offeredPrompt;
+    replaceUserInput(text, { start: text.length, end: text.length });
+    messageInputRef.current?.focus();
+  }, [offeredPrompt, replaceUserInput, suggestedPromptIsOpening]);
+
   const handleCommandKeyPress = useCallback(
     (event: ComposerKeyPressEvent) => {
       if (autocompleteRef.current?.onKeyPress(event)) return true;
+      if (ghostPrompt && event.key === "Tab" && !event.hasModifier && event.input.text === "") {
+        event.preventDefault();
+        acceptSuggestedPrompt();
+        return true;
+      }
       const pluginConsumed = pluginComposer.handleKey({
         key: event.key,
         hasModifier: event.hasModifier,
@@ -2644,7 +2681,14 @@ function ComposerContentImpl({
       if (recalled.kind === "show") showRecalled(recalled.text);
       return true;
     },
-    [pluginComposer, readLoadedSentMessages, recall, showRecalled],
+    [
+      acceptSuggestedPrompt,
+      ghostPrompt,
+      pluginComposer,
+      readLoadedSentMessages,
+      recall,
+      showRecalled,
+    ],
   );
 
   // An Up pressed ahead of an older page shows its message once the page arrives.
@@ -3115,6 +3159,21 @@ function ComposerContentImpl({
           <View style={inputAreaContentStyle}>
             {isFullscreen ? null : queueList}
             {!isFullscreen && sendErrorNode}
+            {!isFullscreen && chipPrompt ? (
+              <View style={styles.suggestedPromptRow}>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  numberOfLines={1}
+                  onPress={acceptSuggestedPrompt}
+                  style={styles.suggestedPromptChip}
+                  accessibilityLabel={t("composer.suggestion.use", { prompt: chipPrompt })}
+                  testID="composer-suggested-prompt-chip"
+                >
+                  {chipPrompt}
+                </Button>
+              </View>
+            ) : null}
 
             <ComposerAutocompleteBinding
               text={textSource}
@@ -3169,6 +3228,7 @@ function ComposerContentImpl({
                   client={client}
                   isReadyForDictation={isDictationReady}
                   placeholder={messagePlaceholder}
+                  acceptHintLabel={ghostPrompt ? t("composer.suggestion.tab") : undefined}
                   autoFocus={messageInputAutoFocus}
                   autoFocusKey={`${serverId}:${agentId}:${autoFocusKey ?? ""}`}
                   disabled={isSubmitLoading}
@@ -3241,6 +3301,15 @@ const animatedStaticStyles = RNStyleSheet.create({
 });
 
 const styles = StyleSheet.create((theme: Theme) => ({
+  suggestedPromptRow: {
+    flexDirection: "row",
+    paddingBottom: theme.spacing[2],
+  },
+  suggestedPromptChip: {
+    borderRadius: theme.borderRadius.full,
+    maxWidth: "100%",
+    flexShrink: 1,
+  },
   borderSeparator: {
     height: theme.borderWidth[1],
     backgroundColor: theme.colors.border,
