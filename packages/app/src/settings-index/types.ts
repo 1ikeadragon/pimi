@@ -10,6 +10,8 @@ export type SettingsLocation =
 export interface SettingsIndexContext {
   t: TFunction;
   isDesktopApp: boolean;
+  /** The host the page is open for runs on this computer. */
+  isLocalDaemon: boolean;
   hardwareKeyboardPresent: boolean;
 }
 
