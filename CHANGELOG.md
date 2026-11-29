@@ -2,6 +2,22 @@
 
 [Upstream release history and contributor credits](https://github.com/1ikeadragon/pimi/blob/9eb9f9e9fe879845e4c398b066ef03a60ecc74d9/CHANGELOG.md#0153---2026-11-06)
 
+## 0.17.77 - 2026-11-29
+
+- New look: the Workbench theme is the default in light and dark, near-black with a pink accent, with one header bar, a denser sidebar, and new buttons, composer and settings. The old looks stay as Blush and Plum. The app icon is now near-black.
+- Themes: one theme list with retro and ASCII-background themes, plus skins that change shape, type, controls and motion. Switching applies live, and a reload keeps your theme.
+- Agent work: live steps above the status line with output, thought and diff previews; a work log with step counts, durations and failures; permission waits are marked clearly. Shell output streams live for Claude Code, Codex and OpenCode.
+- Prompt suggestions: the composer suggests your next prompt from habits it learns per project; press Tab to accept. On by default, with a small extra model call; turn it off in Settings.
+- Diagrams: Pimi draws flows natively, with routed edges. A flow picks left-to-right or top-down from its shape, and long chains shrink slightly to stay left-to-right. Dense graphs no longer freeze the chat and very deep trees no longer crash it. Mermaid fits the column and follows the theme.
+- IDE Mode works more like Cursor: an activity bar for Explorer, Search and Source Control, preview tabs, breadcrumbs, the language and branch in the footer, and inline blame that never shows another line's author. File menu: Open File, Open Recent, Open Folder and project switching.
+- Action items come before Review. The header button opens the card even when there are no items, done items can be reopened, and Cmd+I opens the card.
+- Shortcuts: Cmd+/ opens the shortcuts sheet, go-to chords, list keys for the chat list, chat scroll keys, Cmd+Shift+C copies the last reply, and g n jumps to the next chat that needs you. Focus mode is now Cmd+Shift+. and Actual Size is Cmd+Option+0. F6 goes to a focused terminal.
+- Providers: an out-of-date provider CLI gets an Update button that uses the provider's own installer, and the button is disabled while that provider's agents are running. Providers that are missing or signed out, including Copilot, stay quiet on first run.
+- Deleted files go to the system Trash and are never overwritten by a same-named item.
+- The desktop app checks for updates once per launch, then every 30 minutes, and no longer rebuilds its menu while a reply streams.
+- Settings lists Vault once.
+- Agent prompts and built-in skills are rewritten as plain steps with examples.
+
 ## 0.17.76 - 2026-11-26
 
 - Settings is reorganized: This device, then the host's Agents, Security, Workspace and This host groups. Vault sits first under Security and its row shows Off, Locked, Unlocked or how many requests wait; the chat menu always has a Vault item. Search now covers every page, and opening a result no longer stacks screens, so Back leaves Settings. Desktop is now Notifications, Usage left Settings (it keeps its own screen), and a new Trust & access page gathers browser tools, package updates and agent access.
