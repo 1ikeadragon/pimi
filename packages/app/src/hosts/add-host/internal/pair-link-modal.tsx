@@ -259,7 +259,7 @@ function PairLinkModalContent({
         </Button>
         <Button
           style={FLEX_ONE_STYLE}
-          variant="default"
+          variant="primary"
           onPress={handleSavePress}
           disabled={isSaving}
           testID="pair-link-submit"

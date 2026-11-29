@@ -1,4 +1,4 @@
-import { Text } from "react-native";
+import { Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { DiffStat } from "@/components/diff-stat";
 import type { SidebarWorkspaceEntry } from "@/hooks/use-sidebar-workspaces-list";
@@ -31,7 +31,7 @@ export function hasSidebarWorkspaceTrailing({
   workspace: SidebarWorkspaceEntry;
   trailing: SidebarWorkspaceTrailing;
 }): boolean {
-  if (trailing === "diff") return workspace.diffStat !== null;
+  if (trailing === "diff") return workspace.diffStat !== null || workspace.statusEnteredAt !== null;
   if (trailing === "timestamp") return workspace.statusEnteredAt !== null;
   return false;
 }
@@ -43,9 +43,20 @@ export function SidebarWorkspaceTrailingContent({
   workspace: SidebarWorkspaceEntry;
   trailing: SidebarWorkspaceTrailing;
 }) {
-  if (trailing === "diff" && workspace.diffStat) {
+  // "diff" adds the stat in front of the time, as in the reference rows.
+  if (trailing === "diff") {
     return (
-      <DiffStat additions={workspace.diffStat.additions} deletions={workspace.diffStat.deletions} />
+      <View style={styles.pair}>
+        {workspace.diffStat ? (
+          <DiffStat
+            additions={workspace.diffStat.additions}
+            deletions={workspace.diffStat.deletions}
+          />
+        ) : null}
+        {workspace.statusEnteredAt ? (
+          <WorkspaceTimestamp enteredAt={workspace.statusEnteredAt} />
+        ) : null}
+      </View>
     );
   }
   if (trailing === "timestamp" && workspace.statusEnteredAt) {
@@ -69,6 +80,7 @@ function WorkspaceTimestamp({ enteredAt }: { enteredAt: Date }) {
 }
 
 const styles = StyleSheet.create((theme) => ({
+  pair: { flexDirection: "row", alignItems: "center", gap: theme.spacing[2] },
   // A step below the project title it shares the row with. The timestamp is the one thing here
   // you never came looking for, so it sits at the bottom of the muted ramp rather than tying
   // with the label naming the group.

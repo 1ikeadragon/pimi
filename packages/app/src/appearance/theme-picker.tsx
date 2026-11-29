@@ -43,13 +43,23 @@ const pimiOptions = [
   { mode: "system", label: "System", preview: "pimi-system" },
   {
     mode: "light",
-    label: "Blush",
+    label: "Light",
     preview: REGISTERED_THEMES[PIMI_APPEARANCE_THEMES.light],
   },
   {
     mode: "dark",
     label: "Dark",
     preview: REGISTERED_THEMES[PIMI_APPEARANCE_THEMES.dark],
+  },
+  {
+    mode: "blush",
+    label: "Blush",
+    preview: REGISTERED_THEMES[PIMI_APPEARANCE_THEMES.blush],
+  },
+  {
+    mode: "plum",
+    label: "Plum",
+    preview: REGISTERED_THEMES[PIMI_APPEARANCE_THEMES.plum],
   },
   {
     mode: "paper",
@@ -412,7 +422,7 @@ const styles = StyleSheet.create((theme) => ({
     margin: -theme.spacing[3] / 2,
   },
   cell: {
-    width: { xs: "50%", md: "25%" },
+    width: { xs: "33.333%", md: "16.666%" },
     padding: theme.spacing[3] / 2,
   },
   tile: {
@@ -427,6 +437,7 @@ const styles = StyleSheet.create((theme) => ({
   },
   tileSelected: {
     borderColor: theme.colors.accent,
+    borderRadius: theme.borderRadius.lg,
   },
   previewFrame: {
     borderRadius: theme.borderRadius.md,

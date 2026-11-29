@@ -66,7 +66,7 @@ export function BrowserDataSection() {
             </Text>
           </View>
           <Button
-            variant="outline"
+            variant="secondary"
             loading={isClearing}
             disabled={isClearing}
             onPress={handleClear}

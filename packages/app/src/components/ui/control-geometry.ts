@@ -1,5 +1,5 @@
 import type { StyleProp, ViewStyle } from "react-native";
-import { ICON_SIZE, ICON_STROKE_WIDTH, type Theme } from "@/styles/theme";
+import { ICON_SIZE, ICON_STROKE_WIDTH, ICON_STROKE_WIDTH_LARGE, type Theme } from "@/styles/theme";
 import {
   bySizing,
   controlSizingForLayout,
@@ -49,12 +49,17 @@ export {
 
 // Touch `md` is the iOS HIG's 44pt default control; touch `sm` stays above its 28pt minimum.
 const CONTROL_SIZES = {
-  sm: { touch: 32, pointer: 28 },
-  md: { touch: TOUCH_TARGET, pointer: 32 },
+  sm: { touch: 36, pointer: 26 },
+  md: { touch: TOUCH_TARGET, pointer: 30 },
 } satisfies Record<ControlSize, SizingValue>;
 
-/** Pointer-sized header controls run tighter than `sm` so they fit the 36pt header. */
-const POINTER_HEADER_CONTROL_HEIGHT = 26;
+/** In-row actions and chips: smaller than any control size, used only by `Button` `xs`. */
+const BUTTON_XS_HEIGHT = bySizing({ touch: 32, pointer: 24 });
+/** Segmented controls: 24 in bars, 28 on pages. */
+const SEGMENTED_HEIGHTS = {
+  sm: bySizing({ touch: 32, pointer: 24 }),
+  md: bySizing({ touch: 40, pointer: 28 }),
+} satisfies Record<ControlSize, LayoutValue>;
 const SEGMENTED_INSET = 2;
 const CONTROL_FOCUS_RING_WIDTH = 2;
 const CONTROL_FOCUS_RING_OFFSET = 1;
@@ -71,18 +76,15 @@ export const CONTROL_HEIGHTS = {
   md: bySizing(CONTROL_SIZES.md),
 } satisfies Record<ControlSize, LayoutValue>;
 
-/** A framed control in a header row, such as a split button. Touch-sized it is an `sm` control. */
-export const HEADER_CONTROL_HEIGHT = bySizing({
-  touch: CONTROL_SIZES.sm.touch,
-  pointer: POINTER_HEADER_CONTROL_HEIGHT,
-});
+/** A framed control in a header row, such as a split button: an `sm` control. */
+export const HEADER_CONTROL_HEIGHT = CONTROL_HEIGHTS.sm;
 
 /**
  * Square icon-only buttons. Touch-sized, every icon button is one touch target; pointer-sized,
  * header buttons are larger than toolbar buttons.
  */
 export const ICON_BUTTON_SIZES = {
-  large: { touch: TOUCH_TARGET, pointer: POINTER_HEADER_CONTROL_HEIGHT },
+  large: { touch: TOUCH_TARGET, pointer: CONTROL_SIZES.sm.pointer },
   small: { touch: TOUCH_TARGET, pointer: 20 },
 } satisfies Record<"large" | "small", SizingValue>;
 
@@ -183,8 +185,8 @@ const POINTER_TOOLBAR_GLYPH: ToolbarGlyph = {
 
 const TOOLBAR_GLYPHS: Record<ControlSizing, ToolbarGlyphs> = {
   touch: {
-    icon: { size: TOUCH_ICON_SIZE.md, strokeWidth: ICON_STROKE_WIDTH, tone: "foreground" },
-    label: { size: TOUCH_ICON_SIZE.md, strokeWidth: ICON_STROKE_WIDTH, tone: "foreground" },
+    icon: { size: TOUCH_ICON_SIZE.md, strokeWidth: ICON_STROKE_WIDTH_LARGE, tone: "foreground" },
+    label: { size: TOUCH_ICON_SIZE.md, strokeWidth: ICON_STROKE_WIDTH_LARGE, tone: "foreground" },
   },
   pointer: { icon: POINTER_TOOLBAR_GLYPH, label: POINTER_TOOLBAR_GLYPH },
 };
@@ -255,7 +257,7 @@ function switchSize(trackWidth: number, trackHeight: number, thumbSize: number) 
   return { trackWidth, trackHeight, thumbSize, thumbTravel: trackWidth - thumbSize - inset * 2 };
 }
 
-const SWITCH_POINTER = switchSize(34, 20, 16);
+const SWITCH_POINTER = switchSize(30, 18, 14);
 const SWITCH_TOUCH = switchSize(44, 26, 22);
 
 /**
@@ -417,19 +419,29 @@ export function createControlGeometry(theme: Theme) {
   const alert = createAlertGeometry(theme);
 
   return {
+    // Buttons are rounded rectangles; full radius is for dots, avatars, switches and meters.
+    buttonXs: {
+      minHeight: BUTTON_XS_HEIGHT,
+      paddingHorizontal: 8,
+      borderRadius: 6,
+    },
     buttonSm: {
       minHeight: CONTROL_HEIGHTS.sm,
-      paddingHorizontal: theme.spacing[3],
-      borderRadius: theme.borderRadius.full,
+      paddingHorizontal: 10,
+      borderRadius: 7,
     },
     buttonMd: {
       minHeight: CONTROL_HEIGHTS.md,
-      paddingHorizontal: bySizing({ touch: theme.spacing[6], pointer: theme.spacing[4] }),
-      borderRadius: theme.borderRadius.full,
+      paddingHorizontal: 12,
+      borderRadius: 8,
     },
-    // A button with only an icon is a circle of its size's height.
+    // A button with only an icon is a square of its size's height.
+    buttonIconOnlyXs: { width: BUTTON_XS_HEIGHT, paddingHorizontal: 0 },
     buttonIconOnlySm: { width: CONTROL_HEIGHTS.sm, paddingHorizontal: 0 },
     buttonIconOnlyMd: { width: CONTROL_HEIGHTS.md, paddingHorizontal: 0 },
+    buttonTextXs: {
+      fontSize: theme.fontSize.sm - 1,
+    },
     buttonTextSm: {
       fontSize: theme.fontSize.sm,
     },
@@ -472,28 +484,28 @@ export function createControlGeometry(theme: Theme) {
       opacity: theme.opacity[50],
     },
     segmentedContainerSm: {
-      minHeight: CONTROL_HEIGHTS.sm,
+      minHeight: SEGMENTED_HEIGHTS.sm,
       padding: 0,
     },
     segmentedContainerMd: {
-      minHeight: CONTROL_HEIGHTS.md,
+      minHeight: SEGMENTED_HEIGHTS.md,
       padding: 0,
     },
     segmentedSegmentSm: {
-      minHeight: mapLayout(CONTROL_HEIGHTS.sm, (height) => height - SEGMENTED_INSET * 2),
+      minHeight: mapLayout(SEGMENTED_HEIGHTS.sm, (height) => height - SEGMENTED_INSET * 2),
       paddingHorizontal: theme.spacing[2],
-      borderRadius: theme.borderRadius.full,
+      borderRadius: 5,
     },
     segmentedSegmentMd: {
-      minHeight: mapLayout(CONTROL_HEIGHTS.md, (height) => height - SEGMENTED_INSET * 2),
+      minHeight: mapLayout(SEGMENTED_HEIGHTS.md, (height) => height - SEGMENTED_INSET * 2),
       paddingHorizontal: theme.spacing[3],
-      borderRadius: theme.borderRadius.full,
+      borderRadius: 5,
     },
     segmentedLabelSm: {
-      fontSize: theme.fontSize.sm,
+      fontSize: theme.fontSize.sm - 1,
     },
     segmentedLabelMd: {
-      fontSize: theme.fontSize.base,
+      fontSize: theme.fontSize.sm,
     },
   };
 }

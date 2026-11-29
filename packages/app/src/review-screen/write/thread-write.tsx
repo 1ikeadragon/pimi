@@ -95,7 +95,7 @@ export function ResolveButton({
   return (
     <Button
       size="sm"
-      variant="outline"
+      variant="secondary"
       disabled={!write.connected}
       onPress={press}
       style={styles.resolve}

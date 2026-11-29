@@ -96,7 +96,7 @@ function HostUsagePopoverBody({ serverId }: { serverId: string }) {
         />
       )}
       <PopoverToday serverId={serverId} />
-      <Button variant="outline" onPress={openFull} testID="usage-popover-open">
+      <Button variant="secondary" onPress={openFull} testID="usage-popover-open">
         {t("usageOverview.popover.openUsage")}
       </Button>
     </View>

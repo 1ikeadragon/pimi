@@ -87,7 +87,7 @@ export function EnvPasteImport({ serverId, operator, onAdded, onClose }: EnvPast
           </Text>
         </>
       ) : null}
-      <Button variant="outline" onPress={onClose}>
+      <Button variant="secondary" onPress={onClose}>
         {t("settings.vault.import.close")}
       </Button>
     </View>

@@ -22,6 +22,15 @@ const branchIconMapping = (theme: { colors: { foregroundMuted: string } }) => ({
   color: theme.colors.foregroundMuted,
 });
 
+function isSingleChip(input: {
+  isCompact: boolean;
+  branch: string | null;
+  hasHostBadge: boolean;
+  hasLabels: boolean;
+}) {
+  return !input.isCompact && Boolean(input.branch) && !input.hasHostBadge && !input.hasLabels;
+}
+
 export function WorkspaceHeaderProjectRow({
   subtitle,
   isSubtitleDistinct,
@@ -44,6 +53,17 @@ export function WorkspaceHeaderProjectRow({
   const showProject = isSubtitleDistinct || isCompact;
   if (!showProject && !hostBadge && !branch && !hasLabels) {
     return null;
+  }
+  if (isSingleChip({ isCompact, branch, hasHostBadge: hostBadge !== null, hasLabels })) {
+    // One chip, as in the mock: "billing-api / main" with the branch glyph.
+    return (
+      <View style={styles.crumbChip} testID="workspace-header-branch">
+        <ThemedGitBranch size={12} uniProps={branchIconMapping} />
+        <Text style={styles.branchText} numberOfLines={1}>
+          {showProject ? `${subtitle} / ${branch}` : branch}
+        </Text>
+      </View>
+    );
   }
   return (
     <View style={styles.row}>
@@ -106,7 +126,9 @@ const styles = StyleSheet.create((theme) => ({
     flexDirection: "row",
     alignItems: "center",
     gap: theme.spacing[1],
-    flexShrink: 1,
+    // The branch outranks the host: the host badge gives way first (see HostBadge).
+    flexShrink: 0,
+    maxWidth: "45%",
     minWidth: 0,
   },
   branchText: {
@@ -114,6 +136,17 @@ const styles = StyleSheet.create((theme) => ({
     fontSize: theme.fontSize.sm,
     flexShrink: 1,
     minWidth: 0,
+  },
+  crumbChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    height: 22,
+    paddingHorizontal: 7,
+    borderRadius: 6,
+    minWidth: 0,
+    flexShrink: 1,
+    backgroundColor: theme.colors.surface2,
   },
   separator: {
     color: theme.colors.foregroundExtraMuted,

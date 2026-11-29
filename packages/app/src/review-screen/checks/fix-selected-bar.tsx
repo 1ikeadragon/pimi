@@ -30,7 +30,7 @@ export function FixSelectedBar({
         <Button size="sm" variant="ghost" onPress={clear}>
           {t("reviewScreen.checkList.clear")}
         </Button>
-        <Button size="sm" variant="default" onPress={fix} testID="review-fix-selected-button">
+        <Button size="sm" variant="primary" onPress={fix} testID="review-fix-selected-button">
           {t("reviewScreen.checkList.fixSelected", { count })}
         </Button>
       </View>

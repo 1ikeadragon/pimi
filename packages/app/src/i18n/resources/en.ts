@@ -519,7 +519,7 @@ export const en = {
   },
   composer: {
     placeholders: {
-      desktop: "Message the agent, tag @files, or use /commands and /skills",
+      desktop: "Ask for a change, @file, /command",
       mobile: "Message, @files, /commands",
       fallback: "Message...",
       terminal: "Prompt",
@@ -913,9 +913,6 @@ export const en = {
         completed: "Completed",
       },
     },
-    turnFooter: {
-      workedFor: "Worked for {{duration}}",
-    },
     compaction: {
       loading: "Compacting...",
       auto: "Context automatically compacted",
@@ -1254,6 +1251,9 @@ export const en = {
     header: {
       actions: {
         workspaceActions: "Chat actions",
+        sectionChat: "Chat",
+        sectionWorkspace: "Workspace",
+        sectionPane: "Pane",
         workspaceActionsUnhealthy: "Chat actions, a service is unhealthy",
         newAgent: "New agent",
         newTerminal: "New terminal",
@@ -1708,7 +1708,8 @@ export const en = {
     empty: "Nothing tracked yet",
     emptyPaused: "No items",
     addPlaceholder: "Add an item",
-    doneHeading: "Done ({{count}})",
+    openCount: "{{count}} open",
+    doneHeading: "Done {{count}}",
     clearDone: "Clear",
     markDone: "Mark done: {{text}}",
     markOpen: "Mark not done: {{text}}",
@@ -1717,12 +1718,6 @@ export const en = {
     keepOpen: "Keep open",
     markDoneAction: "Mark done",
     undo: "Undo",
-    reviewLooksDone_one: "{{count}} looks done",
-    reviewLooksDone_other: "{{count}} look done",
-    reviewClosed: "Closed {{count}}",
-    reviewLooksDoneHeading: "Looks done",
-    reviewClosedHeading: "Closed this turn",
-    reviewOpenHeading: "Open",
     rowActions: "Item actions",
     edit: "Edit",
     addToTasks: "Add to Tasks",
@@ -3354,6 +3349,11 @@ export const en = {
       one: "used {{count}} other tool",
       other: "used {{count}} other tools",
     },
+    working: "Working",
+    steps: {
+      one: "{{count}} step",
+      other: "{{count}} steps",
+    },
     pimiCalls: {
       one: "called Pimi {{count}} time",
       other: "called Pimi {{count}} times",
@@ -4078,7 +4078,6 @@ export const en = {
       authorizeHint:
         "Changing secrets or approving commands asks for the passphrase. Agents cannot do this.",
       setup: {
-        title: "Vault",
         lead: "Agents use secrets without seeing them. You approve each new command.",
         touchId: "Unlock with Touch ID on this Mac",
         submit: "Turn on Vault",

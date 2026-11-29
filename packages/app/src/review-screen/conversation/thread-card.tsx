@@ -174,7 +174,7 @@ function ThreadActions({
         resolved={entry.isResolved === true}
         onToggle={onResolveToggle}
       />
-      <Button size="sm" variant="outline" onPress={fix} testID={`review-fix-${entry.id}`}>
+      <Button size="sm" variant="secondary" onPress={fix} testID={`review-fix-${entry.id}`}>
         {t("reviewScreen.conversation.fixThis")}
       </Button>
       {path ? (

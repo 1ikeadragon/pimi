@@ -1861,9 +1861,9 @@ function PermissionActionButton({
   onPress,
 }: PermissionActionButtonProps) {
   const handlePress = useCallback(() => onPress(action), [onPress, action]);
-  let variant: "default" | "ghost" | "secondary" = "secondary";
+  let variant: "accent" | "ghost" | "secondary" = "secondary";
   if (action.behavior === "deny") variant = "ghost";
-  else if (action.variant !== "secondary") variant = "default";
+  else if (action.variant !== "secondary") variant = "accent";
   return (
     <Button
       testID={testID}
@@ -2189,8 +2189,11 @@ const stylesheet = StyleSheet.create((theme) => ({
 }));
 
 const permissionStyles = StyleSheet.create((theme) => ({
+  // The one card in the timeline that needs the person: a warning rail on its leading edge.
   spacing: {
     marginVertical: theme.spacing[3],
+    borderLeftWidth: 2,
+    borderLeftColor: theme.colors.statusWarning,
   },
   optionsContainerColumn: {
     flexDirection: "column",

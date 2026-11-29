@@ -224,7 +224,7 @@ const AgentTile = memo(function AgentTile({ agent }: { agent: AggregatedAgent })
               pendingPermissionCount={agent.pendingPermissionCount}
             />
           ) : null}
-          <Text style={styles.metadata}>{online ? agentState(agent) : connectionLabel}</Text>
+          {online ? null : <Text style={styles.metadata}>{connectionLabel}</Text>}
         </View>
         <ToolbarButton label={`Open ${title}`} onPress={openChat}>
           <DensityIcon icon={ArrowUpRight} size="sm" color="foregroundMuted" />
@@ -284,7 +284,7 @@ const styles = StyleSheet.create((theme) => ({
     overflow: "hidden",
     borderWidth: 1,
     borderColor: theme.colors.border,
-    borderRadius: theme.borderRadius.lg,
+    borderRadius: 10,
     backgroundColor: theme.colors.surface0,
   },
   tileLabels: {
@@ -294,19 +294,31 @@ const styles = StyleSheet.create((theme) => ({
     flexDirection: "row",
     alignItems: "center",
     gap: theme.spacing[2],
+    height: 32,
     paddingHorizontal: theme.spacing[2],
-    paddingVertical: theme.spacing[1],
     borderBottomWidth: 1,
     borderColor: theme.colors.border,
     backgroundColor: theme.colors.surface1,
   },
-  titleGroup: { flex: 1, minWidth: 0 },
+  titleGroup: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: "row",
+    alignItems: "baseline",
+    gap: theme.spacing[2],
+  },
   title: {
+    flexShrink: 0,
+    maxWidth: "60%",
     color: theme.colors.foreground,
-    fontSize: theme.fontSize.sm,
+    fontSize: theme.fontSize.base - 1,
     fontWeight: theme.fontWeight.medium,
   },
-  metadata: { color: theme.colors.foregroundMuted, fontSize: theme.fontSize.sm },
+  metadata: {
+    flexShrink: 1,
+    color: theme.colors.foregroundExtraMuted,
+    fontSize: theme.fontSize.sm - 1,
+  },
   status: { flexDirection: "row", alignItems: "center", gap: theme.spacing[1] },
   transcript: { flex: 1, minHeight: 0 },
   loading: {

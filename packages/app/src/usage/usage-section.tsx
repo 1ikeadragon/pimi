@@ -49,7 +49,7 @@ export function UsageBody({
         title={t("providerUsage.errorTitle")}
         description={view.message}
       >
-        <Button variant="outline" onPress={onRefresh}>
+        <Button variant="secondary" onPress={onRefresh}>
           {t("providerUsage.retry")}
         </Button>
       </Alert>

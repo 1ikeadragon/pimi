@@ -2,7 +2,7 @@ import { Fragment, useCallback, useState, type ReactNode } from "react";
 import { useTranslation } from "@/i18n/use-translation";
 import { Pressable, Text, View, type GestureResponderEvent } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
-import { ExternalLink, Folder, GitBranch, Globe } from "lucide-react-native";
+import { ExternalLink, Folder, Globe } from "lucide-react-native";
 import type { Label } from "@pimi/protocol/labels";
 import type { HostBadgeModel } from "@/hosts/appearance";
 import { HostBadge, HOST_BADGE_ICON_SIZE } from "@/hosts/host-badge";
@@ -33,7 +33,6 @@ const META_ICON_SIZE = HOST_BADGE_ICON_SIZE;
 
 const ThemedExternalLink = withUnistyles(ExternalLink);
 const ThemedFolder = withUnistyles(Folder);
-const ThemedGitBranch = withUnistyles(GitBranch);
 const ThemedGlobe = withUnistyles(Globe);
 
 /** Stable identity so a row without labels doesn't re-select its items on every render. */
@@ -139,7 +138,16 @@ function MetaItemNode({
 }
 
 function IdentityItem({ kind, name }: { kind: "branch" | "project"; name: string }) {
-  const Icon = kind === "branch" ? ThemedGitBranch : ThemedFolder;
+  if (kind === "branch") {
+    return (
+      <View style={styles.branchChip} testID="sidebar-workspace-branch">
+        <Text style={styles.branchChipText} numberOfLines={1}>
+          {name}
+        </Text>
+      </View>
+    );
+  }
+  const Icon = ThemedFolder;
   return (
     <View style={styles.identityItem} testID={`sidebar-workspace-${kind}`}>
       <View style={styles.identityIcon}>
@@ -345,6 +353,20 @@ const styles = StyleSheet.create((theme) => ({
     fontSize: theme.fontSize.sm,
     lineHeight: 16,
     flexShrink: 1,
+  },
+  branchChip: {
+    flexShrink: 1,
+    minWidth: 0,
+    maxWidth: 76,
+    paddingHorizontal: 5,
+    borderRadius: theme.borderRadius.base,
+    backgroundColor: theme.colors.surface3,
+  },
+  branchChipText: {
+    color: theme.colors.foregroundMuted,
+    fontFamily: theme.fontFamily.mono,
+    fontSize: theme.fontSize.sm - 1,
+    lineHeight: 16,
   },
   itemPressed: {
     opacity: 0.82,

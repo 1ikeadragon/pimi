@@ -206,7 +206,7 @@ export function DesktopAnnotateSheet({
       <View style={styles.actions}>
         <Button
           size="sm"
-          variant="outline"
+          variant="secondary"
           leftIcon={Camera}
           onPress={onRetake}
           disabled={capturing}
@@ -265,7 +265,7 @@ export function DesktopAnnotateSheet({
         </View>
       ))}
       <Button
-        variant="default"
+        variant="primary"
         leftIcon={Check}
         loading={saving}
         disabled={saving}

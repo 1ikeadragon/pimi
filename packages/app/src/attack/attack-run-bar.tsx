@@ -132,7 +132,7 @@ export function AttackRunBar({
         {findingsBadge ? (
           <Button
             size="sm"
-            variant={findingsBadge.open ? "default" : "outline"}
+            variant={findingsBadge.open ? "primary" : "secondary"}
             leftIcon={ShieldAlert}
             onPress={findingsBadge.onPress}
             testID="attack-findings-badge"
@@ -145,7 +145,7 @@ export function AttackRunBar({
         {run.status === "running" ? (
           <Button
             size="sm"
-            variant="outline"
+            variant="secondary"
             leftIcon={Pause}
             onPress={onPause}
             disabled={busy}
@@ -157,7 +157,7 @@ export function AttackRunBar({
         {run.status === "paused" && budgetSpent ? (
           <Button
             size="sm"
-            variant={budgetOpen ? "default" : "outline"}
+            variant={budgetOpen ? "primary" : "secondary"}
             leftIcon={Wallet}
             onPress={onToggleBudget}
             disabled={busy}
@@ -169,7 +169,7 @@ export function AttackRunBar({
         {run.status === "paused" && !budgetSpent ? (
           <Button
             size="sm"
-            variant="outline"
+            variant="secondary"
             leftIcon={Play}
             onPress={onResume}
             disabled={busy}
@@ -206,7 +206,7 @@ function HistoryButton({ onHistory }: { onHistory?: () => void }) {
   return (
     <Button
       size="sm"
-      variant="outline"
+      variant="secondary"
       leftIcon={History}
       onPress={onHistory}
       testID="attack-history-button"
@@ -222,7 +222,7 @@ function SchedulesButton({ onSchedules }: { onSchedules?: () => void }) {
   return (
     <Button
       size="sm"
-      variant="outline"
+      variant="secondary"
       leftIcon={CalendarClock}
       onPress={onSchedules}
       testID="attack-schedules-button"
@@ -236,7 +236,13 @@ function NewRunButton({ active, onNewRun }: { active: boolean; onNewRun?: () => 
   const { t } = useTranslation();
   if (active || !onNewRun) return null;
   return (
-    <Button size="sm" variant="outline" leftIcon={Plus} onPress={onNewRun} testID="attack-new-run">
+    <Button
+      size="sm"
+      variant="secondary"
+      leftIcon={Plus}
+      onPress={onNewRun}
+      testID="attack-new-run"
+    >
       {t("attack.run.newRun")}
     </Button>
   );

@@ -416,7 +416,7 @@ function ReadFailureCallout({ kind, error, onReload }: ReadFailureCalloutProps) 
   return (
     <View style={styles.errorBlock}>
       <Alert size="md" testID={testID} variant="error" title={title} description={description}>
-        <Button testID={`${testID}-action-0`} onPress={onReload} variant="outline">
+        <Button testID={`${testID}-action-0`} onPress={onReload} variant="secondary">
           {t("settings.project.actions.reload")}
         </Button>
       </Alert>
@@ -779,7 +779,7 @@ function ProjectConfigForm({
             title={t("settings.project.writeFailures.staleTitle")}
             description={t("settings.project.writeFailures.staleDescription")}
           >
-            <Button testID="stale-callout-action-0" onPress={handleReload} variant="outline">
+            <Button testID="stale-callout-action-0" onPress={handleReload} variant="secondary">
               {t("settings.project.actions.reload")}
             </Button>
           </Alert>
@@ -795,10 +795,14 @@ function ProjectConfigForm({
             title={t("settings.project.writeFailures.failedTitle")}
             description={t("settings.project.writeFailures.failedDescription")}
           >
-            <Button testID="write-failed-callout-action-0" onPress={handleSave} variant="outline">
+            <Button testID="write-failed-callout-action-0" onPress={handleSave} variant="secondary">
               {t("settings.project.actions.tryAgain")}
             </Button>
-            <Button testID="write-failed-callout-action-1" onPress={handleReload} variant="outline">
+            <Button
+              testID="write-failed-callout-action-1"
+              onPress={handleReload}
+              variant="secondary"
+            >
               {t("settings.project.actions.reload")}
             </Button>
           </Alert>
@@ -809,7 +813,7 @@ function ProjectConfigForm({
         <Button
           testID="save-button"
           accessibilityLabel={t("settings.project.actions.save")}
-          variant="default"
+          variant="primary"
           disabled={saveDisabled}
           loading={saveMutation.isPending}
           onPress={handleSave}
@@ -1089,7 +1093,7 @@ function ScriptEditModal({ script, onChange, onCancel, onSave }: ScriptEditModal
         <Button onPress={onCancel} variant="ghost" testID="script-edit-cancel">
           {t("settings.project.actions.cancel")}
         </Button>
-        <Button onPress={handleSavePress} variant="default" testID="script-edit-save">
+        <Button onPress={handleSavePress} variant="primary" testID="script-edit-save">
           {t("settings.project.actions.save")}
         </Button>
       </View>

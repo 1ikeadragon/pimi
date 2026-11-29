@@ -96,7 +96,7 @@ function GrantRow({
             size="xs"
           />
         ) : null}
-        <Button variant="outline" onPress={remove} disabled={!operator || pending}>
+        <Button variant="secondary" onPress={remove} disabled={!operator || pending}>
           {t("settings.vault.grants.remove")}
         </Button>
       </View>

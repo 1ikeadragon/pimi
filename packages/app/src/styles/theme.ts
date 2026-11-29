@@ -266,6 +266,8 @@ export interface LightThemeConfig {
   accent: string;
   accentBright: string;
   accentForeground?: string;
+  /** Defaults to the accent; themes whose accent is not green pin a green here. */
+  success?: string;
   primary: string;
   primaryForeground: string;
   destructive: string;
@@ -300,8 +302,10 @@ export function buildLightSemanticColors(tint: LightThemeConfig) {
     surface4: tint.surface4,
     surfaceDiffEmpty: tint.surfaceDiffEmpty,
     surfaceSidebar: tint.surfaceSidebar,
-    surfaceSidebarHover: tint.surface3,
-    surfaceSidebarSelected: tint.surface4,
+    surfaceSidebarHover: tint.surface2,
+    // The selected row is raised: the page colour with a hairline, not a darker fill.
+    surfaceSidebarSelected: tint.surface0,
+    surfaceRaised: tint.surface0,
     surfaceWorkspace: tint.surface0,
     surfaceWindow: tint.surface0,
     surfaceChrome: tint.surfaceSidebar,
@@ -321,7 +325,7 @@ export function buildLightSemanticColors(tint: LightThemeConfig) {
 
     destructive: tint.destructive,
     destructiveForeground: tint.surface0,
-    success: tint.accent,
+    success: tint.success ?? tint.accent,
     successForeground: tint.surface0,
 
     background: tint.surface0,
@@ -359,20 +363,21 @@ export function buildLightSemanticColors(tint: LightThemeConfig) {
 
 const lightSemanticColors = buildLightSemanticColors({
   surface0: "#ffffff",
-  surface1: "#fafafa",
-  surface2: "#f4f4f5",
-  surface3: "#e4e4e7",
-  surface4: "#d4d4d8",
-  surfaceDiffEmpty: "#f6f6f6",
-  surfaceSidebar: "#f4f4f5",
-  foreground: "#1a1a1e",
-  foregroundMuted: "#71717a",
-  foregroundExtraMuted: "#a1a1aa",
-  border: "#e4e4e7",
-  borderAccent: "#ececf1",
-  accent: "#20744A",
-  accentBright: "#239956",
+  surface1: "#f7f7f8",
+  surface2: "#f1f1f3",
+  surface3: "#e8e8eb",
+  surface4: "#d9d9de",
+  surfaceDiffEmpty: "#f4f4f6",
+  surfaceSidebar: "#f7f7f8",
+  foreground: "#17171a",
+  foregroundMuted: "#5f5f67",
+  foregroundExtraMuted: "#9797a0",
+  border: "#e9e9ec",
+  borderAccent: "#d9d9de",
+  accent: "#be185d", // deep rose: 6.0:1 on white, carries white text on fills
+  accentBright: "#d62a73",
   accentForeground: "#ffffff",
+  success: "#17834f",
   primary: "#18181b",
   primaryForeground: "#fafafa",
   destructive: "#b04138",
@@ -400,6 +405,7 @@ export interface DarkThemeConfig {
   accent: string;
   accentBright: string;
   accentForeground?: string;
+  success?: string;
   destructive: string;
   destructiveForeground?: string;
   terminalBlack: string;
@@ -436,8 +442,9 @@ export function buildDarkSemanticColors(tint: DarkThemeConfig) {
     surface4: tint.surface4,
     surfaceDiffEmpty: tint.surfaceDiffEmpty,
     surfaceSidebar: tint.surfaceSidebar,
-    surfaceSidebarHover: tint.surface1,
+    surfaceSidebarHover: tint.surface1, // one step below the raised selected row
     surfaceSidebarSelected: tint.surface2,
+    surfaceRaised: tint.surface2,
     surfaceWorkspace: tint.surface1,
     surfaceWindow: tint.surface0,
     surfaceChrome: tint.surfaceSidebar,
@@ -457,7 +464,7 @@ export function buildDarkSemanticColors(tint: DarkThemeConfig) {
 
     destructive: tint.destructive,
     destructiveForeground: tint.destructiveForeground ?? "#ffffff",
-    success: tint.accent,
+    success: tint.success ?? tint.accent,
     successForeground: "#ffffff",
 
     // Legacy aliases (for gradual migration)
@@ -481,10 +488,10 @@ export function buildDarkSemanticColors(tint: DarkThemeConfig) {
     ...darkChartColors,
 
     terminal: {
-      background: tint.surface0,
+      background: tint.surface1,
       foreground,
       cursor: foreground,
-      cursorAccent: tint.surface0,
+      cursorAccent: tint.surface1,
       selectionBackground: "rgba(255, 255, 255, 0.2)",
       selectionForeground: foreground,
       black: tint.terminalBlack,
@@ -498,24 +505,27 @@ export function buildDarkSemanticColors(tint: DarkThemeConfig) {
 // Dark tint definitions
 // ---------------------------------------------------------------------------
 
-// Pimi — subtle teal-green tint (default)
+// Pimi — neutral graphite (default); pastel pink is the accent only, status stays semantic
 const pimiDarkColors = buildDarkSemanticColors({
-  surface0: "#181B1A",
-  surface1: "#1E2120",
-  surface2: "#272A29",
-  surface3: "#434645",
-  surface4: "#595B5B",
-  surfaceDiffEmpty: "#252827",
-  surfaceSidebar: "#141716",
-  foregroundMuted: "#A1A5A4",
-  foregroundExtraMuted: "#717574",
-  border: "#252B2A",
-  borderAccent: "#2F3534",
-  accent: "#20744A",
-  accentBright: "#7ccba0",
-  destructive: "#c64f43", // warm red, hue ~7 — reads as red (not pink) against the green tint
-  terminalBlack: "#141716",
-  terminalBrightBlack: "#434645",
+  surface0: "#0e0e10",
+  surface1: "#111113",
+  surface2: "#19191c",
+  surface3: "#26262a",
+  surface4: "#35353a",
+  surfaceDiffEmpty: "#17171a",
+  surfaceSidebar: "#0b0b0c",
+  foreground: "#ececef",
+  foregroundMuted: "#9a9aa2",
+  foregroundExtraMuted: "#64646c",
+  border: "#222226",
+  borderAccent: "#303035",
+  accent: "#f5c2e7", // Catppuccin Mocha pink: 12.6:1 on the near-black surface
+  accentBright: "#f9d6ef",
+  accentForeground: "#1e1118", // pastel fills take dark ink (12:1)
+  success: "#3ecf8e",
+  destructive: "#c64f43", // warm red, hue ~7
+  terminalBlack: "#0b0b0c",
+  terminalBrightBlack: "#26262a",
 });
 
 // Zinc — neutral gray, no tint
@@ -620,7 +630,7 @@ export const SPACING = {
 
 export const FONT_SIZE = {
   code: 12,
-  content: 15,
+  content: 14,
   sm: 12,
   base: 14,
   lg: 16,
@@ -629,6 +639,9 @@ export const FONT_SIZE = {
   "3xl": 22,
   "4xl": 26,
 } as const;
+
+/** Prose line height as a multiple of the font size (chat text, composer input). */
+export const CONTENT_LINE_HEIGHT_RATIO = 1.57;
 
 export const LINE_HEIGHT = {
   diff: 22,
@@ -641,7 +654,9 @@ export const ICON_SIZE = {
   lg: 20,
 } as const;
 
-export const ICON_STROKE_WIDTH = 1.5;
+/** Stroke for glyphs at 13-16px; bigger touch glyphs thin to `ICON_STROKE_WIDTH_LARGE`. */
+export const ICON_STROKE_WIDTH = 1.75;
+export const ICON_STROKE_WIDTH_LARGE = 1.55;
 
 export const FONT_WEIGHT = {
   normal: "normal" as const,
@@ -723,21 +738,21 @@ const commonTheme: CommonTheme = {
 
 const darkShadow = {
   sm: {
-    shadowColor: "rgba(0, 0, 0, 0.25)",
-    shadowOffset: { width: 0, height: 2 },
-    shadowRadius: 4,
+    shadowColor: "rgba(0, 0, 0, 0.30)",
+    shadowOffset: { width: 0, height: 1 },
+    shadowRadius: 2,
     elevation: 2,
   },
   md: {
-    shadowColor: "rgba(0, 0, 0, 0.20)",
-    shadowOffset: { width: 0, height: 4 },
-    shadowRadius: 8,
+    shadowColor: "rgba(0, 0, 0, 0.35)",
+    shadowOffset: { width: 0, height: 6 },
+    shadowRadius: 20,
     elevation: 8,
   },
   lg: {
-    shadowColor: "rgba(0, 0, 0, 0.40)",
-    shadowOffset: { width: 0, height: 12 },
-    shadowRadius: 24,
+    shadowColor: "rgba(0, 0, 0, 0.55)",
+    shadowOffset: { width: 0, height: 16 },
+    shadowRadius: 40,
     elevation: 8,
   },
 } as const;
@@ -785,21 +800,21 @@ export const darkPureBlackTheme = buildDarkTheme(pureBlackDarkColors);
 
 const lightShadow = {
   sm: {
-    shadowColor: "rgba(0, 0, 0, 0.08)",
-    shadowOffset: { width: 0, height: 2 },
-    shadowRadius: 8,
+    shadowColor: "rgba(0, 0, 0, 0.06)",
+    shadowOffset: { width: 0, height: 1 },
+    shadowRadius: 2,
     elevation: 2,
   },
   md: {
-    shadowColor: "rgba(0, 0, 0, 0.04)",
+    shadowColor: "rgba(0, 0, 0, 0.07)",
     shadowOffset: { width: 0, height: 4 },
     shadowRadius: 16,
     elevation: 4,
   },
   lg: {
-    shadowColor: "rgba(0, 0, 0, 0.08)",
-    shadowOffset: { width: 0, height: 8 },
-    shadowRadius: 24,
+    shadowColor: "rgba(0, 0, 0, 0.14)",
+    shadowOffset: { width: 0, height: 12 },
+    shadowRadius: 32,
     elevation: 8,
   },
 } as const;
@@ -1488,8 +1503,10 @@ export const COMMUNITY_THEME_OPTIONS = [
 ] as const;
 
 export const PIMI_APPEARANCE_THEMES = {
-  light: "pimiBlush",
-  dark: "pimiDark",
+  light: "light",
+  dark: "dark",
+  blush: "pimiBlush",
+  plum: "pimiDark",
   paper: "pimiPaper",
   sakura: "pimiSakura",
   "cel-night": "pimiCelNight",

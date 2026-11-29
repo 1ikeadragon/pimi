@@ -19,7 +19,7 @@ import {
 } from "react";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { useTranslation } from "@/i18n/use-translation";
-import type { Theme } from "@/styles/theme";
+import { CONTENT_LINE_HEIGHT_RATIO, type Theme } from "@/styles/theme";
 import {
   controlSizingForLayout,
   TOOLBAR_CONTROL_GAP,
@@ -1981,12 +1981,12 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
     const inputWrapperCombinedStyle = useMemo(
       () => [
         styles.inputWrapper,
-        Platform.OS !== "ios" && isCompact && !isFullscreen && styles.inputWrapperCompact,
+        isInputFocused && !readOnly && styles.inputWrapperFocused,
         readOnly && styles.inputWrapperReadOnly,
         inputWrapperStyle,
         { opacity: surfacePresentation.input.opacity },
       ],
-      [inputWrapperStyle, isCompact, isFullscreen, readOnly, surfacePresentation.input.opacity],
+      [inputWrapperStyle, isInputFocused, readOnly, surfacePresentation.input.opacity],
     );
     // `withUnistyles` maps this component's `style` into a `.hash > *` child
     // rule, which ties on specificity with react-native-web's own
@@ -2347,11 +2347,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
     return (
       <View
         ref={rootRef}
-        style={
-          isFullscreen
-            ? styles.fullscreenContainer
-            : [styles.container, Platform.OS === "ios" && isCompact && styles.inputWrapperCompact]
-        }
+        style={isFullscreen ? styles.fullscreenContainer : [styles.container]}
         testID="message-input-root"
         onLayout={handleComposerLayout}
       >
@@ -2401,24 +2397,32 @@ const styles = StyleSheet.create((theme: Theme) => ({
     flexShrink: 1,
     flexDirection: "column",
     gap: theme.spacing[3],
-    backgroundColor: theme.colors.surface1,
+    backgroundColor: theme.colors.surfaceRaised,
     borderWidth: theme.borderWidth[1],
     borderColor: theme.colors.borderAccent,
     borderRadius: COMPOSER_CORNER_RADIUS,
+    // The one raised object on the page.
+    ...theme.shadow.md,
     paddingTop: COMPOSER_PADDING_TOP,
     paddingBottom: COMPOSER_PADDING_BOTTOM,
     paddingHorizontal: COMPOSER_PADDING_HORIZONTAL,
     ...(isWeb
       ? {
-          transitionProperty: "border-color",
-          transitionDuration: "200ms",
-          transitionTimingFunction: "ease-in-out",
+          transitionProperty: "border-color, box-shadow",
+          transitionDuration: "160ms",
+          transitionTimingFunction: "cubic-bezier(0.23, 1, 0.32, 1)",
         }
       : {}),
   },
-  // Lifts the composer off the chat it sits under on phones.
-  inputWrapperCompact: {
-    ...theme.shadow.sm,
+  // The composer is focused whenever a chat is open, so focus is quiet: a firmer edge and a faint
+  // halo, composed with the theme's own lift so dark keeps its shadow. Green and pink stay on send.
+  inputWrapperFocused: {
+    borderColor: theme.colors.foregroundExtraMuted,
+    ...(isWeb
+      ? ({
+          boxShadow: `0 0 0 3px color-mix(in srgb, ${theme.colors.foreground} 6%, transparent), 0 ${theme.shadow.md.shadowOffset.height}px ${theme.shadow.md.shadowRadius}px ${theme.shadow.md.shadowColor}`,
+        } as object)
+      : {}),
   },
   // Dotted says "this surface is the same box, but there is nothing to type
   // into it" without swapping the border colour, which reads as an error state.
@@ -2467,7 +2471,7 @@ const styles = StyleSheet.create((theme: Theme) => ({
     // line box is the same for every line. Web keeps the CSS value.
     ...(isWeb
       ? ({
-          lineHeight: theme.fontSize.content * 1.4,
+          lineHeight: theme.fontSize.content * CONTENT_LINE_HEIGHT_RATIO,
           outlineStyle: "none",
           outlineWidth: 0,
           outlineColor: "transparent",
@@ -2505,7 +2509,7 @@ const styles = StyleSheet.create((theme: Theme) => ({
   },
   attachButton: {
     ...toolbarSlot(COMPOSER_TOOLBAR_SHAPES.attach),
-    borderRadius: theme.borderRadius.full,
+    borderRadius: 7,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -2517,7 +2521,7 @@ const styles = StyleSheet.create((theme: Theme) => ({
   },
   voiceButton: {
     ...toolbarSlot(COMPOSER_TOOLBAR_SHAPES.dictation),
-    borderRadius: theme.borderRadius.full,
+    borderRadius: 7,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -2527,7 +2531,7 @@ const styles = StyleSheet.create((theme: Theme) => ({
   voiceButtonRecordingDisc: {
     width: TOOLBAR_DISC_SIZE,
     height: TOOLBAR_DISC_SIZE,
-    borderRadius: theme.borderRadius.full,
+    borderRadius: 8,
     backgroundColor: theme.colors.destructive,
     alignItems: "center",
     justifyContent: "center",
@@ -2542,7 +2546,7 @@ const styles = StyleSheet.create((theme: Theme) => ({
   sendButtonDisc: {
     width: TOOLBAR_DISC_SIZE,
     height: TOOLBAR_DISC_SIZE,
-    borderRadius: theme.borderRadius.full,
+    borderRadius: theme.borderRadius.lg,
     backgroundColor: theme.colors.accent,
     alignItems: "center",
     justifyContent: "center",

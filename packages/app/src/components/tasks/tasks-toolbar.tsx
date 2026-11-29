@@ -107,7 +107,7 @@ export function TasksToolbar(props: TasksToolbarProps): ReactElement {
           accessibilityLabel={t("tasks.view.accessibility")}
           testID="tasks-view-toggle"
         />
-        <Button variant="outline" leftIcon={Plus} onPress={props.onNewTask} testID="tasks-new">
+        <Button variant="secondary" leftIcon={Plus} onPress={props.onNewTask} testID="tasks-new">
           {t("tasks.newTask")}
         </Button>
       </View>

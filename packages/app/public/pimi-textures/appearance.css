@@ -6,12 +6,19 @@
   --pimi-material: url("/pimi-textures/paper.svg");
 }
 
+:root[data-appearance="light"],
+:root[data-appearance="dark"],
+:root[data-appearance="system"] {
+  --pimi-ink: none;
+  --pimi-material: none;
+}
+
 :root[data-appearance="paper"],
 :root[data-appearance="ayu-light"] {
   --pimi-ink: none;
 }
 
-:root[data-appearance="dark"] {
+:root[data-appearance="plum"] {
   --pimi-ink: radial-gradient(ellipse at 84% 14%, #aca9b209, transparent 76%);
   --pimi-ink-size: 100% 100%;
   --pimi-ink-position: center;
@@ -88,15 +95,6 @@
   :root:is([data-appearance="sakura"], [data-appearance="cel-night"]) [data-pimi-glass] {
     background-color: var(--pimi-glass);
     backdrop-filter: blur(18px);
-  }
-}
-
-@media (prefers-color-scheme: dark) {
-  :root[data-appearance="system"] {
-    --pimi-ink: radial-gradient(ellipse at 84% 14%, #aca9b209, transparent 76%);
-    --pimi-ink-size: 100% 100%;
-    --pimi-ink-position: center;
-    --pimi-material: url("/pimi-textures/graphite.svg");
   }
 }
 

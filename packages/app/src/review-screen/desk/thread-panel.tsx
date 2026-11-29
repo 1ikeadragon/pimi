@@ -61,7 +61,7 @@ function ThreadBody({ thread }: { thread: ForgeThread }) {
       <ThreadReply entryId={thread.entry.id} />
       <View style={styles.actions}>
         <ResolveButton entryId={thread.entry.id} resolved={thread.isResolved} />
-        <Button size="sm" variant="outline" onPress={fix} testID="review-thread-panel-fix">
+        <Button size="sm" variant="secondary" onPress={fix} testID="review-thread-panel-fix">
           {t("reviewScreen.conversation.fixThis")}
         </Button>
       </View>

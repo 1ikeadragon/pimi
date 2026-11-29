@@ -40,7 +40,6 @@ import {
 } from "@/components/sidebar-resize-handle-layout";
 import { HostPicker } from "@/components/hosts/host-picker";
 import { SidebarDisplayPreferencesMenu } from "@/components/sidebar/display-preferences/menu";
-import { SidebarSeparator } from "@/components/sidebar/sidebar-separator";
 import { SidebarNavRows } from "@/components/sidebar/sidebar-nav-rows";
 import { PimiMobileNavigation } from "@/components/sidebar/pimi-mobile-navigation";
 import {
@@ -499,7 +498,7 @@ function SidebarFooterBase({
   // Actions that do not fit retain their existing overflow menu.
   return (
     <UsageSidebarRoot>
-      <View style={styles.footerContainer} testID="sidebar-footer">
+      <View testID="sidebar-footer">
         <SidebarFooterRows onBeforeNavigate={onBeforeNavigate} />
         <View
           style={styles.sidebarFooter}
@@ -576,24 +575,21 @@ function SidebarFooterRows({ onBeforeNavigate }: { onBeforeNavigate?: () => void
   );
   if (visibleItems.length === 0) return null;
   return (
-    <>
-      <View ref={rowsRef} collapsable={false} style={styles.footerRows}>
-        {visibleItems.map((item) =>
-          item.kind === "plugin" ? (
-            <PluginSidebarItem
-              key={item.key}
-              group={item.group}
-              section="footer"
-              fallbackAnchorRef={rowsRef}
-              onBeforeNavigate={onBeforeNavigate}
-            />
-          ) : (
-            <UsageSidebarItem key={item.key} sources={usageSummary} />
-          ),
-        )}
-      </View>
-      <SidebarSeparator testID="sidebar-footer-separator" />
-    </>
+    <View ref={rowsRef} collapsable={false} style={styles.footerRows}>
+      {visibleItems.map((item) =>
+        item.kind === "plugin" ? (
+          <PluginSidebarItem
+            key={item.key}
+            group={item.group}
+            section="footer"
+            fallbackAnchorRef={rowsRef}
+            onBeforeNavigate={onBeforeNavigate}
+          />
+        ) : (
+          <UsageSidebarItem key={item.key} sources={usageSummary} />
+        ),
+      )}
+    </View>
   );
 }
 
@@ -695,7 +691,6 @@ function MobileSidebar({
             <PimiMobileNavigation onNavigate={closeSidebar} />
           </ScrollView>
         )}
-        <SidebarSeparator />
 
         {isInitialLoad && !hasActiveHostFilter ? (
           <SidebarAgentListSkeleton />
@@ -1018,6 +1013,10 @@ function DesktopSidebarNavigation({
     () => <SidebarNavRows pimiSection="destinations" onBeforeNavigate={onNavigate} />,
     [onNavigate],
   );
+  const searchField = useMemo(
+    () => <SidebarNavRows pimiSection="actions" onBeforeNavigate={onNavigate} />,
+    [onNavigate],
+  );
   if (controls?.ide) return peekActions;
   if (!pimi) return <SidebarNavRows style={headerStyle} onBeforeNavigate={onNavigate} />;
   return (
@@ -1025,8 +1024,9 @@ function DesktopSidebarNavigation({
       onNavigate={closePeek}
       trailing={peekActions}
       secondaryNavigation={destinations}
+      searchField={searchField}
     >
-      <SidebarNavRows pimiSection="actions" onBeforeNavigate={onNavigate} />
+      <SidebarNavRows pimiSection="create" onBeforeNavigate={onNavigate} />
     </PimiWorkspaceNavigation>
   );
 }
@@ -1152,9 +1152,7 @@ const styles = StyleSheet.create((theme) => ({
   sidebarHeaderGroup: {
     paddingTop: theme.spacing[2],
     gap: 2,
-    paddingBottom: theme.spacing[1.5],
-    borderBottomWidth: 1,
-    borderBottomColor: theme.colors.borderWindow,
+    paddingBottom: theme.spacing[3],
   },
   sidebarHeaderGroupBelowChrome: {
     paddingTop: 0,
@@ -1225,10 +1223,6 @@ const styles = StyleSheet.create((theme) => ({
     fontSize: theme.fontSize.sm,
     fontWeight: theme.fontWeight.medium,
   },
-  footerContainer: {
-    borderTopWidth: 1,
-    borderTopColor: theme.colors.borderWindow,
-  },
   // Buttons sit edge to edge; their own inset spaces the glyphs.
   // As tall as its buttons from the first frame, which places none until the row has measured.
   sidebarFooter: {
@@ -1237,6 +1231,8 @@ const styles = StyleSheet.create((theme) => ({
     minHeight: mapLayout(density.iconButton, (height) => height + theme.spacing[1.5] * 2),
     paddingHorizontal: FOOTER_ROW_PADDING,
     paddingVertical: theme.spacing[1.5],
+    borderTopWidth: 1,
+    borderTopColor: theme.colors.border,
   },
   // Pushes Help and Settings to the end of the icon line.
   footerSpacer: {

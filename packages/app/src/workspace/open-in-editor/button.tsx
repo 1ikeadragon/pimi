@@ -265,7 +265,7 @@ export function WorkspaceOpenInEditorButton({
               accessibilityRole="button"
               accessibilityLabel={t("workspace.git.openInEditor.chooseEditor")}
             >
-              <ThemedChevronDown size={16} uniProps={extraMutedIconColorMapping} />
+              <ThemedChevronDown size={12} uniProps={extraMutedIconColorMapping} />
             </DropdownMenuTrigger>
             <DropdownMenuContent
               align="end"
@@ -300,9 +300,7 @@ const styles = StyleSheet.create((theme) => ({
     height: HEADER_CONTROL_HEIGHT,
     flexDirection: "row",
     alignItems: "stretch",
-    borderRadius: theme.borderRadius.md,
-    borderWidth: theme.borderWidth[1],
-    borderColor: theme.colors.borderAccent,
+    borderRadius: 7,
     overflow: "hidden",
   },
   splitButtonPrimary: {
@@ -320,7 +318,7 @@ const styles = StyleSheet.create((theme) => ({
     position: "relative",
   },
   splitButtonPrimaryHovered: {
-    backgroundColor: theme.colors.surface2,
+    backgroundColor: theme.colors.surface3,
   },
   splitButtonPrimaryDisabled: {
     opacity: 0.6,
@@ -341,14 +339,13 @@ const styles = StyleSheet.create((theme) => ({
   splitButtonSpinnerOnly: {
     transform: [{ scale: 0.8 }],
   },
+  // A quiet ghost pair: this is a launcher beside Commit, so it takes no frame of its own.
   splitButtonCaret: {
-    width: HEADER_CONTROL_HEIGHT,
+    width: 16,
     alignItems: "center",
     justifyContent: "center",
-    borderLeftWidth: theme.borderWidth[1],
-    borderLeftColor: theme.colors.borderAccent,
   },
   splitButtonCaretHovered: {
-    backgroundColor: theme.colors.surface2,
+    backgroundColor: theme.colors.surface3,
   },
 }));

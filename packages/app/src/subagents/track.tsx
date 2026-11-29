@@ -453,7 +453,7 @@ const styles = StyleSheet.create((theme) => ({
     color: theme.colors.foreground,
   },
   rowFacts: {
-    fontSize: theme.fontSize.sm,
+    fontSize: 11,
     color: theme.colors.foregroundMuted,
   },
   // Progress on the archive row. It shrinks twice as fast as the label, so a long retry count

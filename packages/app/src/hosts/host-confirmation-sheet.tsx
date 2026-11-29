@@ -54,7 +54,7 @@ export function HostConfirmationSheet() {
           {t("common.actions.cancel")}
         </Button>
         <Button
-          variant="default"
+          variant="primary"
           style={FLEX_1_STYLE}
           onPress={connect}
           testID="host-confirmation-connect"

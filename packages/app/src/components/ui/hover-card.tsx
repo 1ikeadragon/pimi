@@ -44,6 +44,8 @@ interface HoverCardContextValue {
   triggerRef: RefObject<View | null>;
   contentRef: RefObject<View | null>;
   openNow: () => void;
+  /** Pointer entry: opens after the card's `openDelayMs`, unless the pointer leaves first. */
+  openOnHover: () => void;
   scheduleClose: () => void;
 }
 
@@ -63,21 +65,30 @@ const HoverCardContext = createContext<HoverCardContextValue | null>(null);
  */
 export function HoverCard({
   disabled = false,
+  openDelayMs = 0,
   children,
 }: {
   /** Closes the card and keeps it closed, e.g. while its trigger is dragged. */
   disabled?: boolean;
+  /** How long the pointer rests on the trigger before the card opens. */
+  openDelayMs?: number;
   children: ReactNode;
 }): ReactNode {
   if (!isWeb) return children;
-  return <WebHoverCard disabled={disabled}>{children}</WebHoverCard>;
+  return (
+    <WebHoverCard disabled={disabled} openDelayMs={openDelayMs}>
+      {children}
+    </WebHoverCard>
+  );
 }
 
 function WebHoverCard({
   disabled,
+  openDelayMs,
   children,
 }: {
   disabled: boolean;
+  openDelayMs: number;
   children: ReactNode;
 }): ReactElement {
   const layer = useOverlayLayer("floating");
@@ -109,7 +120,16 @@ function WebHoverCard({
     return focusInside() && document.activeElement?.matches(":focus-visible") === true;
   }, [focusInside]);
 
+  const openTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearOpenTimer = useCallback(() => {
+    if (openTimerRef.current) {
+      clearTimeout(openTimerRef.current);
+      openTimerRef.current = null;
+    }
+  }, []);
+
   const scheduleClose = useCallback(() => {
+    clearOpenTimer();
     if (keyboardFocusInside()) return;
     if (graceTimerRef.current) return;
     graceTimerRef.current = setTimeout(() => {
@@ -117,14 +137,28 @@ function WebHoverCard({
       if (keyboardFocusInside()) return;
       setOpen(false);
     }, CLOSE_GRACE_MS);
-  }, [keyboardFocusInside]);
+  }, [clearOpenTimer, keyboardFocusInside]);
 
   const openNow = useCallback(() => {
     clearGraceTimer();
+    clearOpenTimer();
     if (!disabled) {
       setOpen(true);
     }
-  }, [clearGraceTimer, disabled]);
+  }, [clearGraceTimer, clearOpenTimer, disabled]);
+
+  const openOnHover = useCallback(() => {
+    if (openDelayMs <= 0 || open) {
+      openNow();
+      return;
+    }
+    clearGraceTimer();
+    clearOpenTimer();
+    openTimerRef.current = setTimeout(() => {
+      openTimerRef.current = null;
+      if (!disabled) setOpen(true);
+    }, openDelayMs);
+  }, [clearGraceTimer, clearOpenTimer, disabled, open, openDelayMs, openNow]);
 
   const keyPressed = useCallback(
     (event: KeyboardInputEvent): boolean => {
@@ -248,10 +282,20 @@ function WebHoverCard({
   }, [clearGraceTimer, disabled]);
 
   useEffect(() => clearGraceTimer, [clearGraceTimer]);
+  useEffect(() => clearOpenTimer, [clearOpenTimer]);
 
   const value = useMemo<HoverCardContextValue>(
-    () => ({ open, layer, setTriggerRef, triggerRef, contentRef, openNow, scheduleClose }),
-    [open, layer, setTriggerRef, openNow, scheduleClose],
+    () => ({
+      open,
+      layer,
+      setTriggerRef,
+      triggerRef,
+      contentRef,
+      openNow,
+      openOnHover,
+      scheduleClose,
+    }),
+    [open, layer, setTriggerRef, openNow, openOnHover, scheduleClose],
   );
 
   return (
@@ -279,7 +323,7 @@ export function HoverCardTrigger({
       accessibilityRole={focusable ? "button" : undefined}
       accessibilityLabel={accessibilityLabel}
       collapsable={false}
-      onPointerEnter={ctx.openNow}
+      onPointerEnter={ctx.openOnHover}
       onPointerLeave={ctx.scheduleClose}
     >
       {children}

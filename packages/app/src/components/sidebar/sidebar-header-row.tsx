@@ -36,6 +36,10 @@ interface SidebarHeaderRowProps {
    */
   trailing?: ReactNode;
   rowRef?: Ref<View>;
+  /** Replaces the icon slot, for a disclosure chevron. */
+  leading?: ReactNode;
+  /** Indents the row under a disclosure row. */
+  indent?: boolean;
 }
 
 export function SidebarHeaderRow({
@@ -50,6 +54,8 @@ export function SidebarHeaderRow({
   shortcutKeys = null,
   trailing,
   rowRef,
+  leading,
+  indent = false,
 }: SidebarHeaderRowProps) {
   const [isHovered, setIsHovered] = useState(false);
   const handlePointerEnter = useCallback(() => setIsHovered(true), []);
@@ -67,7 +73,11 @@ export function SidebarHeaderRow({
   }
 
   return (
-    <View ref={rowRef} collapsable={false} style={getContainerStyle(variant)}>
+    <View
+      ref={rowRef}
+      collapsable={false}
+      style={indent ? [getContainerStyle(variant), styles.indent] : getContainerStyle(variant)}
+    >
       <View
         style={[styles.row, isHighlighted && styles.rowHighlighted, isPressed && styles.rowPressed]}
         onPointerEnter={handlePointerEnter}
@@ -86,16 +96,15 @@ export function SidebarHeaderRow({
           aria-selected={isActive}
           style={styles.button}
         >
-          {icon ? (
-            <DensityIcon
+          {leading ?? (
+            <RowIcon
               icon={icon}
-              size={iconSize}
-              color={isHighlighted ? "foreground" : "foregroundMuted"}
+              variant={variant}
+              iconSize={iconSize}
+              highlighted={isHighlighted}
             />
-          ) : (
-            <View style={variant === "header" ? styles.iconSpacer : styles.iconSpacerCompact} />
           )}
-          <Text style={[styles.label, isHighlighted && styles.labelHighlighted]}>{label}</Text>
+          <Text style={styles.label}>{label}</Text>
         </Pressable>
         {right === null ? null : (
           <Pressable
@@ -115,6 +124,29 @@ export function SidebarHeaderRow({
 }
 
 const SELECTED_STATE = { selected: true } as const;
+
+function RowIcon({
+  icon,
+  variant,
+  iconSize,
+  highlighted,
+}: {
+  icon: SidebarRowIcon | null;
+  variant: SidebarHeaderRowVariant;
+  iconSize: "sm" | "md";
+  highlighted: boolean;
+}) {
+  if (!icon) {
+    return <View style={variant === "header" ? styles.iconSpacer : styles.iconSpacerCompact} />;
+  }
+  return (
+    <DensityIcon
+      icon={icon}
+      size={iconSize}
+      color={highlighted ? "foreground" : "foregroundMuted"}
+    />
+  );
+}
 
 const styles = StyleSheet.create((theme) => ({
   container: {
@@ -165,15 +197,13 @@ const styles = StyleSheet.create((theme) => ({
     // edge with the list below.
     paddingHorizontal: theme.spacing[2],
   },
+  indent: { paddingLeft: theme.spacing[2] + 10 },
   iconSpacer: { width: densityIconBox("md"), height: densityIconBox("md") },
   iconSpacerCompact: { width: densityIconBox("sm"), height: densityIconBox("sm") },
   label: {
     flexShrink: 1,
     fontSize: theme.fontSize.base,
     fontWeight: theme.fontWeight.normal,
-    color: theme.colors.foregroundMuted,
-  },
-  labelHighlighted: {
     color: theme.colors.foreground,
   },
   trailing: {

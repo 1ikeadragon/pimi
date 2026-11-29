@@ -193,11 +193,13 @@ const styles = StyleSheet.create((theme) => ({
   tile: {
     flex: 1,
     gap: theme.spacing[1],
-    padding: theme.spacing[4],
-    borderRadius: theme.borderRadius.xl,
-    backgroundColor: theme.colors.surface2,
+    paddingVertical: theme.spacing[3],
+    paddingHorizontal: theme.spacing[4],
+    borderRadius: theme.borderRadius.lg,
+    borderWidth: theme.borderWidth[1],
+    borderColor: theme.colors.border,
   },
-  question: { color: theme.colors.foregroundMuted, fontSize: theme.fontSize.sm },
+  question: { color: theme.colors.foregroundMuted, fontSize: 13 },
   answer: {
     color: theme.colors.foreground,
     fontSize: theme.fontSize["2xl"],

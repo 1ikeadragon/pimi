@@ -73,7 +73,7 @@ export function UsageInsights({
         ))
       )}
       <View style={styles.ask}>
-        <Button variant="outline" onPress={onAsk} testID="usage-ask-agent">
+        <Button variant="secondary" onPress={onAsk} testID="usage-ask-agent">
           {t("usageOverview.insights.askAgent")}
         </Button>
       </View>

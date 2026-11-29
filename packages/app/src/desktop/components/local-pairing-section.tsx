@@ -77,7 +77,7 @@ export function LocalPairingSection() {
         <Text style={styles.hint}>{t("pairing.device.loadingOffer")}</Text>
       ) : null}
       {status.isError ? (
-        <Button size="sm" variant="outline" onPress={retry}>
+        <Button size="sm" variant="secondary" onPress={retry}>
           {t("pairing.device.retry")}
         </Button>
       ) : null}
@@ -88,7 +88,7 @@ export function LocalPairingSection() {
             <Text style={styles.hint}>{t("pairing.local.password")}</Text>
           ) : null}
           <Text style={styles.hint}>{t("pairing.local.sharing", { address: active.address })}</Text>
-          <Button size="sm" variant="outline" disabled={change.isPending} onPress={disable}>
+          <Button size="sm" variant="secondary" disabled={change.isPending} onPress={disable}>
             {t("pairing.local.disable")}
           </Button>
         </>
@@ -112,7 +112,7 @@ export function LocalPairingSection() {
       {canConfigure && !address ? (
         <>
           <Text style={styles.hint}>{t("pairing.local.noNetwork")}</Text>
-          <Button size="sm" variant="outline" onPress={retry}>
+          <Button size="sm" variant="secondary" onPress={retry}>
             {t("pairing.device.retry")}
           </Button>
         </>

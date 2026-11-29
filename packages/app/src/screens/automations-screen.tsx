@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactElement } from "re
 import { ScrollView, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useIsFocused } from "expo-router/react-navigation";
-import { LayoutTemplate, Plus, Rocket, Sparkles } from "lucide-react-native";
+import { LayoutTemplate, Plus, Zap, Sparkles } from "lucide-react-native";
 import { useTranslation } from "@/i18n/use-translation";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { AutomationDraftRows } from "@/components/automations/automation-draft-rows";
@@ -354,7 +354,7 @@ function AutomationsEmptyState({
 }): ReactElement {
   return (
     <View style={styles.emptyState} testID={testID}>
-      <Rocket size={styles.emptyIcon.width} color={styles.emptyIcon.color} />
+      <Zap size={styles.emptyIcon.width} color={styles.emptyIcon.color} />
       <View style={styles.emptyTextStack}>
         <Text style={styles.emptyTitle}>No active automations</Text>
         <Text style={styles.emptyDescription}>
@@ -383,7 +383,8 @@ function AutomationCreateActions({
   return (
     <View style={styles.createActions}>
       <Button
-        variant="outline"
+        variant="ghost"
+        size="sm"
         leftIcon={describeLeading}
         onPress={onDescribe}
         testID="automations-describe"
@@ -406,7 +407,7 @@ function AutomationCreateActions({
           ))}
         </DropdownMenuContent>
       </DropdownMenu>
-      <Button variant="outline" leftIcon={Plus} onPress={openBlank} testID={testID}>
+      <Button variant="secondary" size="sm" leftIcon={Plus} onPress={openBlank} testID={testID}>
         New automation
       </Button>
     </View>
@@ -451,7 +452,7 @@ function AutomationsEndedEmptyState(): ReactElement {
   return (
     <View style={styles.filterEmpty}>
       <View style={styles.endedEmptyState}>
-        <Rocket size={styles.emptyIcon.width} color={styles.emptyIcon.color} />
+        <Zap size={styles.emptyIcon.width} color={styles.emptyIcon.color} />
         <Text style={styles.emptyTitle}>No ended automations</Text>
       </View>
     </View>

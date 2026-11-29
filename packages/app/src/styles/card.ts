@@ -1,19 +1,19 @@
 import { StyleSheet } from "react-native-unistyles";
 
 /**
- * The card chrome of the annotation editor, for cards that sit in the chat timeline: a popover
- * surface with an accent border, a `lg` radius, tight padding and gaps, and a `md` shadow.
+ * The card chrome of the annotation editor, for cards that sit in the chat timeline: a raised
+ * surface with a hairline border, an `xl` radius and tight padding and gaps. No shadow: the timeline
+ * carries none.
  * Text inside sits on the card's inner rail with `paddingHorizontal: spacing[1]`.
  */
 export const cardStyles = StyleSheet.create((theme) => ({
   surface: {
-    backgroundColor: theme.colors.popover,
+    backgroundColor: theme.colors.surfaceRaised,
     borderWidth: theme.borderWidth[1],
-    borderColor: theme.colors.borderAccent,
-    borderRadius: theme.borderRadius.lg,
+    borderColor: theme.colors.border,
+    borderRadius: theme.borderRadius.xl,
     padding: theme.spacing[2],
     gap: theme.spacing[1],
-    ...theme.shadow.md,
   },
   header: {
     flexDirection: "row",

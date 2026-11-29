@@ -91,7 +91,7 @@ export function PromptsLibrary({ serverId }: { serverId: string }) {
 
   const newButton = useMemo(
     () => (
-      <Button variant="outline" leftIcon={Plus} onPress={openNew} testID="prompts-new">
+      <Button variant="secondary" leftIcon={Plus} onPress={openNew} testID="prompts-new">
         {t("prompts.newPrompt")}
       </Button>
     ),
@@ -104,7 +104,7 @@ export function PromptsLibrary({ serverId }: { serverId: string }) {
         <SettingsCard>
           <SettingsRow label={prompts.isError ? t("prompts.loadFailed") : t("prompts.loading")}>
             {prompts.isError ? (
-              <Button variant="outline" onPress={retry}>
+              <Button variant="secondary" onPress={retry}>
                 {t("prompts.retry")}
               </Button>
             ) : null}
@@ -177,7 +177,7 @@ function PromptRow({
       <View style={styles.actions}>
         <Button
           size="sm"
-          variant="outline"
+          variant="secondary"
           leftIcon={Pencil}
           onPress={edit}
           testID={`prompt-edit-${prompt.name}`}
