@@ -9,7 +9,7 @@ Releases are built on the maintainer's Apple silicon Mac and published as one Gi
 | `Pimi-Android-arm64.apk`                                         | `npm run pimi:package:android`, signed with the release key; set `PIMI_ANDROID_GOOGLE_SERVICES_FILE` to include push |
 | `Pimi-iOS-arm64.ipa`                                             | Unsigned `xcodebuild` of the Expo prebuild, for SideStore                                                            |
 
-Windows is not built. The desktop app updates itself from the newest stable release; macOS may ask for approval when opening the new version.
+Windows is not built. The desktop app updates itself from the newest stable release; macOS asks for approval only when updating from 0.17.77 or older.
 
 ## Cut a release
 
