@@ -2,6 +2,10 @@ import type { KeyboardShortcutPayload, MessageInputKeyboardActionKind } from "@/
 import type { KeyboardActionDefinition } from "@/keyboard/keyboard-action-dispatcher";
 import { buildSettingsRoute, parseHostWorkspaceRouteFromPathname } from "@/utils/host-routes";
 import {
+  SHORTCUT_EFFECT_ACTIONS,
+  type ShortcutEffectAction,
+} from "@/keyboard/shortcut-effect-actions";
+import {
   getRelativeSidebarShortcutTarget,
   type SidebarShortcutWorkspaceTarget,
 } from "@/utils/sidebar-shortcuts";
@@ -39,7 +43,9 @@ export type ShortcutAction =
     }
   | { kind: "shortcuts-dialog-toggle"; nextOpen: boolean }
   | { kind: "plugin-command"; key: string }
-  | { kind: "theme-step"; delta: 1 | -1 };
+  | { kind: "theme-step"; delta: 1 | -1 }
+  // Performed by `runShortcutEffect`; `delta` is 1 unless the row carries one.
+  | { kind: "effect"; action: ShortcutEffectAction; delta: 1 | -1 };
 
 const NONE: ShortcutAction = { kind: "none" };
 
@@ -74,6 +80,7 @@ const PASSTHROUGH_DISPATCH: Record<string, KeyboardActionDefinition> = {
   "workspace.archive": { id: "workspace.archive", scope: "sidebar" },
   "workspace.archive.undo": { id: "workspace.archive.undo", scope: "global" },
   "workspace.pin": { id: "workspace.pin", scope: "sidebar" },
+  "workspace.rename": { id: "workspace.rename", scope: "sidebar" },
   "worktree.new": { id: "worktree.new", scope: "sidebar" },
   "workspace.terminal.new": {
     id: "workspace.terminal.new",
@@ -258,6 +265,16 @@ function routeThemeStep(payload: KeyboardShortcutPayload): ShortcutAction {
 const PAYLOAD_ROUTES: Record<string, (payload: KeyboardShortcutPayload) => ShortcutAction> = {
   "message-input.action": routeMessageInputAction,
   "theme.step": routeThemeStep,
+  ...Object.fromEntries(
+    SHORTCUT_EFFECT_ACTIONS.map((action) => [
+      action,
+      (payload: KeyboardShortcutPayload): ShortcutAction => ({
+        kind: "effect",
+        action,
+        delta: hasPayloadKey(payload, "delta") ? payload.delta : 1,
+      }),
+    ]),
+  ),
 };
 
 function routeMessageInputAction(payload: KeyboardShortcutPayload): ShortcutAction {

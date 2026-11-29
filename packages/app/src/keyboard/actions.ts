@@ -5,6 +5,8 @@ export type KeyboardFocusScope =
   | "editable"
   | "editor"
   | "browser"
+  // A focused row in a keyboard list, such as a chat in the sidebar.
+  | "list"
   | "other";
 
 export type MessageInputKeyboardActionKind =
@@ -42,6 +44,10 @@ export type KeyboardActionId =
   | "workspace.pane.close"
   | "workspace.navigate.index"
   | "workspace.navigate.relative"
+  | "workspace.navigate.attention"
+  | "workspace.rename"
+  | "sidebar.focus"
+  | "focus.cycle"
   | "sidebar.toggle.left"
   | "sidebar.toggle.right"
   | "sidebar.toggle.both"

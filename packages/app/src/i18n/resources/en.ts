@@ -4712,6 +4712,11 @@ export const en = {
       },
       help: {
         openProject: "Open project",
+        attentionNext: "Next chat that needs you",
+        focusChatList: "Focus the chat list",
+        renameChat: "Rename chat",
+        focusCycleNext: "Focus next region",
+        focusCyclePrev: "Focus previous region",
         newWorkspace: "New chat",
         newWorktree: "New worktree",
         archiveWorkspace: "Archive chat",
