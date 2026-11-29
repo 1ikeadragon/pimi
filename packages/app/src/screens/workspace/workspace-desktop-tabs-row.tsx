@@ -1,3 +1,5 @@
+import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
+import { pinTab, useIsPreviewTab } from "@/workspace-tabs/preview-tab";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { overridable } from "@/extension-points";
 import React, {
@@ -685,6 +687,8 @@ function getFallbackTabLabel(
   return labels.agent;
 }
 
+const DOUBLE_PRESS_MS = 350;
+
 function useMiddleClickClose(onClose: () => void) {
   const ref = useRef<View>(null);
 
@@ -856,9 +860,16 @@ function TabChip({
     setHovered(false);
   }, []);
 
+  const workspaceKey = buildWorkspaceTabPersistenceKey({ serverId, workspaceId });
+  const isPreview = useIsPreviewTab(workspaceKey, tab.tabId);
+  const lastPressRef = useRef(0);
   const handleNavigateTab = useCallback(() => {
     onNavigateTab(tab.tabId);
-  }, [onNavigateTab, tab.tabId]);
+    // A second press of the preview tab within the double-click interval pins it.
+    const now = Date.now();
+    if (now - lastPressRef.current < DOUBLE_PRESS_MS) pinTab(workspaceKey, tab.tabId);
+    lastPressRef.current = now;
+  }, [onNavigateTab, tab.tabId, workspaceKey]);
 
   const handleCloseButtonPressIn = useCallback((event: { stopPropagation?: () => void }) => {
     event.stopPropagation?.();
@@ -885,8 +896,12 @@ function TabChip({
     tab.target.kind === "new_tab" ? tab.tabId : buildDeterministicWorkspaceTabId(tab.target);
   const tabLabelSkeletonStyle = styles.tabLabelSkeleton;
   const tabLabelStyle = useMemo(
-    () => [styles.tabLabel, isHighlighted && styles.tabLabelActive],
-    [isHighlighted],
+    () => [
+      styles.tabLabel,
+      isHighlighted && styles.tabLabelActive,
+      isPreview && styles.tabLabelPreview,
+    ],
+    [isHighlighted, isPreview],
   );
 
   return (
@@ -1842,6 +1857,7 @@ const styles = StyleSheet.create((theme) => ({
   tabLabelMeasurement: {
     flexShrink: 0,
   },
+  tabLabelPreview: { fontStyle: "italic" },
   tabLabelSkeleton: {
     width: 96,
     maxWidth: "100%",

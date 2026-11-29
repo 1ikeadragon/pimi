@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { isWeb } from "@/constants/platform";
 import { useAppSettings } from "@/hooks/use-settings";
 import { usePimiWorkbenchMode } from "@/desktop/use-pimi-workbench";
+import { pinTab } from "@/workspace-tabs/preview-tab";
 import { usePaneContext } from "@/panels/pane-context";
 import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
 import { confirmDialog } from "@/utils/confirm-dialog";
@@ -209,9 +210,14 @@ function EditableTextFile({
     model.open();
     return () => model.dispose({ flush: true });
   }, [model]);
+  const { serverId: paneServerId, tabId: paneTabId } = usePaneContext();
   useEffect(() => {
     tab.setModified(snapshot.modified);
-  }, [snapshot.modified, tab]);
+    // Editing a preview tab keeps it: the next opened file no longer replaces it.
+    if (snapshot.modified) {
+      pinTab(buildWorkspaceTabPersistenceKey({ serverId: paneServerId, workspaceId }), paneTabId);
+    }
+  }, [paneServerId, paneTabId, snapshot.modified, tab, workspaceId]);
 
   const handleReload = useCallback(() => {
     if (!snapshot.modified) {
