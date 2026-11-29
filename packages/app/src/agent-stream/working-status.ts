@@ -1,5 +1,4 @@
 import type { TFunction } from "i18next";
-import { buildToolCallPresentation } from "@/tool-calls/presentation";
 import { describeToolCall, type GroupableItem } from "@/tool-calls/detail-level/grouping";
 import { summarizeWork } from "@/tool-calls/detail-level/overview/model";
 import type { StreamItem } from "@/types/stream";
@@ -34,34 +33,8 @@ export interface ResolveWorkingStatusInput {
   t: TFunction;
 }
 
-const noIcon = () => () => null;
-
 function working(label: string, specific: boolean): WorkingStatus {
   return { kind: "working", label, specific, urgent: false, modelWaitSince: null };
-}
-
-function toolCallLabel(
-  item: Extract<StreamItem, { kind: "tool_call" }>,
-  t: TFunction,
-  cwd?: string,
-): string {
-  if (item.payload.source !== "agent") {
-    return item.payload.data.toolName;
-  }
-  const data = item.payload.data;
-  // Same wording as the tool row so the status line and the row above it never disagree.
-  const presentation = buildToolCallPresentation({
-    toolName: data.name,
-    agentMessage: data.agentMessage,
-    status: data.status,
-    error: data.error,
-    detail: data.detail,
-    metadata: data.metadata,
-    cwd,
-    resolveIcon: noIcon,
-    t,
-  });
-  return presentation.target ? `${presentation.verb} ${presentation.target}` : presentation.verb;
 }
 
 function waitingForModel(since: Date, t: TFunction): WorkingStatus {
@@ -107,11 +80,10 @@ function latestItemStatus(input: ResolveWorkingStatusInput): WorkingStatus {
   if (last?.kind === "tool_call") {
     const running =
       last.payload.data.status === "running" || last.payload.data.status === "executing";
-    if (running) {
-      return working(toolCallLabel(last, t, input.cwd), true);
-    }
+    // The running row in the live panel names the step; the line only says the agent is busy.
+    if (running) return working(t("agentStream.working.working"), true);
   } else if (last?.kind === "thought" && last.status === "loading") {
-    return working(t("agentStream.working.thinking"), true);
+    return working(t("agentStream.working.working"), true);
   } else if (last?.kind === "assistant_message") {
     return working(t("agentStream.working.writing"), true);
   } else if (last?.kind === "compaction" && last.status === "loading") {

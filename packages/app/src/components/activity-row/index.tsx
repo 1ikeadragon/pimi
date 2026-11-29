@@ -242,6 +242,14 @@ function useRowHover(onPrefetch: (() => void) | undefined) {
   return { isHovered, handlePointerEnter, handlePointerLeave };
 }
 
+function hasOuterSpacing(
+  disabled: boolean | undefined,
+  inPanel: boolean,
+  isLastInSequence: boolean | undefined,
+): boolean {
+  return !disabled && !inPanel && Boolean(isLastInSequence);
+}
+
 function usePressableStyle(inPanel: boolean, hovered: boolean) {
   return useMemo(() => {
     const hover = inPanel ? styles.pressableHoveredInPanel : styles.pressableHovered;
@@ -326,7 +334,8 @@ export const ActivityRow = memo(function ActivityRow({
       testID={testID}
       style={[
         styles.container,
-        !disableOuterSpacing && isLastInSequence && styles.containerLastInSequence,
+        hasOuterSpacing(disableOuterSpacing, inPanel, isLastInSequence) &&
+          styles.containerLastInSequence,
       ]}
     >
       <View

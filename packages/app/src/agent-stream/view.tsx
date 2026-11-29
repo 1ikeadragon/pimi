@@ -88,7 +88,7 @@ import {
 import { ToolCallSheetProvider } from "@/components/tool-call-sheet";
 import { createStreamPresentation } from "./presentation";
 import { OverviewToolCallGroupView } from "@/tool-calls/detail-level/overview/view";
-import { LiveToolCallSteps } from "@/tool-calls/detail-level/overview/live-steps";
+import { LiveSteps, LIVE_WINDOW } from "@/agent-stream/work-panel/live-steps";
 import type { GroupableItem } from "@/tool-calls/detail-level/grouping";
 import { WorkPanel, type PanelPosition } from "@/agent-stream/work-panel/panel";
 import { TurnSummaryLine } from "./turn-collapse/summary-line";
@@ -1116,7 +1116,7 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
     );
     // The per-call rows of an opened run: a group row and the working status line show the same.
     const renderRunCalls = useCallback(
-      (calls: readonly GroupableItem[]) =>
+      (calls: readonly GroupableItem[], standalone = calls.length === 1) =>
         calls.map((call, index) => (
           <React.Fragment key={call.id}>
             {call.kind === "thought" ? (
@@ -1128,13 +1128,13 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
                 status={call.status}
                 isLastInSequence={index === calls.length - 1}
                 defaultExpanded={false}
-                standalone={calls.length === 1}
+                standalone={standalone}
                 onInlineDetailsExpandedChangeByItemId={setInlineDetailsExpanded}
               />
             ) : (
               renderSingleToolCallItem(call, index === calls.length - 1, {
                 maxDetailHeight: calls.length > 1 ? GROUPED_TOOL_CALL_DETAIL_MAX_HEIGHT : undefined,
-                standalone: calls.length === 1,
+                standalone,
               })
             )}
           </React.Fragment>
@@ -1350,15 +1350,14 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
     const { liveRun, liveExpanded, summary: liveSummary, toggle: toggleLiveSteps } = live;
     const liveStepsNode = useMemo(
       () =>
-        liveRun && (liveExpanded || isMobile) ? (
-          <LiveToolCallSteps
+        liveRun ? (
+          <LiveSteps
             run={liveRun}
-            expanded={liveExpanded}
+            showAll={liveExpanded}
             isCompact={isMobile}
             onClose={live.close}
-          >
-            {liveExpanded ? renderRunCalls(liveRun.calls) : null}
-          </LiveToolCallSteps>
+            renderCalls={renderRunCalls}
+          />
         ) : null,
       [live.close, isMobile, liveExpanded, liveRun, renderRunCalls],
     );
@@ -1372,6 +1371,7 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
         stepCount: liveSummary.stepCount,
         failedCount: liveSummary.failedCount,
         canExpand: liveRun !== null,
+        canShowAll: (liveRun?.calls.length ?? 0) > LIVE_WINDOW,
         expanded: liveExpanded,
         onToggleSteps: toggleLiveSteps,
       }),
