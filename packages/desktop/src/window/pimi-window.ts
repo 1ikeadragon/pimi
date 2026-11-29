@@ -104,10 +104,10 @@ const PIMI_APPEARANCE_BACKGROUNDS: Record<Exclude<PimiAppearance, "system">, str
   "sky-storm": "#2b3038",
   tide: "#050e12",
   "pixel-8bit": "#141524",
-  "game-boy": "#0b2e0b",
+  "game-boy": "#082408",
   "terminal-green": "#080b09",
   "terminal-amber": "#0b0804",
-  "ascii-legion": "#f7f4f0",
+  "ascii-legion": "#110d09",
   "ascii-pool": "#100c0f",
   "ascii-aqueduct": "#0e0e0f",
   "ascii-library": "#f9f5ee",
@@ -210,7 +210,7 @@ export function updatePimiContentBounds(win: BrowserWindow, bounds: PimiContentB
   if (workspace?.host === win) workspace.resizeHost?.();
 }
 
-function getPimiAppearance(): PimiAppearance {
+export function getPimiAppearance(): PimiAppearance {
   try {
     const value: unknown = JSON.parse(
       readFileSync(path.join(app.getPath("userData"), APPEARANCE_FILE), "utf8"),
@@ -247,10 +247,6 @@ export async function setPimiAppearance(mode: unknown): Promise<void> {
   });
   appearanceWrites = save.catch(() => undefined);
   await save;
-}
-
-export function pimiAppearanceArgument(): string {
-  return `--pimi-appearance=${getPimiAppearance()}`;
 }
 
 interface PimiRuntimeResult {

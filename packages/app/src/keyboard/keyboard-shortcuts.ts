@@ -1968,7 +1968,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
   },
 
   // --- Theme stepping, in Settings → Appearance order. No default key: the
-  // arrows belong to panes. Still in the palette, and bindable in Settings. ---
+  // arrows belong to panes. Runs only once the user binds a key in Settings. ---
   {
     id: "theme-prev-cmd-alt-left-mac",
     action: "theme.step",

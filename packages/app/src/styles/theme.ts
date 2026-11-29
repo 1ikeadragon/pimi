@@ -1110,16 +1110,16 @@ const pimiPixel8bit = buildDarkTheme(
 
 const pimiGameBoy = buildDarkTheme(
   buildDarkSemanticColors({
-    surface0: "#0f380f",
-    surface1: "#154215",
-    surface2: "#1c4d1c",
+    surface0: "#0b2c0b",
+    surface1: "#0e310e",
+    surface2: "#154015",
     surface3: "#306230",
     surface4: "#3d733d",
-    surfaceDiffEmpty: "#0b2e0b",
-    surfaceSidebar: "#0b2e0b",
-    foreground: "#9bbc0f",
-    foregroundMuted: "#8bac0f",
-    foregroundExtraMuted: "#7a9a1a",
+    surfaceDiffEmpty: "#082408",
+    surfaceSidebar: "#082408",
+    foreground: "#cfe65a",
+    foregroundMuted: "#a9c832",
+    foregroundExtraMuted: "#8fb02a",
     border: "#306230",
     borderAccent: "#4f8a3a",
     accent: "#9bbc0f",
@@ -1128,7 +1128,7 @@ const pimiGameBoy = buildDarkTheme(
     destructive: "#f29a6b",
     destructiveForeground: "#0f380f",
     terminalBlack: "#4f8a3a",
-    terminalBrightBlack: "#8bac0f",
+    terminalBrightBlack: "#a9c832",
     ring: "#9bbc0f",
   }),
 );

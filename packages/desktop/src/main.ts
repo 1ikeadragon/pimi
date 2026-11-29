@@ -28,7 +28,7 @@ import {
   closePimiWorkspaceDialog,
   hidePimiWorkspace,
   initializePimiWorkspace,
-  pimiAppearanceArgument,
+  getPimiAppearance,
   setPimiAppearance,
   showPimiWindow,
   updatePimiContentBounds,
@@ -869,6 +869,9 @@ function registerPimiWorkspaceNavigation(): void {
     if (!isConsoleFrame(event)) throw new Error("Sealed frames are only available in the app.");
     releaseSealedFrame(event.sender.id, url);
   });
+  ipcMain.on("pimi:appearance:get", (event) => {
+    event.returnValue = getPimiAppearance();
+  });
   ipcMain.handle("pimi:appearance:set", async (event, mode: unknown) => {
     if (!isConsoleFrame(event)) throw new Error("Open Pimi Settings to change appearance.");
     await setPimiAppearance(mode);
@@ -1018,7 +1021,6 @@ async function createWindow(
       additionalArguments: [
         `--pimi-console-url=${CONSOLE_URL}`,
         windowChromeModeArgument(DESKTOP_WINDOW_CHROME_MODE),
-        pimiAppearanceArgument(),
       ],
       contextIsolation: true,
       nodeIntegration: false,

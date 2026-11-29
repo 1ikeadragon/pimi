@@ -23,6 +23,7 @@ import { useAgentTileStream } from "@/hooks/use-agent-tile-stream";
 import type { PendingPermission } from "@/types/shared";
 import { navigateToAgent } from "@/utils/navigate-to-agent";
 import { deriveSidebarStateBucket } from "@/utils/sidebar-agent-state";
+import { skinRadius } from "@/styles/skin";
 
 type Filter = "active" | "all";
 const filters: SegmentedControlOption<Filter>[] = [
@@ -284,7 +285,7 @@ const styles = StyleSheet.create((theme) => ({
     overflow: "hidden",
     borderWidth: 1,
     borderColor: theme.colors.border,
-    borderRadius: theme.borderRadius.full,
+    borderRadius: skinRadius(theme, 10),
     backgroundColor: theme.colors.surface0,
   },
   tileLabels: {
