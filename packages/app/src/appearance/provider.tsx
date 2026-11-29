@@ -69,11 +69,11 @@ function applyTheme({ preference, contributedTheme }: ApplyThemeInput): void {
     }
     return;
   }
-  applyBackdrop(null);
-  setRootAppearance(null);
-
   const builtInPreference =
     preference === PLUGIN_THEME_PREFERENCE ? DEFAULT_THEME_PREFERENCE : preference;
+  const backdrop = BUILTIN_BACKDROPS[builtInPreference] ?? null;
+  applyBackdrop(backdrop);
+  setRootAppearance(backdrop ? builtInPreference : null);
   if (builtInPreference === "auto") {
     UnistylesRuntime.setAdaptiveThemes(true);
     return;
@@ -111,9 +111,8 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
     const shellMode = appearance === "system" ? systemMode : appearance;
     // A selected plugin theme wins over the desktop shell's appearance until a built-in is picked.
     const builtInMode = shellMode && !selected ? shellMode : null;
-    const backdrop = builtInMode
-      ? (BUILTIN_BACKDROPS[builtInMode] ?? null)
-      : (selected?.backdrop ?? null);
+    let backdrop = selected?.backdrop ?? null;
+    if (!selected) backdrop = BUILTIN_BACKDROPS[builtInMode ?? settings.theme] ?? null;
     const apply = () => {
       if (builtInMode) {
         const mode = builtInMode;
