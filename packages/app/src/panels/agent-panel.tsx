@@ -1225,8 +1225,9 @@ const ChatAgentReadyContent = memo(function ChatAgentReadyContent({
     <View
       style={[
         animatedStaticStyles.content,
-        // An open card owns the transcript's top right, so the transcript keeps clear of it.
-        actionItemsFloating.display === "card" && actionItemsCardInset,
+        // An open card owns the transcript's top right, so the transcript keeps clear of it. A
+        // narrow pane has no room to give: a card opened there lies over the transcript.
+        actionItemsFloating.display === "card" && !isNarrowPane && actionItemsCardInset,
       ]}
       onLayout={onStreamLayout}
       onStartShouldSetResponderCapture={handleAttentionInteraction}

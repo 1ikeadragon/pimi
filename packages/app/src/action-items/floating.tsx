@@ -53,6 +53,21 @@ function useDocking(workspaceKey: string | null) {
   return { ide, isDocked: docked && !ide, prefersDocked: pinned && !ide };
 }
 
+/** An opened card wins over the narrow-pane pill and over having no items yet. */
+function floatingDisplay(input: {
+  enabled: boolean;
+  isDocked: boolean;
+  hasItems: boolean;
+  opened: boolean;
+  collapsed: boolean;
+  narrow: boolean;
+}): "none" | "pill" | "card" {
+  if (!input.enabled || input.isDocked) return "none";
+  if (input.opened) return "card";
+  if (!input.hasItems) return "none";
+  return input.collapsed || input.narrow ? "pill" : "card";
+}
+
 /** The pane width below which the note collapses to its pill: the transcript keeps this much. */
 export const ACTION_ITEMS_CARD_MIN_PANE_WIDTH = 880;
 
@@ -74,8 +89,10 @@ export type ActionItemsFloatingState =
 /**
  * State of the floating note over a chat's transcript: the same list as the Explorer tab, shown
  * while the list is not docked there. It appears once the chat has an item and collapses to a
- * pill with the open count, also when the pane is `narrow`. Compact layouts use the header menu
- * instead. The chat pane reads `display` to keep the transcript clear of an open card.
+ * pill with the open count, also when the pane is `narrow`. Opened by hand (the pill, or the
+ * header button in IDE Mode) it is a card whatever the width or item count. Compact layouts use
+ * the header menu instead. The chat pane reads `display` to keep the transcript clear of an open
+ * card.
  */
 export function useActionItemsFloating({
   serverId,
@@ -96,6 +113,9 @@ export function useActionItemsFloating({
   const workspaceKey = buildWorkspaceTabPersistenceKey({ serverId, workspaceId });
   const { ide, isDocked, prefersDocked } = useDocking(workspaceKey);
   const collapsed = useActionItemsPreferences((state) => state.collapsed);
+  const opened = useActionItemsPreferences(
+    (state) => workspaceKey !== null && state.openFor === workspaceKey,
+  );
   const enabled = !disabled && !isCompact && config?.metadataGeneration.actionItems !== false;
   const model = useActionItems({ serverId, agentId, active: enabled && paneActive && !isDocked });
   const state = model.state?.agentId === agentId ? model.state : null;
@@ -105,7 +125,8 @@ export function useActionItemsFloating({
   // while the chat is on screen enters.
   const sawEmpty = useRef(false);
   if (state && !hasItems) sawEmpty.current = true;
-  const showsCard = [enabled, !isDocked, hasItems, !collapsed, !narrow].every(Boolean);
+  const display = floatingDisplay({ enabled, isDocked, hasItems, opened, collapsed, narrow });
+  const showsCard = display === "card";
   useEffect(() => {
     // Collapsing and expanding afterwards must not replay the entrance.
     if (showsCard) sawEmpty.current = false;
@@ -124,14 +145,17 @@ export function useActionItemsFloating({
     useActionItemsPreferences.getState().setDocked(true);
     openExplorerSidebarView({ isCompact: false, workspaceKey, view: "actionItems" });
   }, [workspaceKey]);
-  const collapse = useCallback(() => useActionItemsPreferences.getState().setCollapsed(true), []);
-  const expand = useCallback(() => useActionItemsPreferences.getState().setCollapsed(false), []);
+  const collapse = useCallback(() => useActionItemsPreferences.getState().collapseCard(), []);
+  const expand = useCallback(
+    () => useActionItemsPreferences.getState().openCard(workspaceKey),
+    [workspaceKey],
+  );
 
-  if (!state || !hasItems || !enabled || isDocked) return { display: "none" };
+  if (!state || display === "none") return { display: "none" };
   // Pinned and not docked yet: the effect above is about to dock it.
   if (prefersDocked && !appliedDock.current) return { display: "none" };
   return {
-    display: collapsed || narrow ? "pill" : "card",
+    display,
     serverId,
     agentId,
     model,
@@ -221,7 +245,12 @@ function Pill({
 }
 
 // Plain objects: the entering node carries no Unistyles style.
-const enterStyle = { flexShrink: 1, minHeight: 0, transformOrigin: "top right" } as const;
+const enterStyle = {
+  flexShrink: 1,
+  minHeight: 0,
+  maxWidth: "100%",
+  transformOrigin: "top right",
+} as const;
 
 function pillStyle({ hovered = false }: PressableStateCallbackType & { hovered?: boolean }) {
   return [styles.pill, hovered && styles.pillHovered];
@@ -239,11 +268,13 @@ const styles = StyleSheet.create((theme) => ({
     top: theme.spacing[3],
     right: theme.spacing[6],
     bottom: theme.spacing[8],
-    width: CARD_WIDTH,
+    // Spans the pane so a card opened in a pane narrower than itself shrinks instead of clipping.
+    left: theme.spacing[3],
     alignItems: "flex-end",
   },
   card: {
     width: CARD_WIDTH,
+    maxWidth: "100%",
     flexShrink: 1,
     minHeight: 0,
     borderRadius: skinRadius(theme, 12),
