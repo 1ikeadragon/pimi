@@ -7,6 +7,9 @@ import { buildLineDiff, parseUnifiedDiff } from "@/utils/tool-call-parsers";
 /** Id of the newest step in the live run; only that row shows a peek. Null outside the panel. */
 export const LiveNewestStepContext = createContext<string | null>(null);
 
+/** Id of the live step that is blocked on the approval card below it, or null. */
+export const LiveWaitingStepContext = createContext<string | null>(null);
+
 const DIFF_MARK: Record<string, string> = { add: "+", remove: "-", context: " " };
 const PEEK_LINES = 3;
 const DIFF_PEEK_LINES = 5;

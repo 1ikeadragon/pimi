@@ -715,6 +715,7 @@ export const en = {
 
       plan: "Plan",
       required: "Permission required",
+      runCommand: "Run this command?",
       deny: "Deny",
       accept: "Accept",
       implement: "Implement",
@@ -3315,6 +3316,7 @@ export const en = {
   activity: {
     failed: "Failed",
     stopped: "Stopped",
+    needsApproval: "Needs approval",
     exitCode: "exit {{code}}",
     meta: {
       lines: { one: "{{count}} line", other: "{{count}} lines" },
