@@ -7,7 +7,17 @@ import { promisify } from "node:util";
 const execFileAsync = promisify(execFile);
 
 /** Moves a file or folder into the host's trash. Rejects when the host has no usable trash. */
-export async function moveToTrash(target: string): Promise<void> {
+export function moveToTrash(target: string): Promise<void> {
+  // One move at a time: rename replaces an existing entry, so two same-named items trashed
+  // together must not both see the name as free.
+  const move = queue.then(() => moveNow(target));
+  queue = move.catch(() => {});
+  return move;
+}
+
+let queue: Promise<void> = Promise.resolve();
+
+async function moveNow(target: string): Promise<void> {
   if (process.platform === "darwin") return moveToMacTrash(target);
   if (process.platform === "win32") return moveToRecycleBin(target);
   return moveToFreedesktopTrash(target);
@@ -29,11 +39,15 @@ function uniqueName(name: string, attempt: number): string {
     : `${name} ${stamp}${suffix}`;
 }
 
+/** Only a missing entry counts as free; any other failure rejects rather than risk an overwrite. */
 async function pathExists(candidate: string): Promise<boolean> {
-  return fs.lstat(candidate).then(
-    () => true,
-    () => false,
-  );
+  try {
+    await fs.lstat(candidate);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  }
 }
 
 async function relocate(source: string, destination: string): Promise<void> {
