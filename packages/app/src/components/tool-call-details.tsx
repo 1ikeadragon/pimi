@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   View,
   Text,
@@ -52,6 +52,10 @@ interface ToolCallDetailsContentProps {
   /** The detail is a preview of a longer body; "loading" and "error" show a line below it. */
   bodyStatus?: "ready" | "loading" | "error";
   onRetryBody?: () => void;
+  /** An edit shows its first lines with a fade and "Show all N lines" instead of the whole diff. */
+  miniDiff?: boolean;
+  /** A preview in a row: the full detail lives elsewhere (the sheet on phone). Adds a "Show all" link. */
+  onShowAll?: () => void;
 }
 
 export interface BackgroundShellSource {
@@ -147,19 +151,59 @@ function CodeSurface({ ds, children }: { ds: DetailStyles; children: ReactNode }
 interface EditDetailProps {
   diffLines: DiffLine[] | undefined;
   ds: DetailStyles;
+  miniDiff?: boolean;
+  onShowAll?: () => void;
 }
 
-function EditDetailSection({ diffLines, ds }: EditDetailProps) {
+const MINI_DIFF_LINES = 5;
+
+function EditDetailSection({ diffLines, ds, miniDiff, onShowAll }: EditDetailProps) {
+  const { t } = useTranslation();
+  const [expanded, setExpanded] = useState(false);
+  const total = diffLines?.length ?? 0;
+  const capped = !!miniDiff && !expanded && total > MINI_DIFF_LINES;
+  const shown = useMemo(
+    () => (capped && diffLines ? diffLines.slice(0, MINI_DIFF_LINES) : diffLines),
+    [capped, diffLines],
+  );
+  const handleShowAll = useCallback(() => {
+    if (onShowAll) onShowAll();
+    else setExpanded(true);
+  }, [onShowAll]);
   return (
     <CodeSurface ds={ds}>
-      {diffLines ? (
+      {shown ? (
         <DiffViewer
-          diffLines={diffLines}
-          maxHeight={ds.resolvedMaxHeight}
-          fillAvailableHeight={ds.shouldFill}
+          diffLines={shown}
+          maxHeight={capped ? undefined : ds.resolvedMaxHeight}
+          fillAvailableHeight={capped ? false : ds.shouldFill}
         />
       ) : null}
+      {capped ? <View pointerEvents="none" style={styles.miniDiffFade} /> : null}
+      {capped ? (
+        <View style={styles.showAllLink}>
+          <Button
+            variant="ghost"
+            size="sm"
+            onPress={handleShowAll}
+            testID="tool-call-show-all-lines"
+          >
+            {t("toolCallDetails.showAllLines", { count: total })}
+          </Button>
+        </View>
+      ) : null}
     </CodeSurface>
+  );
+}
+
+function ShowAllLink({ onPress }: { onPress: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <View style={styles.showAllLink}>
+      <Button variant="ghost" size="sm" onPress={onPress} testID="tool-call-show-all">
+        {t("toolCallDetails.showAll")}
+      </Button>
+    </View>
   );
 }
 
@@ -448,6 +492,8 @@ interface DetailSectionsInput {
   diffLines: DiffLine[] | undefined;
   ds: DetailStyles;
   t: TFunction;
+  miniDiff?: boolean;
+  onShowAll?: () => void;
 }
 
 function buildDetailSections({
@@ -460,6 +506,8 @@ function buildDetailSections({
   diffLines,
   ds,
   t,
+  miniDiff,
+  onShowAll,
 }: DetailSectionsInput): ReactNode[] {
   if (!detail) return [];
   if (detail.type === "shell") {
@@ -494,7 +542,15 @@ function buildDetailSections({
   }
   if (detail.type === "worktree_setup" || detail.type === "sub_agent") return [];
   if (detail.type === "edit") {
-    return [<EditDetailSection key="edit" diffLines={diffLines} ds={ds} />];
+    return [
+      <EditDetailSection
+        key="edit"
+        diffLines={diffLines}
+        ds={ds}
+        miniDiff={miniDiff}
+        onShowAll={onShowAll}
+      />,
+    ];
   }
   if (detail.type === "write") {
     if (!detail.content) return [];
@@ -579,6 +635,8 @@ export function ToolCallDetailsContent({
   showLoadingSkeleton = false,
   bodyStatus = "ready",
   onRetryBody,
+  miniDiff = false,
+  onShowAll,
 }: ToolCallDetailsContentProps) {
   const { t } = useTranslation();
   const resolvedMaxHeight = fillAvailableHeight ? undefined : (maxHeight ?? 300);
@@ -595,6 +653,8 @@ export function ToolCallDetailsContent({
     diffLines,
     ds,
     t,
+    miniDiff,
+    onShowAll,
   });
 
   if (errorText) {
@@ -611,6 +671,7 @@ export function ToolCallDetailsContent({
   return (
     <View style={ds.fullBleedContainerStyle}>
       {sections}
+      {onShowAll && detail?.type !== "edit" ? <ShowAllLink onPress={onShowAll} /> : null}
       <BodyStatusPill status={bodyStatus} onRetry={onRetryBody} />
     </View>
   );
@@ -660,6 +721,18 @@ const styles = StyleSheet.create((theme) => {
   return {
     container: {
       gap: theme.spacing[2],
+    },
+    miniDiffFade: {
+      position: "absolute",
+      left: 0,
+      right: 0,
+      bottom: 32,
+      height: 16,
+      backgroundColor: theme.colors.surface1,
+      opacity: 0.7,
+    },
+    showAllLink: {
+      alignSelf: "flex-start",
     },
     codeSurface: {
       backgroundColor: theme.colors.surface1,

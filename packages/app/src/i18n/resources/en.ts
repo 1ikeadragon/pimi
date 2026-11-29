@@ -3301,6 +3301,8 @@ export const en = {
     input: "Input",
     output: "Output",
     loadingBody: "Loading full output…",
+    showAll: "Show all",
+    showAllLines: "Show all {{count}} lines",
     bodyFailed: "Couldn't load output ·",
     retryBody: "Retry",
   },
