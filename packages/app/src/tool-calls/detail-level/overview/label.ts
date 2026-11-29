@@ -1,6 +1,5 @@
 import { useMemo } from "react";
 import { useTranslation } from "@/i18n/use-translation";
-import { formatDuration } from "@/utils/time";
 import type { OverviewSummary, WorkTotals } from "./model";
 
 function joinSummaryParts(parts: string[], conjunction: string): string {
@@ -18,7 +17,7 @@ function joinSummaryParts(parts: string[], conjunction: string): string {
 }
 
 export interface WorkLogHeader {
-  /** "Worked for 19s · 4 steps", or "Working · 2 steps" while it runs. */
+  /** "4 steps", or "Working · 2 steps" while it runs. The turn's one duration is in its footer. */
   label: string;
   diffStat: WorkTotals["diffStat"];
 }
@@ -27,13 +26,11 @@ export interface WorkLogHeader {
 export function useWorkLogHeader(totals: WorkTotals, isLoading: boolean): WorkLogHeader {
   const { t } = useTranslation();
   return useMemo(() => {
-    const lead = isLoading
-      ? t("toolCallGroup.working")
-      : t("toolCallGroup.workedFor", { duration: formatDuration(totals.elapsedMs) });
     const steps = t(`toolCallGroup.steps.${totals.steps === 1 ? "one" : "other"}`, {
       count: totals.steps,
     });
-    return { label: `${lead} · ${steps}`, diffStat: totals.diffStat };
+    const label = isLoading ? `${t("toolCallGroup.working")} · ${steps}` : steps;
+    return { label, diffStat: totals.diffStat };
   }, [isLoading, totals, t]);
 }
 

@@ -3493,7 +3493,8 @@ function WorkspaceScreenContent({
     [workspaceTitle],
   );
   const inlineChrome = useContext(PimiInlineChrome);
-  const renderWorkspaceScreenHeader = useCallback(
+  // One chrome object per change, so panes that call the renderer do not see a new one each render.
+  const workspaceScreenHeader = useMemo(
     () =>
       showScreenHeader && !hasIdeTitlebar
         ? {
@@ -3513,6 +3514,10 @@ function WorkspaceScreenContent({
           }
         : null,
     [headerRight, showScreenHeader, hasIdeTitlebar, workspaceCrumbs, inlineChrome],
+  );
+  const renderWorkspaceScreenHeader = useCallback(
+    () => workspaceScreenHeader,
+    [workspaceScreenHeader],
   );
   const compactHeaderScripts = useMemo(
     () => ({

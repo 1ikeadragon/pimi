@@ -913,9 +913,6 @@ export const en = {
         completed: "Completed",
       },
     },
-    turnFooter: {
-      workedFor: "Worked for {{duration}}",
-    },
     compaction: {
       loading: "Compacting...",
       auto: "Context automatically compacted",
@@ -3349,7 +3346,6 @@ export const en = {
       one: "used {{count}} other tool",
       other: "used {{count}} other tools",
     },
-    workedFor: "Worked for {{duration}}",
     working: "Working",
     steps: {
       one: "{{count}} step",

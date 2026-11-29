@@ -530,7 +530,7 @@ const assistantTurnFooterStylesheet = StyleSheet.create((theme) => ({
     position: "relative",
   },
   labelSizer: {
-    color: theme.colors.foregroundMuted,
+    color: theme.colors.foregroundExtraMuted,
     fontSize: STREAM_METADATA_FONT_SIZE,
     opacity: 0,
   },
@@ -538,7 +538,7 @@ const assistantTurnFooterStylesheet = StyleSheet.create((theme) => ({
     position: "absolute",
     top: 0,
     left: 0,
-    color: theme.colors.foregroundMuted,
+    color: theme.colors.foregroundExtraMuted,
     fontSize: STREAM_METADATA_FONT_SIZE,
   },
 }));
@@ -556,7 +556,6 @@ export const AssistantTurnFooter = memo(function AssistantTurnFooter({
   durationMs,
   onFork,
 }: AssistantTurnFooterProps) {
-  const { t } = useTranslation();
   const [hovered, setHovered] = useState(false);
   const [pressedReveal, setPressedReveal] = useState(false);
   const revealTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -571,9 +570,8 @@ export const AssistantTurnFooter = memo(function AssistantTurnFooter({
   }, []);
 
   const durationLabel = useMemo(
-    () =>
-      durationMs !== undefined && durationMs !== null ? getTurnDurationLabel(durationMs, t) : "",
-    [durationMs, t],
+    () => (durationMs !== undefined && durationMs !== null ? getTurnDurationLabel(durationMs) : ""),
+    [durationMs],
   );
   const timestampLabel = useMemo(
     () => (completedAt ? formatMessageTimestamp(completedAt) : ""),
