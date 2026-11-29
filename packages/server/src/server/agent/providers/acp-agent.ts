@@ -2646,7 +2646,7 @@ export class ACPAgentSession implements AgentSession, ACPClient {
       return;
     }
     this.closed = true;
-    this.toolOutput.stopAll();
+    this.toolOutput.close();
 
     this.deliverTranslatedEvents(this.flushPendingUserMessage());
     this.settleCommandsReady();

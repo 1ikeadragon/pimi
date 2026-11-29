@@ -5608,7 +5608,7 @@ export class CodexAppServerAgentSession implements AgentSession {
 
   async close(): Promise<void> {
     this.closed = true;
-    this.toolOutput.stopAll();
+    this.toolOutput.close();
     this.processOutputTails.clear();
     this.background.stop();
     this.clearPendingPermissions();
