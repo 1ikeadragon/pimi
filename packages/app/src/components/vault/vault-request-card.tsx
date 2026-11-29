@@ -519,13 +519,16 @@ function SimpleActions({
 }
 
 const styles = StyleSheet.create((theme) => ({
+  // The one card that needs the user: a warning rail on the left edge.
   card: {
-    gap: theme.spacing[3],
-    padding: theme.spacing[4],
-    backgroundColor: theme.colors.surface1,
+    gap: theme.spacing[2],
+    padding: theme.spacing[3],
+    backgroundColor: theme.colors.surfaceRaised,
     borderWidth: theme.borderWidth[1],
     borderColor: theme.colors.border,
-    borderRadius: theme.borderRadius["2xl"],
+    borderLeftWidth: 2,
+    borderLeftColor: theme.colors.statusWarning,
+    borderRadius: theme.borderRadius.lg,
   },
   title: {
     color: theme.colors.foreground,
@@ -533,6 +536,10 @@ const styles = StyleSheet.create((theme) => ({
     fontWeight: theme.fontWeight.medium,
   },
   command: {
+    backgroundColor: theme.colors.surface2,
+    borderRadius: theme.borderRadius.md,
+    paddingHorizontal: theme.spacing[2],
+    paddingVertical: theme.spacing[1],
     color: theme.colors.foreground,
     fontFamily: theme.fontFamily.mono,
     fontSize: theme.fontSize.sm,

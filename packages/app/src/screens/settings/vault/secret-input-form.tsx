@@ -42,6 +42,8 @@ interface SecretInputFormProps {
   /** Rendered between the fields and the submit button. */
   children?: ReactNode;
   testID: string;
+  /** Drop the card padding when the form sits directly on the page. */
+  flush?: boolean;
 }
 
 /**
@@ -59,6 +61,7 @@ export function SecretInputForm({
   onEdit,
   children,
   testID,
+  flush,
 }: SecretInputFormProps) {
   const { t } = useTranslation();
   const [state, dispatch] = useReducer(reduce, { value: "", confirmation: "", resetKey: 0 });
@@ -86,7 +89,7 @@ export function SecretInputForm({
     dispatch({ type: "clear" });
   }, [canSubmit, onSubmit, state.value]);
   return (
-    <View style={styles.form} testID={testID}>
+    <View style={flush ? styles.flush : styles.form} testID={testID}>
       <Field
         label={label}
         error={tooShort ? t("settings.vault.setup.minimum", { count: minLength }) : undefined}
@@ -140,5 +143,8 @@ const styles = StyleSheet.create((theme) => ({
   form: {
     gap: theme.spacing[3],
     padding: theme.spacing[4],
+  },
+  flush: {
+    gap: theme.spacing[3],
   },
 }));
