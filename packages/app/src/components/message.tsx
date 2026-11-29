@@ -34,6 +34,7 @@ import { getDefaultMarkdownClipboardEnvironment } from "@/utils/rich-clipboard-d
 import { formatDuration, formatMessageTimestamp } from "@/utils/time";
 import { resolveToolCallIcon } from "@/utils/tool-call-icon";
 import { useToolCallExpanded } from "@/tool-calls/expansion-context";
+import { RowPeek } from "@/agent-stream/work-panel/peek";
 import { useTargetAgentTitle } from "@/tool-calls/use-target-agent-title";
 import type { DaemonClient } from "@pimi/client/internal/daemon-client";
 import type { AgentMessage } from "@pimi/protocol/agent-message";
@@ -1270,6 +1271,26 @@ function toActivityRowState(status: ToolCallProps["status"]): ActivityRowState {
   }
 }
 
+function useRowPeek(
+  itemId: string,
+  detail: ToolCallDetail | undefined,
+  status: ToolCallProps["status"],
+  thought: string | undefined,
+) {
+  return useMemo(
+    () => (
+      <RowPeek
+        itemId={itemId}
+        detail={detail}
+        running={status === "running" || status === "executing"}
+        failed={status === "failed"}
+        thoughtText={thought}
+      />
+    ),
+    [itemId, detail, status, thought],
+  );
+}
+
 const ToolCallBase = memo(function ToolCall({
   agentMessage,
   serverId,
@@ -1411,6 +1432,7 @@ const ToolCallBase = memo(function ToolCall({
 
   // A shell call's sheet tails the command: hand it each update. The sheet ignores calls it is
   // not showing.
+  const peek = useRowPeek(itemId, effectiveDetail, status, presentation.thought);
   const isShell = presentation.detail?.type === "shell";
   useEffect(() => {
     if (isShell && !shouldRenderInline) updateToolCall(sheetData);
@@ -1503,6 +1525,7 @@ const ToolCallBase = memo(function ToolCall({
       targetMono={presentation.targetMono}
       diffStat={presentation.diffStat}
       meta={presentation.meta}
+      peek={peek}
       status={shellStatus}
       state={toActivityRowState(status)}
       isExpanded={shouldRenderInline && isExpanded}

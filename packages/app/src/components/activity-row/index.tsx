@@ -39,6 +39,8 @@ export interface ActivityRowProps {
   targetMono?: boolean;
   /** Short text after the label, such as a task count. */
   meta?: string;
+  /** Live output under the row (thought tail, command output, edit diff). */
+  peek?: ReactNode;
   diffStat?: { additions: number; deletions: number };
   /** Replaces the trailing text, the failed and stopped labels included. */
   status?: ReactNode;
@@ -290,6 +292,7 @@ export const ActivityRow = memo(function ActivityRow({
   target,
   targetMono,
   meta,
+  peek,
   diffStat,
   status,
   state = "idle",
@@ -378,6 +381,7 @@ export const ActivityRow = memo(function ActivityRow({
         </PressHighlight>
         {onOpenFile ? <OpenFileButton visible={isHovered} onOpenFile={onOpenFile} /> : null}
       </View>
+      {peek}
       {detailContent ? (
         <RowDetails nested={nested} inPanel={inPanel} onHoverChange={onDetailHoverChange}>
           {detailContent}

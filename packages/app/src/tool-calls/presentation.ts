@@ -49,6 +49,8 @@ export interface ToolCallPresentation {
   errorText?: string;
   icon: ToolCallPresentationIcon;
   isLoadingDetails: boolean;
+  /** The full thought of a thinking row; the peek shows its tail while it streams. */
+  thought?: string;
   hasDetails: boolean;
   canOpenDetails: boolean;
   openFilePath: string | null;
@@ -185,6 +187,7 @@ export function buildToolCallPresentation(
     summary: displayModel.summary,
     verb,
     target: verbKey === "thinking" ? firstSentence(thoughtText(detail)) : target,
+    thought: verbKey === "thinking" ? thoughtString(detail) : undefined,
     targetMono: verbKey === "shell",
     diffStat: computeDiffStat(detail, bodyOmitted),
     meta: buildStepMeta(detail, { running: isRunning, bodyOmitted, t: input.t }),
@@ -197,6 +200,11 @@ export function buildToolCallPresentation(
     isPlan: input.detail?.type === "plan",
     planOutcome: input.detail?.type === "plan" ? resolvePlanOutcome(input) : undefined,
   };
+}
+
+function thoughtString(detail: ToolCallDetail | undefined): string | undefined {
+  const text = thoughtText(detail);
+  return typeof text === "string" ? text : undefined;
 }
 
 function thoughtText(detail: ToolCallDetail | undefined): unknown {
