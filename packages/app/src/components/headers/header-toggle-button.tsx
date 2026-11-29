@@ -3,6 +3,7 @@ import { Text, View, type PressableProps, type StyleProp, type ViewStyle } from 
 import { StyleSheet } from "react-native-unistyles";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Shortcut } from "@/components/ui/shortcut";
+import { useShortcutKeys } from "@/hooks/use-shortcut-keys";
 import type { ShortcutKey } from "@/utils/format-shortcut";
 import { isWeb } from "@/constants/platform";
 import {
@@ -19,7 +20,10 @@ interface HeaderToggleButtonProps extends Omit<PressableProps, "style" | "onPres
   onPress: NonNullable<PressableProps["onPress"]>;
   tooltipLabel: string;
   tooltipContent?: ReactNode;
-  tooltipKeys: ShortcutKey[];
+  /** A shortcut help id from the binding table. The tooltip shows the keys that fire it now. */
+  tooltipAction?: string;
+  /** Fixed keys, for a control whose key is not in the binding table. */
+  tooltipKeys?: ShortcutKey[];
   tooltipSide: "left" | "right" | "top" | "bottom";
   tooltipDelayDuration?: number;
   style?: StyleProp<ViewStyle>;
@@ -30,6 +34,7 @@ export function HeaderToggleButton({
   onPress,
   tooltipLabel,
   tooltipContent,
+  tooltipAction,
   tooltipKeys,
   tooltipSide,
   tooltipDelayDuration = 0,
@@ -47,6 +52,8 @@ export function HeaderToggleButton({
     isWeb && typeof expandedState === "boolean"
       ? ({ "aria-expanded": expandedState } as Record<string, boolean>)
       : null;
+
+  const actionChord = useShortcutKeys(tooltipAction ?? null);
 
   const combinedStyle = useIconButtonChromeStyle({
     size: "large",
@@ -72,7 +79,7 @@ export function HeaderToggleButton({
         {tooltipContent ?? (
           <View style={styles.tooltipRow}>
             <Text style={styles.tooltipText}>{tooltipLabel}</Text>
-            <Shortcut keys={tooltipKeys} style={styles.shortcut} />
+            <Shortcut chord={actionChord ?? undefined} keys={tooltipKeys} style={styles.shortcut} />
           </View>
         )}
       </TooltipContent>

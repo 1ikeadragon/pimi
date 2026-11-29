@@ -714,7 +714,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     id: "workspace-navigate-relative-cmd-left-mac",
     action: "workspace.navigate.relative",
     combo: "Cmd+[",
-    when: { mac: true, desktopBindings: true, commandCenter: false },
+    when: { mac: true, desktopBindings: true, commandCenter: false, editor: false },
     payload: { type: "delta", delta: -1 },
     help: {
       id: "workspace-prev",
@@ -731,6 +731,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
       desktopBindings: true,
       commandCenter: false,
       terminal: false,
+      editor: false,
     },
     payload: { type: "delta", delta: -1 },
     help: {
@@ -743,7 +744,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     id: "workspace-navigate-relative-cmd-right-mac",
     action: "workspace.navigate.relative",
     combo: "Cmd+]",
-    when: { mac: true, desktopBindings: true, commandCenter: false },
+    when: { mac: true, desktopBindings: true, commandCenter: false, editor: false },
     payload: { type: "delta", delta: 1 },
     help: {
       id: "workspace-next",
@@ -760,6 +761,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
       desktopBindings: true,
       commandCenter: false,
       terminal: false,
+      editor: false,
     },
     payload: { type: "delta", delta: 1 },
     help: {
@@ -1288,18 +1290,6 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
       label: "Go to line",
     },
   },
-  {
-    id: "editor-go-to-symbol-mac",
-    action: "editor.go-to-symbol",
-    combo: "Cmd+Shift+O",
-    when: { mac: true, commandCenter: false, focusScope: "editor" },
-  },
-  {
-    id: "editor-go-to-symbol-non-mac",
-    action: "editor.go-to-symbol",
-    combo: "Ctrl+Shift+O",
-    when: { mac: false, commandCenter: false, focusScope: "editor" },
-  },
 
   // --- Keyboard shortcuts dialog ---
   {
@@ -1717,11 +1707,26 @@ export function subscribePluginShortcutBindings(listener: () => void): () => voi
   };
 }
 
-export function setPluginShortcutBindings(inputs: readonly PluginShortcutInput[]): void {
+/** A chord with `Mod` written as the key it means on this platform, so `Mod+K` equals `Cmd+K`. */
+function platformChordKey(chord: readonly KeyCombo[], isMac: boolean): string {
+  return JSON.stringify(
+    chord.map(({ mod, ...combo }) => {
+      if (!mod) return combo;
+      return isMac ? { ...combo, meta: true } : { ...combo, ctrl: true };
+    }),
+  );
+}
+
+export function setPluginShortcutBindings(
+  inputs: readonly PluginShortcutInput[],
+  platform: { isMac: boolean },
+): void {
   const builtIn = new Set(
-    DEFAULT_BINDINGS.filter((binding) => binding.parsedChord.length > 0).map((binding) =>
-      JSON.stringify(binding.parsedChord),
-    ),
+    DEFAULT_BINDINGS.filter(
+      (binding) =>
+        binding.parsedChord.length > 0 &&
+        (binding.when?.mac === undefined || binding.when.mac === platform.isMac),
+    ).map((binding) => platformChordKey(binding.parsedChord, platform.isMac)),
   );
   const next: ParsedShortcutBinding[] = [];
   for (const input of inputs) {
@@ -1741,7 +1746,7 @@ export function setPluginShortcutBindings(inputs: readonly PluginShortcutInput[]
           label: input.label,
         },
       });
-      if (builtIn.has(JSON.stringify(binding.parsedChord))) {
+      if (builtIn.has(platformChordKey(binding.parsedChord, platform.isMac))) {
         binding.help = {
           ...(binding.help as ShortcutHelp),
           noteKey: "settings.shortcuts.pluginConflict",
