@@ -123,7 +123,6 @@ const updateSources: Partial<
   copilot: { npm: "@github/copilot" },
   omp: { npm: "@oh-my-pi/pi-coding-agent" },
   "opencode-v1": {
-    npm: "opencode-ai",
     self: { args: ["upgrade"], at: /[\\/]\.opencode[\\/]|[\\/]node_modules[\\/]/ },
   },
   "opencode-v2": {
@@ -131,6 +130,19 @@ const updateSources: Partial<
   },
   pi: { npm: "@earendil-works/pi-coding-agent" },
 };
+
+/**
+ * The npm prefix a package is globally installed under: it sits in <prefix>/lib/node_modules, or
+ * <prefix>/node_modules on Windows. Null for any other node_modules, such as a project's own.
+ */
+function npmGlobalPrefix(realExecutable: string, packageName: string): string | null {
+  const path = realExecutable.replaceAll("\\", "/");
+  const at = path.indexOf("/node_modules/");
+  if (at < 0 || !path.startsWith(`${packageName}/`, at + "/node_modules/".length)) return null;
+  const parent = realExecutable.slice(0, at);
+  if (process.platform === "win32") return parent;
+  return /[\\/]lib$/.test(parent) ? parent.replace(/[\\/]lib$/, "") : null;
+}
 
 /** The update for one install, read from where its binary actually lives. Null when unknown. */
 export function planHarnessUpdate(
@@ -151,22 +163,18 @@ export function planHarnessUpdate(
       args: ["upgrade", ...(cask ? ["--cask"] : []), brew[2]],
     };
   }
-  const modules = realExecutable.split(/[\\/]node_modules[\\/]/);
-  if (
-    source.npm &&
-    modules.length > 1 &&
-    modules[1].replaceAll("\\", "/").startsWith(`${source.npm}/`)
-  ) {
-    // Global installs sit in <prefix>/lib/node_modules, or <prefix>/node_modules on Windows.
-    const prefix = modules[0].replace(/[\\/]lib$/, "");
+  // Before npm: a provider's own install can sit in a node_modules of its own (~/.claude/local),
+  // and npm must not be pointed at it.
+  if (source.self?.at.test(realExecutable) || source.self?.at.test(executable)) {
+    return { method: "self", file: executable, args: source.self.args };
+  }
+  const prefix = source.npm ? npmGlobalPrefix(realExecutable, source.npm) : null;
+  if (source.npm && prefix) {
     return {
       method: "npm",
       file: "npm",
       args: ["install", "-g", "--prefix", prefix, `${source.npm}@latest`],
     };
-  }
-  if (source.self?.at.test(realExecutable) || source.self?.at.test(executable)) {
-    return { method: "self", file: executable, args: source.self.args };
   }
   return null;
 }
