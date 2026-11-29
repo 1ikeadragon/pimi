@@ -5968,6 +5968,7 @@ export class DaemonClient {
   async deleteFileEntry(input: {
     cwd: string;
     path: string;
+    permanent?: boolean;
   }): Promise<CorrelatedResponsePayload<"fs.entry.delete.response">> {
     return this.sendNamespacedCorrelatedSessionRequest<"fs.entry.delete.response">({
       message: { type: "fs.entry.delete.request", ...input },

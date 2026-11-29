@@ -172,7 +172,14 @@ contextBridge.exposeInMainWorld("pimiDesktop", {
           ipcRenderer.on("pimi:workspace:activity", onChange);
           return () => ipcRenderer.removeListener("pimi:workspace:activity", onChange);
         },
-        dismissPimiWorkspace: () => ipcRenderer.send("pimi:workspace:dismiss"),
+        // Callers dismiss and navigate in the same turn. Hiding at once shows the page behind the
+        // view before its destination has painted, one blank frame between Memory and the chat.
+        // Waiting two paints lets the destination render under the view first.
+        dismissPimiWorkspace: () => {
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => ipcRenderer.send("pimi:workspace:dismiss")),
+          );
+        },
         closePimiWorkspaceDialog: (): Promise<boolean> =>
           ipcRenderer.invoke("pimi:workspace:close-dialog"),
         setPimiContentBounds: (bounds: PimiContentBounds) =>
@@ -329,6 +336,8 @@ contextBridge.exposeInMainWorld("pimiDesktop", {
       ipcRenderer.invoke("pimi:menu:showContextMenu", input),
     setCapturingShortcut: (capturing: boolean) =>
       ipcRenderer.invoke("pimi:menu:set-capturing-shortcut", capturing),
+    setRecent: (items: { id: string; label: string; kind: "project" | "file" }[]) =>
+      ipcRenderer.invoke("pimi:menu:set-recent", items),
   },
   desktopTarget: {
     permissions: (input?: { prompt?: boolean }) =>

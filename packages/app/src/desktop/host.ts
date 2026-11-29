@@ -106,6 +106,8 @@ export interface DesktopWebUtilsBridge {
 export interface DesktopMenuBridge {
   showContextMenu?: (input?: { kind?: "terminal"; hasSelection?: boolean }) => Promise<void>;
   setCapturingShortcut?: (capturing: boolean) => Promise<void>;
+  /** The File > Open Recent list. Picking an item arrives as a `menu-command` desktop event. */
+  setRecent?: (items: { id: string; label: string; kind: "project" | "file" }[]) => Promise<void>;
 }
 
 export interface DesktopWindowChromeUpdate {

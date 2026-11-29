@@ -3939,6 +3939,8 @@ export const FileEntryDeleteRequestSchema = z.object({
   type: z.literal("fs.entry.delete.request"),
   cwd: z.string(),
   path: z.string(),
+  /** Remove for good instead of moving the entry to the host's trash. */
+  permanent: z.boolean().optional(),
   requestId: z.string(),
 });
 

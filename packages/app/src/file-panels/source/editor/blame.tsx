@@ -14,6 +14,34 @@ import { BlameLabel, useBlameActions } from "./blame-card";
 import type { FileEditorStatus } from "./model";
 
 const DEBOUNCE_MS = 150;
+const MAX_CACHED_FILES = 16;
+
+interface FileBlameCache {
+  scope: string;
+  content: string;
+  lines: Map<number, CheckoutBlameResult>;
+  /** The newest result of this file, kept across edits and saves so the label never blanks. */
+  last: CheckoutBlameResult | null;
+}
+
+// Outlives the panel, so switching back to a file shows its results at once instead of an empty
+// label until each line is fetched again. Least recently used files go first.
+const fileCaches = new Map<string, FileBlameCache>();
+
+function fileCache(file: string, scope: string, content: string): FileBlameCache {
+  const existing = fileCaches.get(file);
+  const cache =
+    existing && existing.scope === scope && existing.content === content
+      ? existing
+      : { scope, content, lines: new Map(), last: existing?.last ?? null };
+  fileCaches.delete(file);
+  fileCaches.set(file, cache);
+  if (fileCaches.size > MAX_CACHED_FILES) {
+    const oldest = fileCaches.keys().next().value;
+    if (oldest !== undefined) fileCaches.delete(oldest);
+  }
+  return cache;
+}
 
 const labels = {
   uncommitted: "Not committed yet",
@@ -55,7 +83,7 @@ export function FileLineBlame({
   const actions = useBlameActions(path, result);
   const handleRetry = useCallback(() => setRetry((value) => value + 1), []);
   if (mode !== "editor") return null;
-  const label = blameLabel(status, Boolean(client && cwd), result);
+  const label = blameLabel(Boolean(client && cwd), result);
   return (
     <View style={[styles.row, !inline && styles.footer]} testID="file-editor-blame">
       <BlameLabel label={label} result={result} actions={actions} />
@@ -87,40 +115,34 @@ interface LineBlameInput {
 /**
  * Per-line results for the current file content and HEAD. Cursor moves read the cache
  * synchronously, so a revisited line renders instantly and nothing refetches until the content
- * or HEAD changes. An uncached line shows the last line's result until its own fetch lands.
+ * or HEAD changes. Until a line's own fetch lands, the bar shows the file's last result.
  */
 function useLineBlame(input: LineBlameInput): CheckoutBlameResult | null {
+  // The cache is mutated in place and re-read on each render (tick); memoizing the reads would
+  // keep returning the result from before a store landed.
+  "use no memo";
   const { enabled, client, cwd, path, content, line, head, retry } = input;
-  const cache = useRef<{
-    scope: string;
-    content: string;
-    lines: Map<number, CheckoutBlameResult>;
-  } | null>(null);
   const hash = useRef<{ content: string; value: Promise<string> } | null>(null);
-  const shown = useRef<{
-    lines: Map<number, CheckoutBlameResult>;
-    result: CheckoutBlameResult;
-  } | null>(null);
   const [tick, setTick] = useState(0);
   const refresh = useCallback(() => setTick((value) => value + 1), []);
   const scope = `${cwd}\0${path}\0${head ?? ""}\0${retry}`;
-  if (cache.current?.scope !== scope || cache.current.content !== content) {
-    cache.current = { scope, content, lines: new Map() };
-  }
-  const cached = cache.current.lines.get(line) ?? null;
-  // While a newly reached line's result is in flight, the bar keeps the last line's result rather
-  // than going blank, which read as a flash on every click. It is held only within the same cache
-  // (same content and HEAD), and the new line's result replaces it as soon as it lands.
-  if (cached) shown.current = { lines: cache.current.lines, result: cached };
-  const held = shown.current?.lines === cache.current.lines ? shown.current.result : null;
+  const file = `${cwd}\0${path}`;
+  const cache = fileCache(file, scope, content);
+  const cached = cache.lines.get(line) ?? null;
+  // The bar keeps the last result rather than going blank or switching text while a new line's
+  // result is in flight, while the buffer is edited or saved, and while the saved text is
+  // re-blamed after a save. Each of those read as a flash. It is held per file only, never across
+  // files, and the new result replaces it as soon as it lands.
+  if (cached) cache.last = cached;
+  const held = cache.last;
   const needsFetch = enabled && Boolean(client && cwd) && cached === null;
 
   useEffect(() => {
     if (!needsFetch || !client || !cwd) return;
     const abort = new AbortController();
-    const target = cache.current;
+    const target = cache;
     const store = (result: CheckoutBlameResult) => {
-      if (abort.signal.aborted || !target) return;
+      if (abort.signal.aborted) return;
       target.lines.set(line, result);
       refresh();
     };
@@ -139,7 +161,7 @@ function useLineBlame(input: LineBlameInput): CheckoutBlameResult | null {
       clearTimeout(timer);
       abort.abort();
     };
-  }, [needsFetch, client, cwd, path, content, line, scope, refresh]);
+  }, [needsFetch, cache, client, cwd, path, content, line, scope, refresh]);
 
   void tick;
   return cached ?? held;
@@ -167,15 +189,9 @@ async function hashContent(content: string): Promise<string> {
   return Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-function blameLabel(
-  status: FileEditorStatus,
-  connected: boolean,
-  result: CheckoutBlameResult | null,
-): string {
-  if (status === "saving") return "Saving… · blame paused";
-  if (status !== "clean") return "Unsaved changes · blame paused";
+function blameLabel(connected: boolean, result: CheckoutBlameResult | null): string {
   if (!connected) return "Git blame unavailable";
-  // Nothing (but a line-height placeholder) before the first result for this content and HEAD.
+  // Nothing (but a line-height placeholder) before the first result for this file.
   if (!result) return "\u00A0";
   if (result.status !== "committed") return labels[result.status];
   return `${result.author} · ${new Date(
