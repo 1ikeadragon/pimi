@@ -75,6 +75,8 @@ export function summarizeToolCalls(calls: readonly GroupableItem[]): OverviewSum
 export interface WorkTotals {
   /** Tool calls in the stretch; reasoning does not count as a step. */
   steps: number;
+  /** Tool calls that failed, kept in the header even when a later step fixed them. */
+  failed: number;
   /** Lines added and removed across every edit; absent when nothing was edited. */
   diffStat: { additions: number; deletions: number } | undefined;
 }
@@ -91,14 +93,25 @@ function callDiffStat(call: GroupableItem) {
   return stat;
 }
 
+/** A failed call, or a command that ran and exited non-zero (the row shows "exit 1" in red). */
+export function isFailedCall(call: GroupableItem): boolean {
+  if (call.kind !== "tool_call") return false;
+  const descriptor = describeToolCall(call);
+  if (descriptor.status === "failed") return true;
+  const { detail } = descriptor;
+  return detail?.type === "shell" && typeof detail.exitCode === "number" && detail.exitCode !== 0;
+}
+
 /** How many steps a stretch of tool calls took and what it changed, for the work-log header. */
 export function summarizeWork(calls: readonly GroupableItem[]): WorkTotals {
   let steps = 0;
+  let failed = 0;
   let additions = 0;
   let deletions = 0;
   for (const call of calls) {
     if (call.kind === "thought" || isTurnTrigger(call)) continue;
     steps += 1;
+    if (isFailedCall(call)) failed += 1;
     const stat = callDiffStat(call);
     if (stat) {
       additions += stat.additions;
@@ -107,6 +120,7 @@ export function summarizeWork(calls: readonly GroupableItem[]): WorkTotals {
   }
   return {
     steps,
+    failed,
     diffStat: additions + deletions > 0 ? { additions, deletions } : undefined,
   };
 }

@@ -22,7 +22,20 @@ import { View, Text, Pressable, Platform, type StyleProp, type ViewStyle } from 
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { useMutation } from "@tanstack/react-query";
-import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
+import Animated, {
+  FadeIn,
+  FadeOut,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
+import {
+  REVEAL_MS,
+  STEP_MS,
+  claimRevealDelay,
+  stepExiting,
+} from "@/agent-stream/work-panel/motion";
 import { ChevronDown } from "lucide-react-native";
 import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
 import { openExplorerSidebarView } from "@/workspace-tabs/explorer-sidebar";
@@ -88,9 +101,10 @@ import {
 import { ToolCallSheetProvider } from "@/components/tool-call-sheet";
 import { createStreamPresentation } from "./presentation";
 import { OverviewToolCallGroupView } from "@/tool-calls/detail-level/overview/view";
-import { LiveToolCallSteps } from "@/tool-calls/detail-level/overview/live-steps";
+import { LiveSteps, LIVE_WINDOW } from "@/agent-stream/work-panel/live-steps";
 import type { GroupableItem } from "@/tool-calls/detail-level/grouping";
-import { IndentRail } from "@/components/indent-rail";
+import { GrowIn } from "@/agent-stream/work-panel/grow-in";
+import { WorkPanel, type PanelPosition } from "@/agent-stream/work-panel/panel";
 import { TurnSummaryLine } from "./turn-collapse/summary-line";
 import { type AgentStreamRenderModel, buildAgentStreamRenderModel } from "./model";
 import { resolveStreamRenderStrategy } from "./strategy-resolver";
@@ -189,7 +203,7 @@ function renderPendingPermissionsNode(input: {
  * Where a row sits in an opened turn: its summary line's row, a row inside the turn, or the
  * turn's last row. The rail runs through the gaps between them so the turn reads as one block.
  */
-type TurnIndent = "none" | "openedHost" | "nested" | "lastNested";
+type TurnIndent = "none" | "openedHost" | PanelPosition;
 
 function renderStreamItemWithTurnFooter(input: {
   content: ReactNode;
@@ -897,8 +911,11 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
     const getTurnIndent = useStableEvent((layoutItem: StreamLayoutItem): TurnIndent => {
       const { nestedItemIds } = presentation.turns;
       if (nestedItemIds.has(layoutItem.item.id)) {
-        const below = layoutItem.belowItem;
-        return below && nestedItemIds.has(below.id) ? "nested" : "lastNested";
+        const { aboveItem, belowItem } = layoutItem;
+        const hasAbove = aboveItem !== null && nestedItemIds.has(aboveItem.id);
+        const hasBelow = belowItem !== null && nestedItemIds.has(belowItem.id);
+        if (hasAbove) return hasBelow ? "middle" : "last";
+        return hasBelow ? "first" : "only";
       }
       return getCollapsedTurn(layoutItem.item.id)?.expanded ? "openedHost" : "none";
     });
@@ -1113,7 +1130,7 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
     );
     // The per-call rows of an opened run: a group row and the working status line show the same.
     const renderRunCalls = useCallback(
-      (calls: readonly GroupableItem[]) =>
+      (calls: readonly GroupableItem[], standalone = calls.length === 1) =>
         calls.map((call, index) => (
           <React.Fragment key={call.id}>
             {call.kind === "thought" ? (
@@ -1125,13 +1142,13 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
                 status={call.status}
                 isLastInSequence={index === calls.length - 1}
                 defaultExpanded={false}
-                standalone={calls.length === 1}
+                standalone={standalone}
                 onInlineDetailsExpandedChangeByItemId={setInlineDetailsExpanded}
               />
             ) : (
               renderSingleToolCallItem(call, index === calls.length - 1, {
                 maxDetailHeight: calls.length > 1 ? GROUPED_TOOL_CALL_DETAIL_MAX_HEIGHT : undefined,
-                standalone: calls.length === 1,
+                standalone,
               })
             )}
           </React.Fragment>
@@ -1345,19 +1362,23 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
       expansion: toolCallExpansion,
     });
     const { liveRun, liveExpanded, summary: liveSummary, toggle: toggleLiveSteps } = live;
+    const awaitingApproval = useMemo(
+      () => pendingPermissionItems.some((perm) => perm.request.kind !== "question"),
+      [pendingPermissionItems],
+    );
     const liveStepsNode = useMemo(
       () =>
-        liveRun && (liveExpanded || isMobile) ? (
-          <LiveToolCallSteps
+        liveRun ? (
+          <LiveSteps
             run={liveRun}
-            expanded={liveExpanded}
+            showAll={liveExpanded}
             isCompact={isMobile}
+            awaitingApproval={awaitingApproval}
             onClose={live.close}
-          >
-            {liveExpanded ? renderRunCalls(liveRun.calls) : null}
-          </LiveToolCallSteps>
+            renderCalls={renderRunCalls}
+          />
         ) : null,
-      [live.close, isMobile, liveExpanded, liveRun, renderRunCalls],
+      [live.close, isMobile, liveExpanded, liveRun, renderRunCalls, awaitingApproval],
     );
     const turnFooterStatus = useMemo(
       () => ({
@@ -1369,6 +1390,7 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
         stepCount: liveSummary.stepCount,
         failedCount: liveSummary.failedCount,
         canExpand: liveRun !== null,
+        canShowAll: (liveRun?.calls.length ?? 0) > LIVE_WINDOW,
         expanded: liveExpanded,
         onToggleSteps: toggleLiveSteps,
       }),
@@ -1878,6 +1900,27 @@ function PermissionActionButton({
   );
 }
 
+/** The card arrives like a step and its border flashes the warning colour once. */
+function PermissionCardShell({ children }: { children: ReactNode }) {
+  const reduceMotion = useReducedMotion();
+  const flash = useSharedValue(reduceMotion ? 0 : 1);
+  useEffect(() => {
+    flash.value = withTiming(0, { duration: 700 });
+  }, [flash]);
+  const flashStyle = useAnimatedStyle(() => ({ opacity: flash.value }));
+  return (
+    <GrowIn duration={STEP_MS} opacityDuration={180} rise={6}>
+      <Animated.View
+        style={permissionContainerStyle}
+        exiting={reduceMotion ? undefined : stepExiting}
+      >
+        {children}
+        <Animated.View pointerEvents="none" style={[permissionStyles.flash, flashStyle]} />
+      </Animated.View>
+    </GrowIn>
+  );
+}
+
 function PermissionRequestCard({
   permission,
   client,
@@ -1890,9 +1933,9 @@ function PermissionRequestCard({
 
   const { request } = permission;
   const isPlanRequest = request.kind === "plan";
-  const title = isPlanRequest
-    ? t("agentStream.permission.plan")
-    : (request.title ?? request.name ?? t("agentStream.permission.required"));
+  let title = request.title ?? request.name ?? t("agentStream.permission.required");
+  if (isPlanRequest) title = t("agentStream.permission.plan");
+  else if (request.detail?.type === "shell") title = t("agentStream.permission.runCommand");
   const description = request.description ?? "";
   const resolvedToolCallDetail = useMemo(
     () =>
@@ -1904,13 +1947,17 @@ function PermissionRequestCard({
     [request.detail, request.input],
   );
   const resolvedActions = useMemo((): AgentPermissionAction[] => {
+    const allowFirst = (list: AgentPermissionAction[]) => [
+      ...list.filter((a) => a.behavior !== "deny"),
+      ...list.filter((a) => a.behavior === "deny"),
+    ];
     if (request.kind === "question") {
       return [];
     }
     if (Array.isArray(request.actions) && request.actions.length > 0) {
-      return request.actions;
+      return allowFirst(request.actions);
     }
-    return [
+    return allowFirst([
       {
         id: "reject",
         label: t("agentStream.permission.deny"),
@@ -1926,7 +1973,7 @@ function PermissionRequestCard({
         behavior: "allow",
         variant: "primary",
       },
-    ];
+    ]);
   }, [isPlanRequest, request, t]);
 
   const planMarkdown = useMemo(() => {
@@ -2026,19 +2073,32 @@ function PermissionRequestCard({
           else testID = `permission-request-action-${action.id}`;
 
           return (
-            <PermissionActionButton
+            <View
               key={action.id}
-              action={action}
-              isRespondingAction={isRespondingAction}
-              isResponding={isResponding}
-              testID={testID}
-              onPress={handleActionPress}
-            />
+              style={
+                action.behavior === "deny" && !isMobile ? permissionStyles.denySlot : undefined
+              }
+            >
+              <PermissionActionButton
+                action={action}
+                isRespondingAction={isRespondingAction}
+                isResponding={isResponding}
+                testID={testID}
+                onPress={handleActionPress}
+              />
+            </View>
           );
         })}
       </View>
     ),
-    [optionsContainerStyle, resolvedActions, respondingActionId, isResponding, handleActionPress],
+    [
+      optionsContainerStyle,
+      resolvedActions,
+      respondingActionId,
+      isResponding,
+      handleActionPress,
+      isMobile,
+    ],
   );
 
   if (request.kind === "question") {
@@ -2072,7 +2132,7 @@ function PermissionRequestCard({
   }
 
   return (
-    <View style={permissionContainerStyle}>
+    <PermissionCardShell>
       <View style={cardStyles.header}>
         <ThemedPermissionGlyph
           toolName={request.name ?? ""}
@@ -2104,7 +2164,7 @@ function PermissionRequestCard({
       ) : null}
 
       {footer}
-    </View>
+    </PermissionCardShell>
   );
 }
 
@@ -2133,6 +2193,9 @@ const stylesheet = StyleSheet.create((theme) => ({
   },
   list: {
     flex: 1,
+  },
+  panelOpening: {
+    marginTop: theme.spacing[1],
   },
   streamItemWrapper: {
     width: "100%",
@@ -2195,6 +2258,19 @@ const permissionStyles = StyleSheet.create((theme) => ({
     borderLeftWidth: 2,
     borderLeftColor: theme.colors.statusWarning,
   },
+  flash: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderWidth: 1,
+    borderRadius: theme.borderRadius.xl,
+    borderColor: theme.colors.statusWarning,
+  },
+  denySlot: {
+    marginLeft: "auto",
+  },
   optionsContainerColumn: {
     flexDirection: "column",
     alignItems: "stretch",
@@ -2210,34 +2286,36 @@ interface StreamItemWrapperProps {
 }
 
 function StreamItemWrapper({ gapBelow, turnIndent, children }: StreamItemWrapperProps) {
+  const sharesPanelBelow =
+    turnIndent === "openedHost" || turnIndent === "first" || turnIndent === "middle";
   const wrapperStyle = useMemo(
     () => [
       stylesheet.streamItemWrapper,
-      { marginBottom: turnIndent === "nested" || turnIndent === "openedHost" ? 0 : gapBelow },
+      { marginBottom: sharesPanelBelow ? 0 : gapBelow },
+      turnIndent === "first" || turnIndent === "only" ? stylesheet.panelOpening : null,
     ],
-    [gapBelow, turnIndent],
+    [gapBelow, sharesPanelBelow, turnIndent],
   );
-  const gapStyle = useMemo(() => ({ paddingBottom: gapBelow }), [gapBelow]);
-  switch (turnIndent) {
-    case "none":
-    case "openedHost":
-      return (
-        <View style={wrapperStyle}>
-          {children}
-          {turnIndent === "openedHost" ? <IndentRail style={gapStyle} /> : null}
-        </View>
-      );
-    case "nested":
-      return (
-        <View style={wrapperStyle}>
-          <IndentRail style={gapStyle}>{children}</IndentRail>
-        </View>
-      );
-    case "lastNested":
-      return (
-        <View style={wrapperStyle}>
-          <IndentRail>{children}</IndentRail>
-        </View>
-      );
+  if (turnIndent === "none" || turnIndent === "openedHost") {
+    return <View style={wrapperStyle}>{children}</View>;
   }
+  return (
+    <RevealRow style={wrapperStyle}>
+      <WorkPanel position={turnIndent}>{children}</WorkPanel>
+    </RevealRow>
+  );
+}
+
+/**
+ * A row of an opened turn. If the click that opened the turn just stamped, the first ten rows
+ * fade in and rise 4px with an 18ms stagger. Decided once at mount, web only; a row scrolled in
+ * later mounts in its final state.
+ */
+function RevealRow({ style, children }: { style: StyleProp<ViewStyle>; children: ReactNode }) {
+  const [delay] = useState(() => (isWeb ? claimRevealDelay() : null));
+  return (
+    <GrowIn enabled={delay !== null} grow={false} duration={REVEAL_MS} delay={delay ?? 0} rise={4}>
+      <View style={style}>{children}</View>
+    </GrowIn>
+  );
 }

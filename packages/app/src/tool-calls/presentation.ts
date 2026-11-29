@@ -9,6 +9,7 @@ import { readToolBodyOmitted } from "@pimi/protocol/tool-call-body";
 import { buildLineDiff, parseUnifiedDiff } from "@/utils/tool-call-parsers";
 import type { ToolCallDisplayInput } from "@/utils/tool-call-display";
 import { buildToolCallDisplayModel } from "@/utils/tool-call-display";
+import { buildStepMeta, firstSentence } from "@/agent-stream/work-panel/step-meta";
 import { extractToolCallFilePath } from "@/utils/extract-tool-call-file-path";
 import {
   hasMeaningfulToolCallDetail,
@@ -43,9 +44,13 @@ export interface ToolCallPresentation {
   target?: string;
   targetMono: boolean;
   diffStat?: { additions: number; deletions: number };
+  /** Trailing fact of a finished step: "9 lines", "4 results". */
+  meta?: string;
   errorText?: string;
   icon: ToolCallPresentationIcon;
   isLoadingDetails: boolean;
+  /** The full thought of a thinking row; the peek shows its tail while it streams. */
+  thought?: string;
   hasDetails: boolean;
   canOpenDetails: boolean;
   openFilePath: string | null;
@@ -181,9 +186,11 @@ export function buildToolCallPresentation(
     displayName: displayModel.displayName,
     summary: displayModel.summary,
     verb,
-    target: verbKey === "thinking" ? undefined : target,
+    target: verbKey === "thinking" ? firstSentence(thoughtText(detail)) : target,
+    thought: verbKey === "thinking" ? thoughtString(detail) : undefined,
     targetMono: verbKey === "shell",
     diffStat: computeDiffStat(detail, bodyOmitted),
+    meta: buildStepMeta(detail, { running: isRunning, bodyOmitted, t: input.t }),
     errorText: displayModel.errorText,
     icon: input.resolveIcon(input.toolName, detail, input.agentMessage),
     isLoadingDetails,
@@ -193,6 +200,15 @@ export function buildToolCallPresentation(
     isPlan: input.detail?.type === "plan",
     planOutcome: input.detail?.type === "plan" ? resolvePlanOutcome(input) : undefined,
   };
+}
+
+function thoughtString(detail: ToolCallDetail | undefined): string | undefined {
+  const text = thoughtText(detail);
+  return typeof text === "string" ? text : undefined;
+}
+
+function thoughtText(detail: ToolCallDetail | undefined): unknown {
+  return detail?.type === "unknown" ? detail.input : undefined;
 }
 
 function resolvePlanOutcome(input: BuildToolCallPresentationInput): PlanOutcome | undefined {

@@ -698,8 +698,8 @@ export const en = {
         other: "{{count}} steps",
       },
       failed: "{{count}} failed",
-      showSteps: "Show steps",
-      hideSteps: "Hide steps",
+      showSteps: "Show all",
+      hideSteps: "Show less",
       starting: "Starting {{provider}}…",
       sending: "Sending",
       waitingForModel: "Waiting for model",
@@ -715,6 +715,7 @@ export const en = {
 
       plan: "Plan",
       required: "Permission required",
+      runCommand: "Run this command?",
       deny: "Deny",
       accept: "Accept",
       implement: "Implement",
@@ -3313,6 +3314,8 @@ export const en = {
     input: "Input",
     output: "Output",
     loadingBody: "Loading full output…",
+    showAll: "Show all",
+    showAllLines: "Show all {{count}} lines",
     bodyFailed: "Couldn't load output ·",
     retryBody: "Retry",
   },
@@ -3325,7 +3328,12 @@ export const en = {
   activity: {
     failed: "Failed",
     stopped: "Stopped",
+    needsApproval: "Needs approval",
     exitCode: "exit {{code}}",
+    meta: {
+      lines: { one: "{{count}} line", other: "{{count}} lines" },
+      results: { one: "{{count}} result", other: "{{count}} results" },
+    },
     verbs: {
       read: { done: "Read", running: "Reading" },
       search: { done: "Searched", running: "Searching" },

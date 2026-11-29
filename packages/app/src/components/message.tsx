@@ -25,7 +25,10 @@ import { useIsCompactFormFactor } from "@/constants/layout";
 import { isNative, isWeb } from "@/constants/platform";
 import { useRevealedText, type MarkdownPhase } from "@/hooks/use-revealed-text";
 import { CONTENT_LINE_HEIGHT_RATIO, ICON_SIZE, type Theme } from "@/styles/theme";
-import { buildToolCallPresentation } from "@/tool-calls/presentation";
+import {
+  buildToolCallPresentation,
+  type ToolCallPresentationIcon,
+} from "@/tool-calls/presentation";
 import type { TaskActivity, TodoEntry, UserMessageImageAttachment } from "@/types/stream";
 import { setAssistantMessageHeight } from "@/utils/assistant-message-height-estimate";
 import { isRenderProfileEnabled } from "@/utils/render-profiler";
@@ -34,6 +37,7 @@ import { getDefaultMarkdownClipboardEnvironment } from "@/utils/rich-clipboard-d
 import { formatDuration, formatMessageTimestamp } from "@/utils/time";
 import { resolveToolCallIcon } from "@/utils/tool-call-icon";
 import { useToolCallExpanded } from "@/tool-calls/expansion-context";
+import { LiveWaitingStepContext, RowPeek } from "@/agent-stream/work-panel/peek";
 import { useTargetAgentTitle } from "@/tool-calls/use-target-agent-title";
 import type { DaemonClient } from "@pimi/client/internal/daemon-client";
 import type { AgentMessage } from "@pimi/protocol/agent-message";
@@ -51,6 +55,7 @@ import {
   MessageSquarePlus,
   MicVocal,
   Scissors,
+  ShieldAlert,
   TriangleAlertIcon,
   XCircle,
 } from "lucide-react-native";
@@ -1274,6 +1279,65 @@ function toActivityRowState(status: ToolCallProps["status"]): ActivityRowState {
   }
 }
 
+// The step the approval card below the live panel is asking about reads "Needs approval" with a
+// shield, in the warning colour. Nothing runs, so it does not shimmer.
+function useApprovalWait(
+  itemId: string,
+  status: ToolCallProps["status"],
+  verb: string,
+  icon: ToolCallPresentationIcon,
+) {
+  const { t } = useTranslation();
+  const waitingId = useContext(LiveWaitingStepContext);
+  const waiting = waitingId === itemId && (status === "running" || status === "executing");
+  return {
+    state: waiting ? ("waiting" as const) : toActivityRowState(status),
+    verb: waiting ? t("activity.needsApproval") : verb,
+    icon: waiting ? ShieldAlert : icon,
+  };
+}
+
+function useRowPeek(
+  itemId: string,
+  detail: ToolCallDetail | undefined,
+  status: ToolCallProps["status"],
+  thought: string | undefined,
+) {
+  return useMemo(
+    () => (
+      <RowPeek
+        itemId={itemId}
+        detail={detail}
+        running={status === "running" || status === "executing"}
+        failed={status === "failed"}
+        thoughtText={thought}
+      />
+    ),
+    [itemId, detail, status, thought],
+  );
+}
+
+function isPhonePreviewable(toolName: string, detail: ToolCallDetail | undefined): boolean {
+  return (
+    detail?.type === "edit" ||
+    detail?.type === "shell" ||
+    toolName.trim().toLowerCase() === "thinking"
+  );
+}
+
+function inlineMode(
+  isMobile: boolean,
+  forceInline: boolean,
+  toolName: string,
+  detail: ToolCallDetail | undefined,
+) {
+  const previewsInline = isMobile && !forceInline && isPhonePreviewable(toolName, detail);
+  return { previewsInline, shouldRenderInline: !isMobile || forceInline || previewsInline };
+}
+
+// A phone preview shows about six lines; the sheet has the rest.
+const PHONE_PREVIEW_MAX_HEIGHT = 130;
+
 const ToolCallBase = memo(function ToolCall({
   agentMessage,
   serverId,
@@ -1310,7 +1374,6 @@ const ToolCallBase = memo(function ToolCall({
   });
 
   const isMobile = useIsCompactFormFactor();
-  const shouldRenderInline = !isMobile || forceInline;
   const hold = useDisclosureHold();
 
   const effectiveDetail = useMemo<ToolCallDetail | undefined>(() => {
@@ -1326,6 +1389,15 @@ const ToolCallBase = memo(function ToolCall({
     }
     return undefined;
   }, [detail, args, result]);
+
+  // On a phone a thought, a command or an edit opens a short preview in the row; "Show all" opens
+  // the sheet. Everything else still opens the sheet at once.
+  const { previewsInline, shouldRenderInline } = inlineMode(
+    isMobile,
+    forceInline,
+    toolName,
+    effectiveDetail,
+  );
 
   const bodyOmitted = readToolBodyOmitted(metadata);
   const bodySource = useMemo<ToolBodySource | undefined>(
@@ -1405,6 +1477,8 @@ const ToolCallBase = memo(function ToolCall({
     ],
   );
 
+  const handleShowAll = useCallback(() => openToolCall(sheetData), [openToolCall, sheetData]);
+
   const handleToggle = useCallback(() => {
     if (!shouldRenderInline) {
       openToolCall(sheetData);
@@ -1415,10 +1489,11 @@ const ToolCallBase = memo(function ToolCall({
 
   // A shell call's sheet tails the command: hand it each update. The sheet ignores calls it is
   // not showing.
+  const peek = useRowPeek(itemId, effectiveDetail, status, presentation.thought);
   const isShell = presentation.detail?.type === "shell";
   useEffect(() => {
-    if (isShell && !shouldRenderInline) updateToolCall(sheetData);
-  }, [isShell, shouldRenderInline, updateToolCall, sheetData]);
+    if (isShell && (!shouldRenderInline || previewsInline)) updateToolCall(sheetData);
+  }, [isShell, shouldRenderInline, previewsInline, updateToolCall, sheetData]);
 
   useEffect(() => {
     if (!onInlineDetailsHoverChange || !shouldRenderInline || isExpanded) {
@@ -1458,13 +1533,17 @@ const ToolCallBase = memo(function ToolCall({
         detail={body.detail === effectiveDetail ? presentation.detail : body.detail}
         backgroundShell={backgroundShell}
         errorText={presentation.errorText}
-        maxHeight={maxDetailHeight}
+        maxHeight={previewsInline ? PHONE_PREVIEW_MAX_HEIGHT : maxDetailHeight}
         showLoadingSkeleton={presentation.isLoadingDetails}
         bodyStatus={body.status}
         onRetryBody={body.retry}
+        miniDiff
+        onShowAll={previewsInline ? handleShowAll : undefined}
       />
     );
   }, [
+    previewsInline,
+    handleShowAll,
     shouldRenderInline,
     toolName,
     itemId,
@@ -1480,6 +1559,7 @@ const ToolCallBase = memo(function ToolCall({
     maxDetailHeight,
   ]);
 
+  const approval = useApprovalWait(itemId, status, presentation.verb, presentation.icon);
   const shellStatus = useShellRowStatus({
     detail: presentation.detail,
     state: runState,
@@ -1501,13 +1581,15 @@ const ToolCallBase = memo(function ToolCall({
   return (
     <ActivityRow
       testID="tool-call-badge"
-      icon={presentation.icon}
-      verb={presentation.verb}
+      icon={approval.icon}
+      verb={approval.verb}
       target={presentation.target}
       targetMono={presentation.targetMono}
       diffStat={presentation.diffStat}
+      meta={presentation.meta}
+      peek={peek}
       status={shellStatus}
-      state={toActivityRowState(status)}
+      state={approval.state}
       isExpanded={shouldRenderInline && isExpanded}
       onToggle={presentation.canOpenDetails ? handleToggle : undefined}
       onOpenFile={handleOpenFile}

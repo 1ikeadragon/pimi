@@ -33,6 +33,7 @@ export const TurnSummaryLine = memo(function TurnSummaryLine({
       chevronLeading
       verb={label}
       diffStat={header.diffStat}
+      failedText={header.failed}
       isExpanded={turn.expanded}
       onToggle={toggle}
       nested

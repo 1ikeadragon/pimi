@@ -6,8 +6,7 @@ import { summarizeLiveRun } from "./working-status";
 
 /**
  * The run the working status line owns: stable across presentation re-runs that leave its calls
- * as they were, with its open state and toggles. A lone call opens as the call itself, which is
- * the row it lands in when it seals; a longer run opens as a group.
+ * as they were, with its "Show all" state and toggles.
  */
 export function useLiveRun(input: {
   run: ToolCallRun | null;
@@ -37,11 +36,8 @@ export function useLiveRun(input: {
   );
   const runId = liveRun?.id ?? null;
   const liveExpanded = runId !== null && expandedGroups.has(runId);
-  const isSingleCall = liveRun?.calls.length === 1;
   const setExpanded = useStableEvent((expanded: boolean) => {
-    if (runId === null) return;
-    if (isSingleCall) expansion.setCallExpanded({ callId: runId, expanded, standalone: true });
-    else expansion.setGroupExpanded(runId, expanded);
+    if (runId !== null) expansion.setGroupExpanded(runId, expanded);
   });
   const toggle = useStableEvent(() => setExpanded(!liveExpanded));
   const close = useStableEvent(() => setExpanded(false));
