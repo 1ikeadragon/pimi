@@ -8,6 +8,7 @@ import type { PimiDatabase } from "../db/pimi-db.js";
 import type { SqlRecordStore } from "../db/sql-record-store.js";
 import {
   callPromptModel,
+  createNextPromptStore,
   createPromptHabitsStore,
   generateHabits,
   oneLine,
@@ -18,6 +19,7 @@ import {
   SUGGESTION_MAX_CHARS,
   type ModelContext,
   type PromptHabit,
+  type StoredNextPrompt,
   type StoredPromptHabits,
 } from "./habits.js";
 import type { SuggestionSources } from "./suggestions.js";
@@ -86,8 +88,9 @@ export function buildNextPromptPrompt(input: {
  * The suggested next prompt of each chat, and the habit list of each project it is drawn from.
  *
  * Per finished turn of a top-level user chat: one small-model call on the chat's own provider,
- * started SETTLE_MS after the turn ends and only while a client listens. The answer is kept in
- * memory per chat until the user types, sends, or deletes the chat. Per HABITS_REFRESH_PROMPTS new
+ * started SETTLE_MS after the turn ends and only while a client listens. The answer is kept per chat
+ * (in memory, and as a `prompt_next` row in pimi.db so a restart keeps it) until the user types,
+ * sends, or deletes the chat. Per HABITS_REFRESH_PROMPTS new
  * prompts in a project: one more call that rewrites the project's habit list (`prompt_habits` row
  * in pimi.db). Nothing is written to the chat or sent to its agent.
  */
@@ -100,6 +103,7 @@ export class NextPromptService {
   private readonly isEnabled: () => boolean;
   private readonly modelContext: NextPromptServiceOptions["modelContext"];
   private readonly habitsStore: SqlRecordStore<StoredPromptHabits>;
+  private readonly nextStore: SqlRecordStore<StoredNextPrompt>;
   private readonly listeners = new Set<(next: NextPrompt) => void>();
   private readonly cache = new Map<string, string>();
   private readonly timers = new Map<string, NodeJS.Timeout>();
@@ -122,9 +126,12 @@ export class NextPromptService {
     this.isEnabled = options.isEnabled;
     this.modelContext = options.modelContext;
     this.habitsStore = createPromptHabitsStore({ database: options.database, logger: this.logger });
+    this.nextStore = createNextPromptStore({ database: options.database, logger: this.logger });
   }
 
-  start(): void {
+  /** Loads the suggestions the chats were showing when the daemon last stopped, then listens. */
+  async start(): Promise<void> {
+    for (const stored of await this.nextStore.list()) this.cache.set(stored.id, stored.text);
     this.unsubscribe = this.agentManager.subscribe(
       (event) => {
         if (event.type === "agent_removed") {
@@ -188,7 +195,15 @@ export class NextPromptService {
       this.inFlight.delete(agentId);
       void this.agentManager.closeAgent(helper).catch(() => undefined);
     }
-    if (this.cache.delete(agentId)) this.publish({ agentId, text: null });
+    if (!this.cache.delete(agentId)) return;
+    this.forget(agentId);
+    this.publish({ agentId, text: null });
+  }
+
+  private forget(agentId: string): void {
+    void this.nextStore.delete(agentId).catch((error: unknown) => {
+      this.logger.warn({ err: loggableError(error), agentId }, "Prompt suggestion delete failed");
+    });
   }
 
   private publish(next: NextPrompt): void {
@@ -289,6 +304,10 @@ export class NextPromptService {
       );
       if (!text) return;
       this.cache.set(agentId, text);
+      // Not awaited: a dismiss during the write must still see this text as the current one.
+      void this.nextStore.put({ id: agentId, text }).catch((error: unknown) => {
+        this.logger.warn({ err: loggableError(error), agentId }, "Prompt suggestion save failed");
+      });
       this.publish({ agentId, text });
     } catch (error) {
       if (this.inFlight.get(agentId) === helper) {

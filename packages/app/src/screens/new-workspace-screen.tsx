@@ -1726,6 +1726,7 @@ export function NewWorkspaceScreen({
       commandDraft={composerState?.commandDraft}
       agentControls={agentControlsWithDisabled}
       suggestedPrompt={promptStarters.first}
+      suggestedPromptIsOpening
     />
   );
   return (
