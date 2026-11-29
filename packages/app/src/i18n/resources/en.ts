@@ -3885,6 +3885,41 @@ export const en = {
       notifications: "Notifications",
       about: "About",
     },
+    links: {
+      title: "Links",
+      kinds: {
+        pullRequest: {
+          label: "Clicking a pull request link",
+          hint: "GitHub pull requests",
+        },
+        issue: {
+          label: "Clicking an issue link",
+          hint: "GitHub and GitLab issues",
+        },
+        local: {
+          label: "Clicking a local link",
+          hint: "localhost, private IPs, and .test, .local, .localhost hosts",
+        },
+        web: {
+          label: "Clicking any other web link",
+          hint: "Docs, issues on other forges, everything else",
+        },
+      },
+      actions: {
+        review: "Open in Review",
+        inApp: "Open in Pimi's browser",
+        external: "Open in your browser",
+      },
+      rules: {
+        label: "Link rules",
+        hint: "Checked top to bottom, before the settings above. * matches anything: *.staging.acme.dev, github.com/acme/*/issues/*",
+        add: "Add rule",
+        remove: "Remove",
+        placeholder: "github.com/acme/*",
+        patternLabel: "Link pattern",
+        actionLabel: "Action",
+      },
+    },
     layout: {
       openInSidePane: {
         title: "Open location",

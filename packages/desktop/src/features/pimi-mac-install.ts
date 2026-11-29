@@ -182,11 +182,13 @@ export async function stagePimiMacUpdate(
       const source = path.join(mountPoint, "Pimi.app");
       const staged = path.join(directory, "Pimi.app");
       await verifyMacBundle(source, bundle, expectedVersion);
-      await run("/usr/bin/ditto", ["--rsrc", "--extattr", "--qtn", source, staged], {
+      await run("/usr/bin/ditto", ["--rsrc", "--extattr", "--noqtn", source, staged], {
         timeout: COMMAND_TIMEOUT_MS,
       });
       await verifyMacBundle(staged, bundle, expectedVersion);
-      await quarantinePimiDownload(staged);
+      // The disk image matched the release checksum and the bundle passed the signing and
+      // version checks above, so the replacement opens without the unverified-developer block.
+      await run("/usr/bin/xattr", ["-dr", QUARANTINE, staged], { timeout: COMMAND_TIMEOUT_MS });
     } finally {
       await run("/usr/bin/hdiutil", ["detach", mountPoint], {
         timeout: COMMAND_TIMEOUT_MS,

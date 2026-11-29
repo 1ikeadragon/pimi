@@ -142,7 +142,7 @@ import {
   type SidebarProjectIconTarget,
 } from "@/utils/sidebar-project-row-model";
 import { redirectIfArchivingActiveWorkspace } from "@/utils/sidebar-workspace-archive-redirect";
-import { openExternalUrl } from "@/utils/open-external-url";
+import { openLink } from "@/links/link-routing";
 import { removeProjectFromHosts } from "@/projects/project-remove";
 import {
   isWeb as platformIsWeb,
@@ -300,7 +300,15 @@ interface WorkspaceRowInnerProps {
   reserveIdleStatusIndicatorSpace?: boolean;
 }
 
-export function PrBadge({ hint, style }: { hint: PrHint; style?: StyleProp<ViewStyle> }) {
+export function PrBadge({
+  hint,
+  serverId,
+  style,
+}: {
+  hint: PrHint;
+  serverId?: string;
+  style?: StyleProp<ViewStyle>;
+}) {
   const { t } = useTranslation();
   const [isHovered, setIsHovered] = useState(false);
 
@@ -311,9 +319,9 @@ export function PrBadge({ hint, style }: { hint: PrHint; style?: StyleProp<ViewS
   const handlePress = useCallback(
     (event: GestureResponderEvent) => {
       event.stopPropagation();
-      void openExternalUrl(hint.url);
+      void openLink(hint.url, { serverId });
     },
-    [hint.url],
+    [hint.url, serverId],
   );
 
   const handleHoverIn = useCallback(() => setIsHovered(true), []);

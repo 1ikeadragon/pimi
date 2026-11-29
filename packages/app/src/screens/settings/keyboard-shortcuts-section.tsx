@@ -23,6 +23,7 @@ import {
 import { Shortcut } from "@/components/ui/shortcut";
 import { useKeyboardShortcutOverrides } from "@/hooks/use-keyboard-shortcut-overrides";
 import {
+  buildEffectiveBindings,
   buildKeyboardShortcutHelpSections,
   getBindingIdForAction,
   normalizeCapturedShortcutCombo,
@@ -40,6 +41,8 @@ import type { ShortcutKey } from "@/utils/format-shortcut";
 import { useKeyboardShortcutsStore } from "@/stores/keyboard-shortcuts-store";
 import { getShortcutOs } from "@/utils/shortcut-platform";
 import { getDesktopHost } from "@/desktop/host";
+import { filterShortcutHelpSections } from "@/keyboard/shortcut-help-search";
+import { FormTextInput } from "@/components/ui/form-field";
 
 const EMPTY_CAPTURED_COMBOS: string[] = [];
 
@@ -350,8 +353,18 @@ export function KeyboardShortcutsSection() {
 
   const isFocused = useIsFocused();
   const isMac = getShortcutOs() === "mac";
-  usePluginShortcutBindings();
-  const sections = buildKeyboardShortcutHelpSections({ isMac, usesDesktopBindings });
+  const pluginBindings = usePluginShortcutBindings();
+  const [query, setQuery] = useState("");
+  const shortcutOs = getShortcutOs();
+  const sections = filterShortcutHelpSections({
+    sections: buildKeyboardShortcutHelpSections(
+      { isMac, usesDesktopBindings },
+      buildEffectiveBindings(overrides, pluginBindings),
+    ),
+    query,
+    translate: t,
+    shortcutOs,
+  });
 
   const cancelCapture = useCallback(() => {
     setCapturedCombos([]);
@@ -448,6 +461,20 @@ export function KeyboardShortcutsSection() {
 
   return (
     <>
+      <View style={styles.search}>
+        <FormTextInput
+          initialValue=""
+          onChangeText={setQuery}
+          placeholder={t("settings.shortcuts.searchPlaceholder")}
+          accessibilityLabel={t("settings.shortcuts.searchPlaceholder")}
+          autoCapitalize="none"
+          autoCorrect={false}
+          testID="settings-shortcuts-search"
+        />
+      </View>
+      {sections.length === 0 ? (
+        <Text style={styles.empty}>{t("common.empty.noResults")}</Text>
+      ) : null}
       {sections.map(function (section, sectionIndex) {
         return (
           <SettingsSection
@@ -498,6 +525,13 @@ export function KeyboardShortcutsSection() {
 }
 
 const styles = StyleSheet.create((theme) => ({
+  search: {
+    marginBottom: theme.spacing[4],
+  },
+  empty: {
+    fontSize: theme.fontSize.base,
+    color: theme.colors.foregroundMuted,
+  },
   row: {
     flexDirection: "row",
     justifyContent: "space-between",

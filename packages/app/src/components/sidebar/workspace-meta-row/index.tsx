@@ -9,7 +9,7 @@ import { HostBadge, HOST_BADGE_ICON_SIZE } from "@/hosts/host-badge";
 import { LabelChip, LABEL_CHIP_INSET } from "@/labels/chip";
 import type { PrHint } from "@/git/pr-hint";
 import { getForgePresentation, normalizeForge } from "@/git/forge";
-import { openExternalUrl } from "@/utils/open-external-url";
+import { openLink } from "@/links/link-routing";
 import { useSidebarMetaPreferences } from "@/components/sidebar/display-preferences/model";
 import type { Theme } from "@/styles/theme";
 import { PullRequestStateIcon } from "@/git/pull-request-state-icon";
@@ -208,7 +208,7 @@ function PullRequestItem({
     (event: GestureResponderEvent) => {
       event.stopPropagation();
       if (openPullRequest) openPullRequest();
-      else void openExternalUrl(hint.url);
+      else void openLink(hint.url);
     },
     [hint.url, openPullRequest],
   );

@@ -21,7 +21,7 @@ import {
 } from "@/git/policy";
 import { deriveMergeCapability } from "@/git/merge-capability";
 import type { CheckoutPrMergeMethod } from "@pimi/protocol/messages";
-import { openExternalUrl } from "@/utils/open-external-url";
+import { openLink } from "@/links/link-routing";
 import { useToast } from "@/contexts/toast-context";
 import { useSessionStore, type WorkspaceDescriptor } from "@/stores/session-store";
 import {
@@ -77,10 +77,6 @@ function renderForgePrIcon(forge: Forge): ReactElement {
 
 function forgeVocabulary(forge: Forge): { context: "mr" | undefined } {
   return { context: getForgePresentation(forge).changeRequestContext };
-}
-
-function openURLInNewTab(url: string): void {
-  void openExternalUrl(url);
 }
 
 function isActionDisabled(actionsDisabled: boolean, status: CheckoutGitActionStatus): boolean {
@@ -670,11 +666,11 @@ export function useGitActions({ serverId, cwd, icons }: UseGitActionsInput): Use
 
   const handlePrAction = useCallback(() => {
     if (prStatus?.url) {
-      openURLInNewTab(prStatus.url);
+      void openLink(prStatus.url, { serverId });
       return;
     }
     handleCreatePr();
-  }, [prStatus?.url, handleCreatePr]);
+  }, [prStatus?.url, handleCreatePr, serverId]);
 
   // Build actions
   const gitActionsInput = useMemo<BuildGitActionsInput>(() => {

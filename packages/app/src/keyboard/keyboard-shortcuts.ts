@@ -1967,12 +1967,12 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     },
   },
 
-  // --- Theme stepping, in Settings → Appearance order. No default key: the
-  // arrows belong to panes. Runs only once the user binds a key in Settings. ---
+  // --- Theme stepping, in Settings → Appearance order. Option+Cmd+arrows on
+  // Mac; unbound elsewhere because Ctrl+Alt+arrows belong to panes. ---
   {
     id: "theme-prev-cmd-alt-left-mac",
     action: "theme.step",
-    combo: "",
+    combo: "Cmd+Alt+ArrowLeft",
     when: { mac: true, commandCenter: false },
     payload: { type: "delta", delta: -1 },
     help: {
@@ -1996,7 +1996,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
   {
     id: "theme-next-cmd-alt-right-mac",
     action: "theme.step",
-    combo: "",
+    combo: "Cmd+Alt+ArrowRight",
     when: { mac: true, commandCenter: false },
     payload: { type: "delta", delta: 1 },
     help: {

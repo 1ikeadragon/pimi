@@ -15,7 +15,7 @@ import React, {
   useSyncExternalStore,
 } from "react";
 import { useTranslation } from "@/i18n/use-translation";
-import { StyleSheet as RNStyleSheet, Text, View } from "react-native";
+import { type LayoutChangeEvent, StyleSheet as RNStyleSheet, Text, View } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { invariant } from "@/utils/invariant";
 import { shallow, useShallow } from "zustand/shallow";
@@ -70,7 +70,7 @@ import {
   type AgentScreenReadySyncState,
 } from "@/hooks/use-agent-screen-state-machine";
 import { useArchiveAgent } from "@/hooks/use-archive-agent";
-import { useContainerWidthBelow } from "@/hooks/use-container-width";
+import { readMeasuredWidth, useContainerWidthBelow } from "@/hooks/use-container-width";
 import { reconcileMissingAgentStateWithPresentAgent } from "@/panels/agent-panel-load-state";
 import { TimelineSyncStatus } from "@/timeline/sync-status";
 import { usePaneContext, usePaneFocus } from "@/panels/pane-context";
@@ -106,7 +106,7 @@ import {
 import { useWorkspaceLayoutStore } from "@/stores/workspace-layout-store";
 import { buildWorkspaceTabPersistenceKey, type WorkspaceTabTarget } from "@/workspace-tabs/model";
 import { openWorkspaceChanges } from "@/workspace-tabs/open-supporting-view";
-import { useSettings } from "@/hooks/use-settings";
+import { resolveContentMaxWidth, useAppSettings, useSettings } from "@/hooks/use-settings";
 import type { Theme } from "@/styles/theme";
 import type { PendingPermission } from "@/types/shared";
 import type { StreamItem } from "@/types/stream";
@@ -1209,11 +1209,15 @@ const ChatAgentReadyContent = memo(function ChatAgentReadyContent({
     return false;
   }, [onAttentionInputFocus]);
   const isCompactFormFactor = useIsCompactFormFactor();
-  const { onLayout: onStreamLayout, isBelow: isNarrowPane } = useContainerWidthBelow(
-    ACTION_ITEMS_CARD_MIN_PANE_WIDTH,
-    // Wide layouts start as a card so opening a chat does not jump the transcript's padding.
-    { initialIsBelow: isCompactFormFactor },
-  );
+  // Null until measured: wide layouts start as a card so opening a chat does not jump.
+  const [streamWidth, setStreamWidth] = useState<number | null>(null);
+  const onStreamLayout = useCallback((event: LayoutChangeEvent) => {
+    const width = readMeasuredWidth(event);
+    if (width !== null) setStreamWidth(width);
+  }, []);
+  const isNarrowPane =
+    streamWidth === null ? isCompactFormFactor : streamWidth < ACTION_ITEMS_CARD_MIN_PANE_WIDTH;
+  const contentMaxWidth = resolveContentMaxWidth(useAppSettings().settings);
   const actionItemsFloating = useActionItemsFloating({
     serverId,
     workspaceId,
@@ -1227,7 +1231,11 @@ const ChatAgentReadyContent = memo(function ChatAgentReadyContent({
         animatedStaticStyles.content,
         // An open card owns the transcript's top right, so the transcript keeps clear of it. A
         // narrow pane has no room to give: a card opened there lies over the transcript.
-        actionItemsFloating.display === "card" && !isNarrowPane && actionItemsCardInset,
+        actionItemsFloating.display === "card" &&
+          !isNarrowPane &&
+          streamWidth !== null && {
+            paddingRight: actionItemsCardInset(streamWidth, contentMaxWidth),
+          },
       ]}
       onLayout={onStreamLayout}
       onStartShouldSetResponderCapture={handleAttentionInteraction}
@@ -1863,7 +1871,16 @@ const foregroundColorMapping = (theme: Theme) => ({
 });
 
 // Card width, its 24px margin from the pane edge, and a 16px gap to the transcript (and its scrollbar).
-const actionItemsCardInset = { paddingRight: ACTION_ITEMS_CARD_WIDTH + 40 } as const;
+const ACTION_ITEMS_CARD_SPACE = ACTION_ITEMS_CARD_WIDTH + 40;
+
+// The transcript is a centered column. Pad only as much as that column needs to clear the
+// card, so a wide pane keeps the transcript in line with the composer below it.
+function actionItemsCardInset(paneWidth: number, columnWidth: number): number {
+  return Math.min(
+    ACTION_ITEMS_CARD_SPACE,
+    Math.max(0, columnWidth + 2 * ACTION_ITEMS_CARD_SPACE - paneWidth),
+  );
+}
 
 const animatedStaticStyles = RNStyleSheet.create({
   content: {
