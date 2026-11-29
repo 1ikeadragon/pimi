@@ -173,7 +173,7 @@ export function registerBrowserTools(unconfined: RegisterBrowserToolsOptions): v
     {
       title: "Snapshot browser page",
       description:
-        "Return a model-readable snapshot of a Pimi browser tab. Use browserId from browser_new_tab or browser_list_tabs; refs come from the latest browser_snapshot of the same tab and expire when the page changes.",
+        "Return a text snapshot of the page in a Pimi browser tab: its elements, each with a ref that the click, fill and type tools take. Use browserId from browser_new_tab or browser_list_tabs; refs come from the latest browser_snapshot of the same tab and expire when the page changes.",
       inputSchema: {
         browserId: BrowserAutomationBrowserIdSchema,
       },
@@ -697,7 +697,7 @@ export function registerBrowserTools(unconfined: RegisterBrowserToolsOptions): v
     {
       title: "Resize browser viewport",
       description:
-        "Resize a Pimi browser tab's resident webview viewport. Use browserId from browser_new_tab or browser_list_tabs.",
+        "Set the width and height of the page area of a Pimi browser tab. Use browserId from browser_new_tab or browser_list_tabs.",
       inputSchema: {
         browserId: BrowserAutomationBrowserIdSchema,
         width: z.number().int().positive(),
@@ -729,7 +729,7 @@ export function registerBrowserTools(unconfined: RegisterBrowserToolsOptions): v
     {
       title: "Close browser tab",
       description:
-        "Close a Pimi browser tab, remove its resident webview, and unregister it from the browser automation host. Use browserId from browser_new_tab or browser_list_tabs.",
+        "Close a Pimi browser tab. Its browserId stops working. Use browserId from browser_new_tab or browser_list_tabs.",
       inputSchema: {
         browserId: BrowserAutomationBrowserIdSchema,
       },
