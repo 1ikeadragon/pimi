@@ -390,6 +390,23 @@ export class ProviderCatalogSession {
     });
   }
 
+  async handleHarnessUpdateRunRequest(
+    msg: Extract<SessionInboundMessage, { type: "provider.harness_update.run.request" }>,
+  ): Promise<void> {
+    const { ok, error, updates } = await this.providerSnapshotManager.runHarnessUpdate(
+      msg.provider,
+      (chunk) =>
+        this.host.emit({
+          type: "provider.harness_update.run.progress",
+          payload: { requestId: msg.requestId, chunk },
+        }),
+    );
+    this.host.emit({
+      type: "provider.harness_update.run.response",
+      payload: { requestId: msg.requestId, ok, error, updates },
+    });
+  }
+
   async handleProviderDiagnosticRequest(
     msg: Extract<SessionInboundMessage, { type: "provider_diagnostic_request" }>,
   ): Promise<void> {

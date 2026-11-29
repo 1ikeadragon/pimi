@@ -36,7 +36,8 @@ export function createMuseProvider(usage: Usage): ProviderRegistration {
     icon: "icon.svg",
     command: ["muse"],
     async getCatalogCacheKey(options) {
-      return launchKey(requireLaunch(options.launch));
+      // No launch means Muse is not installed; status() reports that.
+      return options.launch ? launchKey(options.launch) : undefined;
     },
     async status({ launch }) {
       if (!launch)

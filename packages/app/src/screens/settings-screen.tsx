@@ -1157,7 +1157,7 @@ function SettingsScreenBase({ view }: SettingsScreenProps) {
   const localServerId = useLocalDaemonServerId();
   const sortedHosts = useSortedHosts(hosts, localServerId);
   const selectedSettingsHostServerId = useSettingsHostSelection();
-  useDevSettingsIndexCheck(settingsViewLocation(view));
+  useDevSettingsIndexCheck(settingsViewLocation(view), view.kind === "host" ? view.serverId : "");
 
   // The host the four sections scope to: the host on the active view, otherwise
   // the picker choice, otherwise the connected local daemon, otherwise the first host.

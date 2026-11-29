@@ -2382,6 +2382,12 @@ export const ProviderHarnessUpdatesRequestMessageSchema = z.object({
   requestId: z.string(),
 });
 
+export const ProviderHarnessUpdateRunRequestMessageSchema = z.object({
+  type: z.literal("provider.harness_update.run.request"),
+  provider: z.string(),
+  requestId: z.string(),
+});
+
 // ---
 // Provider instruction layers: the files and prompts that reach an agent, in load order.
 
@@ -4316,6 +4322,7 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   RefreshProvidersSnapshotRequestMessageSchema,
   ProviderDiagnosticRequestMessageSchema,
   ProviderHarnessUpdatesRequestMessageSchema,
+  ProviderHarnessUpdateRunRequestMessageSchema,
   ProviderInstructionsListRequestMessageSchema,
   UsageListReportsRequestMessageSchema,
   UsageProviderAccountsListRequestMessageSchema,
@@ -7817,6 +7824,26 @@ export const ProviderHarnessUpdatesResponseMessageSchema = z.object({
   }),
 });
 
+export const ProviderHarnessUpdateRunProgressMessageSchema = z.object({
+  type: z.literal("provider.harness_update.run.progress"),
+  payload: z.object({
+    requestId: z.string(),
+    /** Raw output of the update command, in order. */
+    chunk: z.string(),
+  }),
+});
+
+export const ProviderHarnessUpdateRunResponseMessageSchema = z.object({
+  type: z.literal("provider.harness_update.run.response"),
+  payload: z.object({
+    requestId: z.string(),
+    ok: z.boolean(),
+    error: z.string().nullable(),
+    /** The version check run after the command, so the page shows what is installed now. */
+    updates: z.array(ProviderHarnessUpdateSchema),
+  }),
+});
+
 export const ProviderInstructionsListResponseMessageSchema = z.object({
   type: z.literal("provider.instructions.list.response"),
   payload: z.object({
@@ -8730,6 +8757,8 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   RefreshProvidersSnapshotResponseMessageSchema,
   ProviderDiagnosticResponseMessageSchema,
   ProviderHarnessUpdatesResponseMessageSchema,
+  ProviderHarnessUpdateRunProgressMessageSchema,
+  ProviderHarnessUpdateRunResponseMessageSchema,
   ProviderInstructionsListResponseMessageSchema,
   UsageListReportsUpdateMessageSchema,
   UsageListReportsResponseMessageSchema,

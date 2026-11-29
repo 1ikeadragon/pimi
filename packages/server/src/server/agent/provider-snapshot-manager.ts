@@ -51,7 +51,11 @@ import type { ProviderRegistration } from "@pimi/plugin/server/provider";
 import { PluginAgentClientRegistry } from "./plugin-provider.js";
 import type { ProviderHarnessUpdate } from "@pimi/protocol/provider-harness-updates";
 import type { PackagePolicy } from "@pimi/protocol/package-runner-policy";
-import { HarnessUpdateCatalog, type HarnessInstallation } from "./harness-updates.js";
+import {
+  HarnessUpdateCatalog,
+  runHarnessUpdate,
+  type HarnessInstallation,
+} from "./harness-updates.js";
 import { buildDetectedProviderOverrides, type DetectedInstall } from "../provider-config-dirs.js";
 
 const DEFAULT_REFRESH_TIMEOUT_MS = 120_000;
@@ -252,6 +256,7 @@ export class ProviderSnapshotManager {
   private readonly catalogs = new Map<string, Map<AgentProvider, ProviderCatalog>>();
   private readonly harnessUpdates = new HarnessUpdateCatalog();
   private readonly harnessProbeLimit = pLimit(4);
+  private readonly harnessUpdating = new Set<AgentProvider>();
   private lastHarnessCheck?: {
     generation: RegistryGeneration;
     promise: Promise<ProviderHarnessUpdate[]>;
@@ -583,6 +588,33 @@ export class ProviderSnapshotManager {
     const definition = this.generation.definitions[provider];
     if (!definition) return null;
     return (await this.ensureClient(provider, definition).getHarnessInstallation?.()) ?? null;
+  }
+
+  /** Runs one provider's update, then checks versions again from scratch. */
+  async runHarnessUpdate(
+    provider: AgentProvider,
+    onOutput: (chunk: string) => void,
+  ): Promise<{ ok: boolean; error: string | null; updates: ProviderHarnessUpdate[] }> {
+    const plan = (await this.getHarnessInstallation(provider))?.update;
+    if (!plan) {
+      return {
+        ok: false,
+        error: "Pimi does not know how this provider was installed.",
+        updates: [],
+      };
+    }
+    if (this.harnessUpdating.has(provider)) {
+      return { ok: false, error: "This provider is already updating.", updates: [] };
+    }
+    this.harnessUpdating.add(provider);
+    try {
+      const result = await runHarnessUpdate(plan, onOutput);
+      // The version check caches for 15 minutes; the new version must show now.
+      this.lastHarnessCheck = undefined;
+      return { ...result, updates: await this.checkHarnessUpdates(true) };
+    } finally {
+      this.harnessUpdating.delete(provider);
+    }
   }
 
   async checkHarnessUpdates(force = false): Promise<ProviderHarnessUpdate[]> {

@@ -1,8 +1,11 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "@/i18n/use-translation";
 import { Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
-import type { ProviderHarnessUpdateChannel } from "@pimi/protocol/provider-harness-updates";
+import type {
+  ProviderHarnessUpdate,
+  ProviderHarnessUpdateChannel,
+} from "@pimi/protocol/provider-harness-updates";
 import { Button } from "@/components/ui/button";
 import { ExternalLink } from "@/components/ui/external-link";
 import { SettingsSection } from "@/components/settings/headings/settings-section";
@@ -24,7 +27,7 @@ const updateGuides: Record<ProviderHarnessUpdateChannel, string> = {
 
 export function HarnessUpdatesSection({ serverId }: { serverId: string }) {
   const { t } = useTranslation();
-  const { data, enabled, isFetching, isError, checkNow } = useHarnessUpdates(serverId);
+  const { data, enabled, isFetching, isError, checkNow, runUpdate } = useHarnessUpdates(serverId);
   const handleCheck = useCallback(() => void checkNow().catch(() => undefined), [checkNow]);
   const checkButton = useMemo(
     () => (
@@ -60,38 +63,135 @@ export function HarnessUpdatesSection({ serverId }: { serverId: string }) {
               </Text>
             </View>
           ) : null}
-          {updates.map(
-            ({ provider, label, channel, installedVersion, latestVersion, status }, index) => (
-              <View
-                key={provider}
-                style={[settingsStyles.row, index > 0 && settingsStyles.rowBorder]}
-              >
-                <View style={settingsStyles.rowContent}>
-                  <Text style={settingsStyles.rowTitle}>
-                    {channel === "claude-stable"
-                      ? t("harnessUpdates.stableChannel", { label })
-                      : label}
-                  </Text>
-                  <Text style={settingsStyles.rowHint}>
-                    {t("harnessUpdates.installed", { version: installedVersion })}
-                  </Text>
-                  <Text
-                    style={[settingsStyles.rowHint, status === "update_available" && styles.update]}
-                  >
-                    {t(`harnessUpdates.status.${status}`, { version: latestVersion })}
-                  </Text>
-                </View>
-                <ExternalLink href={updateGuides[channel]} label={t("harnessUpdates.guide")} />
-              </View>
-            ),
-          )}
+          {updates.map((update, index) => (
+            <HarnessUpdateRow
+              key={update.provider}
+              update={update}
+              first={index === 0}
+              runUpdate={runUpdate}
+            />
+          ))}
         </View>
       </SettingsSection>
     </SettingAnchor>
   );
 }
 
+const MAX_OUTPUT_CHARS = 8_000;
+const OUTPUT_LINES = 12;
+
+type RunUpdate = ReturnType<typeof useHarnessUpdates>["runUpdate"];
+
+function HarnessUpdateRow({
+  update: { provider, label, channel, installedVersion, latestVersion, status, update },
+  first,
+  runUpdate,
+}: {
+  update: ProviderHarnessUpdate;
+  first: boolean;
+  runUpdate: RunUpdate;
+}) {
+  const { t } = useTranslation();
+  const [running, setRunning] = useState(false);
+  const [output, setOutput] = useState("");
+  const [result, setResult] = useState<string | null>(null);
+  const run = useCallback(async () => {
+    setRunning(true);
+    setOutput("");
+    setResult(null);
+    try {
+      const done = await runUpdate(provider, (chunk) =>
+        setOutput((previous) => (previous + chunk).slice(-MAX_OUTPUT_CHARS)),
+      );
+      const now = done.updates.find((item) => item.provider === provider);
+      if (!done.ok) setResult(t("harnessUpdates.updateFailed", { error: done.error ?? "" }));
+      else if (now && now.status === "update_available") {
+        setResult(t("harnessUpdates.updateStillOld", { version: now.installedVersion }));
+      } else setResult(t("harnessUpdates.updateDone", { version: now?.installedVersion ?? "" }));
+    } catch (error) {
+      setResult(
+        t("harnessUpdates.updateFailed", {
+          error: error instanceof Error ? error.message : String(error),
+        }),
+      );
+    } finally {
+      setRunning(false);
+    }
+  }, [provider, runUpdate, t]);
+  const canUpdate = update !== null && status === "update_available";
+  const showGuide = update === null && status !== "current";
+  return (
+    <View style={[settingsStyles.row, !first && settingsStyles.rowBorder, styles.rowColumn]}>
+      <View style={styles.rowTop}>
+        <View style={settingsStyles.rowContent}>
+          <Text style={settingsStyles.rowTitle}>
+            {channel === "claude-stable" ? t("harnessUpdates.stableChannel", { label }) : label}
+          </Text>
+          <Text style={settingsStyles.rowHint}>
+            {t("harnessUpdates.installed", { version: installedVersion })}
+          </Text>
+          <Text style={[settingsStyles.rowHint, status === "update_available" && styles.update]}>
+            {t(`harnessUpdates.status.${status}`, { version: latestVersion })}
+          </Text>
+        </View>
+        {canUpdate ? (
+          <Button
+            size="sm"
+            variant="secondary"
+            loading={running}
+            onPress={run}
+            testID={`provider-harness-update-${provider}`}
+          >
+            {running ? t("harnessUpdates.updating") : t("harnessUpdates.update")}
+          </Button>
+        ) : null}
+        {showGuide ? (
+          <ExternalLink href={updateGuides[channel]} label={t("harnessUpdates.guide")} />
+        ) : null}
+      </View>
+      {canUpdate ? (
+        <Text style={styles.command} selectable testID={`provider-harness-command-${provider}`}>
+          {update.command}
+        </Text>
+      ) : null}
+      {output ? (
+        <Text style={styles.output} selectable testID={`provider-harness-output-${provider}`}>
+          {output.trimEnd().split("\n").slice(-OUTPUT_LINES).join("\n")}
+        </Text>
+      ) : null}
+      {result ? (
+        <Text style={settingsStyles.rowHint} accessibilityLiveRegion="polite">
+          {result}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create((theme) => ({
+  rowColumn: {
+    flexDirection: "column",
+    alignItems: "stretch",
+    gap: theme.spacing[2],
+  },
+  rowTop: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[3],
+  },
+  command: {
+    fontFamily: theme.fontFamily.mono,
+    fontSize: theme.fontSize.code,
+    color: theme.colors.foregroundMuted,
+  },
+  output: {
+    fontFamily: theme.fontFamily.mono,
+    fontSize: theme.fontSize.code,
+    color: theme.colors.foregroundMuted,
+    backgroundColor: theme.colors.surface2,
+    borderRadius: theme.borderRadius.md,
+    padding: theme.spacing[2],
+  },
   update: {
     color: theme.colors.statusWarning,
     fontWeight: theme.fontWeight.semibold,

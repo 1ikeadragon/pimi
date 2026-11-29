@@ -187,7 +187,8 @@ class ProviderRuntime {
   async catalogCacheKey(options: FetchCatalogOptions): Promise<string | undefined> {
     const callback = this.registration.getCatalogCacheKey;
     if (!callback) return undefined;
-    return callback({ ...options, launch: await this.resolveLaunch() });
+    // A missing binary is not an error here; status() reports it as unavailable right after.
+    return callback({ ...options, launch: await this.resolveLaunch().catch(() => undefined) });
   }
 
   get negotiatedCapabilities(): readonly string[] {

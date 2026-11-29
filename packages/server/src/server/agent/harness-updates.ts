@@ -3,12 +3,13 @@ import { withNetworkInitiator } from "../network/activity.js";
 import type {
   ProviderHarnessUpdate,
   ProviderHarnessUpdateChannel,
+  ProviderHarnessUpdateCommand,
 } from "@pimi/protocol/provider-harness-updates";
 import compareVersions from "semver/functions/compare.js";
 import validVersion from "semver/functions/valid.js";
 import { basename } from "node:path";
 import { realpath } from "node:fs/promises";
-import { execCommand } from "../../utils/spawn.js";
+import { execCommand, spawnProcess } from "../../utils/spawn.js";
 import {
   checkProviderLaunchAvailable,
   createProviderEnvSpec,
@@ -17,9 +18,17 @@ import {
   type ProviderRuntimeSettings,
 } from "./provider-launch-config.js";
 
+/** What the Update button runs. The daemon works this out itself; a client never supplies it. */
+export interface HarnessUpdatePlan {
+  method: ProviderHarnessUpdateCommand["method"];
+  file: string;
+  args: string[];
+}
+
 export interface HarnessInstallation {
   channel: ProviderHarnessUpdateChannel;
   version: string;
+  update: HarnessUpdatePlan | null;
 }
 
 type ProbedHarness = "claude" | "codex" | "copilot" | "omp" | "opencode" | "pi";
@@ -90,10 +99,121 @@ export async function probeHarnessInstallation(
     const version = candidate ? validVersion(candidate) : null;
     if (!version) return null;
     const channel = await installationChannel(harness, version, resolvedPath);
-    return channel ? { channel, version } : null;
+    if (!channel) return null;
+    const real = await realpath(resolvedPath).catch(() => resolvedPath);
+    return { channel, version, update: planHarnessUpdate(channel, resolvedPath, real) };
   } catch {
     return null;
   }
+}
+
+// Per provider: its npm package, and the command that updates a binary the provider installed
+// itself, with the install location that command applies to.
+const updateSources: Partial<
+  Record<ProviderHarnessUpdateChannel, { npm?: string; self?: { args: string[]; at: RegExp } }>
+> = {
+  "claude-stable": {
+    npm: "@anthropic-ai/claude-code",
+    self: {
+      args: ["update"],
+      at: /[\\/]\.local[\\/]share[\\/]claude[\\/]|[\\/]\.claude[\\/]local[\\/]/,
+    },
+  },
+  "codex-cli": { npm: "@openai/codex" },
+  copilot: { npm: "@github/copilot" },
+  omp: { npm: "@oh-my-pi/pi-coding-agent" },
+  "opencode-v1": {
+    npm: "opencode-ai",
+    self: { args: ["upgrade"], at: /[\\/]\.opencode[\\/]|[\\/]node_modules[\\/]/ },
+  },
+  "opencode-v2": {
+    self: { args: ["upgrade"], at: /[\\/]\.opencode[\\/]|[\\/]node_modules[\\/]/ },
+  },
+  pi: { npm: "@earendil-works/pi-coding-agent" },
+};
+
+/** The update for one install, read from where its binary actually lives. Null when unknown. */
+export function planHarnessUpdate(
+  channel: ProviderHarnessUpdateChannel,
+  executable: string,
+  realExecutable: string,
+): HarnessUpdatePlan | null {
+  const source = updateSources[channel];
+  if (!source) return null;
+  const brew =
+    !/[\\/]node_modules[\\/]/.test(realExecutable) &&
+    /[\\/](Cellar|Caskroom)[\\/]([^\\/]+)[\\/]/.exec(realExecutable);
+  if (brew) {
+    const cask = brew[1] === "Caskroom";
+    return {
+      method: "brew",
+      file: "brew",
+      args: ["upgrade", ...(cask ? ["--cask"] : []), brew[2]],
+    };
+  }
+  const modules = realExecutable.split(/[\\/]node_modules[\\/]/);
+  if (
+    source.npm &&
+    modules.length > 1 &&
+    modules[1].replaceAll("\\", "/").startsWith(`${source.npm}/`)
+  ) {
+    // Global installs sit in <prefix>/lib/node_modules, or <prefix>/node_modules on Windows.
+    const prefix = modules[0].replace(/[\\/]lib$/, "");
+    return {
+      method: "npm",
+      file: "npm",
+      args: ["install", "-g", "--prefix", prefix, `${source.npm}@latest`],
+    };
+  }
+  if (source.self?.at.test(realExecutable) || source.self?.at.test(executable)) {
+    return { method: "self", file: executable, args: source.self.args };
+  }
+  return null;
+}
+
+function displayCommand(plan: HarnessUpdatePlan): string {
+  const word = (value: string) => (/[\s"']/.test(value) ? JSON.stringify(value) : value);
+  return [plan.file, ...plan.args].map(word).join(" ");
+}
+
+const UPDATE_TIMEOUT_MS = 10 * 60_000;
+const MAX_STREAMED_BYTES = 256 * 1024;
+
+/** Runs the update, handing its output to `onOutput` as it arrives. Never throws. */
+export function runHarnessUpdate(
+  plan: HarnessUpdatePlan,
+  onOutput: (chunk: string) => void,
+): Promise<{ ok: boolean; error: string | null }> {
+  return new Promise((resolve) => {
+    let streamed = 0;
+    const forward = (data: Buffer) => {
+      if (streamed >= MAX_STREAMED_BYTES) return;
+      const text = data.toString("utf8").slice(0, MAX_STREAMED_BYTES - streamed);
+      streamed += text.length;
+      onOutput(text);
+    };
+    let settled = false;
+    const finish = (result: { ok: boolean; error: string | null }) => {
+      if (settled) return;
+      settled = true;
+      resolve(result);
+    };
+    const child = spawnProcess(plan.file, plan.args, {
+      stdio: ["ignore", "pipe", "pipe"],
+      timeout: UPDATE_TIMEOUT_MS,
+      networkPurpose: NETWORK_PURPOSE.updates,
+    });
+    child.stdout?.on("data", forward);
+    child.stderr?.on("data", forward);
+    child.once("error", (error) => finish({ ok: false, error: error.message }));
+    child.once("close", (code, signal) =>
+      finish(
+        code === 0
+          ? { ok: true, error: null }
+          : { ok: false, error: `Exited with ${signal ?? `code ${code}`}.` },
+      ),
+    );
+  });
 }
 
 async function installationChannel(
@@ -187,14 +307,20 @@ export class HarnessUpdateCatalog {
   ): Promise<ProviderHarnessUpdate> {
     const { channel, version: installedVersion } = installation;
     const common = { provider, label, channel, installedVersion };
-    if (channel === "codex-app") return { ...common, latestVersion: null, status: "managed" };
+    const update = installation.update
+      ? { method: installation.update.method, command: displayCommand(installation.update) }
+      : null;
+    if (channel === "codex-app") {
+      return { ...common, update: null, latestVersion: null, status: "managed" };
+    }
     const latestVersion = await this.release(channel, force);
     const releaseLine = channel.startsWith("opencode-") ? installedVersion.split(".")[0] : null;
     if (!latestVersion || (releaseLine && !latestVersion.startsWith(`${releaseLine}.`))) {
-      return { ...common, latestVersion: null, status: "unavailable" };
+      return { ...common, update, latestVersion: null, status: "unavailable" };
     }
     return {
       ...common,
+      update,
       latestVersion,
       status: compareVersions(installedVersion, latestVersion) < 0 ? "update_available" : "current",
     };
