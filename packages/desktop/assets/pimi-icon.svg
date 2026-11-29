@@ -1,15 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 64 64">
   <title>Pimi — a dog paw and a robotic paw</title>
   <defs>
-    <linearGradient id="tile" x2=".64" y2="1">
-      <stop stop-color="#5b393f"/>
-      <stop offset=".53" stop-color="#3d282e"/>
-      <stop offset="1" stop-color="#241a1f"/>
-    </linearGradient>
     <linearGradient id="edge" x2=".45" y2="1">
-      <stop stop-color="#ffe8e5" stop-opacity=".52"/>
-      <stop offset=".54" stop-color="#ffe8e5" stop-opacity=".15"/>
-      <stop offset="1" stop-color="#160e12" stop-opacity=".42"/>
+      <stop stop-color="#efe6ff" stop-opacity=".34"/>
+      <stop offset=".54" stop-color="#efe6ff" stop-opacity=".1"/>
+      <stop offset="1" stop-color="#050307" stop-opacity=".5"/>
     </linearGradient>
     <linearGradient id="steel" x2=".18" y2="1">
       <stop stop-color="#ffdae1"/>
@@ -21,10 +16,10 @@
       <stop offset="1" stop-color="#f2d8be"/>
     </linearGradient>
     <filter id="shadow" x="-15%" y="-15%" width="130%" height="140%">
-      <feDropShadow dx="0" dy=".75" stdDeviation="1.15" flood-color="#27191e" flood-opacity=".27"/>
+      <feDropShadow dx="0" dy=".75" stdDeviation="1.15" flood-color="#0a0810" flood-opacity=".27"/>
     </filter>
   </defs>
-  <rect x="5" y="5" width="54" height="54" rx="12.4" fill="url(#tile)" filter="url(#shadow)"/>
+  <rect x="5" y="5" width="54" height="54" rx="12.4" fill="#100c15" filter="url(#shadow)"/>
   <rect x="5.35" y="5.35" width="53.3" height="53.3" rx="12.05" fill="none" stroke="url(#edge)" stroke-width=".38"/>
   <g transform="translate(7.8 7.5) scale(.76)">
     <g transform="translate(30 6) rotate(20 17.5 17) scale(.91)" fill="url(#steel)">
