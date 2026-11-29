@@ -1,5 +1,7 @@
 import {
+  createContext,
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -28,7 +30,19 @@ import { StyleSheet, useUnistyles, withUnistyles } from "react-native-unistyles"
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { isWeb } from "@/constants/platform";
 import * as Clipboard from "expo-clipboard";
-import { ChevronDown, Eye, EyeOff, FilePlus, FolderPlus, RotateCw } from "lucide-react-native";
+import {
+  ChevronDown,
+  ChevronsDownUp,
+  Eye,
+  EyeOff,
+  FilePlus,
+  FolderPlus,
+  RotateCw,
+} from "lucide-react-native";
+import { usePimiWorkbenchMode } from "@/desktop/use-pimi-workbench";
+import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
+import { pinTabForTarget } from "@/workspace-tabs/preview-tab";
+import { ancestorDirectories, useActiveEditorFilePath } from "@/file-explorer/active-file";
 import { MaterialFileIcon } from "@/components/material-file-icon";
 import {
   TreeChevron,
@@ -103,6 +117,38 @@ const ThemedLoadingSpinner = withUnistyles(LoadingSpinner);
 const foregroundMutedColorMapping = (theme: Theme) => ({
   color: theme.colors.foregroundMuted,
 });
+
+/** IDE Mode draws the tree like VS Code: 22px rows, guides at each level, the project as header. */
+const IdeTreeContext = createContext(false);
+const IDE_ROW_HEIGHT = 22;
+const IDE_INDENT = 8;
+const IDE_ROW_INSET = 8;
+
+const ENTRIES_TOP_PADDING = 8;
+
+function ideItemLayout(_: unknown, index: number) {
+  return { length: IDE_ROW_HEIGHT, offset: ENTRIES_TOP_PADDING + IDE_ROW_HEIGHT * index, index };
+}
+
+function ideRowPaddingLeft(depth: number): number {
+  return IDE_ROW_INSET + depth * IDE_INDENT;
+}
+
+function IndentGuides({ depth }: { depth: number }) {
+  if (depth === 0) return null;
+  return (
+    <>
+      {Array.from({ length: depth }, (_, level) => (
+        <View
+          // eslint-disable-next-line react/no-array-index-key -- levels are positional and stable
+          key={level}
+          pointerEvents="none"
+          style={[styles.indentGuide, { left: ideRowPaddingLeft(level) + 8 }]}
+        />
+      ))}
+    </>
+  );
+}
 
 function DirectoryChevronIcon({ loading, expanded }: { loading: boolean; expanded: boolean }) {
   if (loading) {
@@ -280,6 +326,7 @@ function TreeRowItemBase({
   onDeleteEntry,
   testID,
 }: TreeRowItemProps) {
+  const ide = useContext(IdeTreeContext);
   const [isHovered, setIsHovered] = useState(false);
   const showNameHover = useCallback(() => setIsHovered(true), []);
   const hideNameHover = useCallback(() => setIsHovered(false), []);
@@ -315,10 +362,11 @@ function TreeRowItemBase({
   const pressableStyle = useCallback(
     ({ hovered, pressed }: PressableStateCallbackType & { hovered?: boolean }) => [
       workspaceTreeRowStyles.row,
-      { paddingLeft: treeRowPaddingLeft(depth) },
+      ide ? styles.ideRow : null,
+      { paddingLeft: ide ? ideRowPaddingLeft(depth) : treeRowPaddingLeft(depth) },
       (Boolean(hovered) || pressed || isSelected) && workspaceTreeRowStyles.active,
     ],
-    [depth, isSelected],
+    [depth, ide, isSelected],
   );
 
   const handleCopy = useCallback(() => {
@@ -386,7 +434,8 @@ function TreeRowItemBase({
         aria-selected={isSelected}
         testID={testID}
       >
-        <View ref={dragSourceRef} style={styles.entryInfo}>
+        {ide ? <IndentGuides depth={depth} /> : null}
+        <View ref={dragSourceRef} style={ide ? styles.ideEntryInfo : styles.entryInfo}>
           <View style={styles.entryIcon}>
             {isDirectory ? (
               <DirectoryChevronIcon loading={loading} expanded={isExpanded} />
@@ -475,6 +524,18 @@ function FileExplorerPaneBase({
     [normalizedWorkspaceRoot, workspaceId],
   );
   const hasWorkspaceScope = Boolean(workspaceStateKey && normalizedWorkspaceRoot);
+  const ideWorkspaceKey = workspaceId
+    ? buildWorkspaceTabPersistenceKey({ serverId, workspaceId })
+    : null;
+  const ide = usePimiWorkbenchMode(ideWorkspaceKey) === "editor";
+  const rootName = useMemo(
+    () =>
+      normalizedWorkspaceRoot
+        .replace(/[\\/]+$/, "")
+        .split(/[\\/]/)
+        .at(-1) ?? normalizedWorkspaceRoot,
+    [normalizedWorkspaceRoot],
+  );
   const changeMarks = useTreeChangeMarks({
     serverId,
     workspaceRoot: normalizedWorkspaceRoot,
@@ -613,6 +674,7 @@ function FileExplorerPaneBase({
     [hasWorkspaceScope, onOpenFile],
   );
 
+  const lastFilePressRef = useRef<{ path: string; at: number } | null>(null);
   const handleEntryPress = useCallback(
     (entry: ExplorerEntry) => {
       handleSelectEntry(entry);
@@ -621,8 +683,15 @@ function FileExplorerPaneBase({
         return;
       }
       handleOpenFile(entry);
+      // A second press of the same file within the double-click interval pins its tab.
+      const now = Date.now();
+      const last = lastFilePressRef.current;
+      if (last && last.path === entry.path && now - last.at < 350) {
+        pinTabForTarget(ideWorkspaceKey, { kind: "file", path: entry.path });
+      }
+      lastFilePressRef.current = { path: entry.path, at: now };
     },
-    [handleOpenFile, handleSelectEntry, handleToggleDirectory],
+    [handleOpenFile, handleSelectEntry, handleToggleDirectory, ideWorkspaceKey],
   );
 
   const handleCollapseDirectory = useCallback(
@@ -882,6 +951,33 @@ function FileExplorerPaneBase({
     [deleteEntry, selectExplorerEntry, selectedEntryPath, t, toast],
   );
 
+  // IDE Mode keeps the tree on the open file, as VS Code does: the folders above it open and it is
+  // selected and scrolled into view. A file the person just clicked in the tree is already
+  // selected, so the list does not jump under the pointer.
+  const activeFilePath = useActiveEditorFilePath(ide && workspaceId ? ideWorkspaceKey : null);
+  useEffect(() => {
+    if (!ide || !isPanelActive || !activeFilePath || !workspaceStateKey || !hasWorkspaceScope) {
+      return;
+    }
+    if (selectedEntryPath === activeFilePath) return;
+    const ancestors = ancestorDirectories(activeFilePath);
+    setExpandedPathsForWorkspace(workspaceStateKey, (current) => [
+      ...new Set([...(current.length > 0 ? current : ["."]), ...ancestors]),
+    ]);
+    for (const directory of ancestors) {
+      if (!directories.has(directory)) {
+        void requestDirectoryListing(directory, { recordHistory: false, setCurrentPath: false });
+      }
+    }
+    selectExplorerEntry(activeFilePath);
+    // Only a change of the open file reveals; later selection or listing changes must not.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeFilePath, ide, isPanelActive]);
+  const handleCollapseAll = useCallback(() => {
+    if (!workspaceStateKey) return;
+    setExpandedPathsForWorkspace(workspaceStateKey, () => ["."]);
+  }, [setExpandedPathsForWorkspace, workspaceStateKey]);
+
   const handleSortCycle = useCallback(() => {
     const currentIndex = SORT_OPTIONS.findIndex((opt) => opt.value === sortOption);
     const nextIndex = (currentIndex + 1) % SORT_OPTIONS.length;
@@ -989,6 +1085,24 @@ function FileExplorerPaneBase({
     });
     return rows;
   }, [pendingEdit, treeRows]);
+
+  const revealedIndex = useMemo(
+    () =>
+      ide && selectedEntryPath && selectedEntryPath === activeFilePath
+        ? listRows.findIndex(
+            (row) => row.type === "entry" && row.row.entry.path === selectedEntryPath,
+          )
+        : -1,
+    [activeFilePath, ide, listRows, selectedEntryPath],
+  );
+  useEffect(() => {
+    if (revealedIndex < 0) return;
+    treeListRef.current?.scrollToIndex({
+      index: revealedIndex,
+      viewPosition: 0.5,
+      animated: false,
+    });
+  }, [revealedIndex, treeListRef]);
 
   const showInitialLoading = resolveShowInitialLoading({
     directories,
@@ -1112,25 +1226,30 @@ function FileExplorerPaneBase({
       }}
       style={styles.container}
     >
-      <FileExplorerPaneContent
-        error={error}
-        isCompact={isCompact}
-        showInitialLoading={showInitialLoading}
-        showBackFromError={showBackFromError}
-        listRows={listRows}
-        onNewEntryAtRoot={handleNewEntry}
-        currentSortLabel={currentSortLabel}
-        isRefreshFetching={isRefreshFetching}
-        treeListRef={treeListRef}
-        scrollbar={scrollbar}
-        renderTreeRow={renderTreeRow}
-        handleSortCycle={handleSortCycle}
-        handleToggleHiddenFiles={handleToggleHiddenFiles}
-        handleRefresh={handleRefresh}
-        handleBackFromError={handleBackFromError}
-        handleRetry={handleRetry}
-        sortTriggerStyle={sortTriggerStyle}
-      />
+      <IdeTreeContext.Provider value={ide}>
+        <FileExplorerPaneContent
+          error={error}
+          isCompact={isCompact}
+          showInitialLoading={showInitialLoading}
+          showBackFromError={showBackFromError}
+          listRows={listRows}
+          onNewEntryAtRoot={handleNewEntry}
+          currentSortLabel={currentSortLabel}
+          isRefreshFetching={isRefreshFetching}
+          treeListRef={treeListRef}
+          scrollbar={scrollbar}
+          renderTreeRow={renderTreeRow}
+          handleSortCycle={handleSortCycle}
+          handleToggleHiddenFiles={handleToggleHiddenFiles}
+          handleRefresh={handleRefresh}
+          handleBackFromError={handleBackFromError}
+          handleRetry={handleRetry}
+          sortTriggerStyle={sortTriggerStyle}
+          ide={ide}
+          rootName={rootName}
+          onCollapseAll={handleCollapseAll}
+        />
+      </IdeTreeContext.Provider>
     </View>
   );
 }
@@ -1203,6 +1322,9 @@ interface FileExplorerPaneContentProps {
   handleBackFromError: () => void;
   handleRetry: () => void;
   sortTriggerStyle: (state: PressableStateCallbackType) => StyleProp<ViewStyle>;
+  ide: boolean;
+  rootName: string;
+  onCollapseAll: () => void;
 }
 
 function FileExplorerPaneContent(props: FileExplorerPaneContentProps) {
@@ -1226,6 +1348,9 @@ function FileExplorerPaneContent(props: FileExplorerPaneContentProps) {
     handleBackFromError,
     handleRetry,
     sortTriggerStyle: sortTriggerStyleProp,
+    ide,
+    rootName,
+    onCollapseAll,
   } = props;
 
   const showHiddenFiles = usePanelStore((state) => state.explorerShowHiddenFiles);
@@ -1280,16 +1405,22 @@ function FileExplorerPaneContent(props: FileExplorerPaneContentProps) {
         ]}
         testID="files-pane-header"
       >
-        <Pressable
-          onPress={handleSortCycle}
-          style={sortTriggerStyleProp}
-          testID="files-sort-trigger"
-        >
-          <Text style={styles.sortTriggerText} testID="files-sort-label">
-            {currentSortLabel}
+        {ide ? (
+          <Text style={styles.ideHeaderTitle} numberOfLines={1} testID="files-root-name">
+            {rootName}
           </Text>
-          <ChevronDown size={12} color={theme.colors.foregroundMuted} />
-        </Pressable>
+        ) : (
+          <Pressable
+            onPress={handleSortCycle}
+            style={sortTriggerStyleProp}
+            testID="files-sort-trigger"
+          >
+            <Text style={styles.sortTriggerText} testID="files-sort-label">
+              {currentSortLabel}
+            </Text>
+            <ChevronDown size={12} color={theme.colors.foregroundMuted} />
+          </Pressable>
+        )}
         <ToolbarControls style={styles.headerActions}>
           <ToolbarButton
             label={t("workspace.fileActions.newFile")}
@@ -1361,6 +1492,20 @@ function FileExplorerPaneContent(props: FileExplorerPaneContentProps) {
               )}
             </View>
           </ToolbarButton>
+          {ide ? (
+            <ToolbarButton
+              label={t("workspace.fileExplorer.actions.collapseAll")}
+              compact={isCompact}
+              hitSlop={8}
+              testID="files-collapse-all"
+              onPress={onCollapseAll}
+            >
+              <ChevronsDownUp
+                size={paneContentToolbarIconSize(isCompact)}
+                color={theme.colors.foregroundExtraMuted}
+              />
+            </ToolbarButton>
+          ) : null}
         </ToolbarControls>
       </PaneContentToolbar>
       <ContextMenu>
@@ -1383,6 +1528,7 @@ function FileExplorerPaneContent(props: FileExplorerPaneContentProps) {
               onContentSizeChange={scrollbar.onContentSizeChange}
               scrollEventThrottle={16}
               showsVerticalScrollIndicator={!scrollbar.enabled}
+              getItemLayout={ide ? ideItemLayout : undefined}
               initialNumToRender={24}
               maxToRenderPerBatch={40}
               windowSize={12}
@@ -1800,6 +1946,31 @@ const styles = StyleSheet.create((theme) => ({
     alignItems: "center",
     justifyContent: "center",
     flexShrink: 0,
+  },
+  ideRow: { height: IDE_ROW_HEIGHT, paddingVertical: 0, position: "relative" },
+  ideEntryInfo: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[1],
+    minWidth: 0,
+  },
+  indentGuide: {
+    position: "absolute",
+    top: 0,
+    bottom: 0,
+    width: 1,
+    backgroundColor: theme.colors.borderWindow,
+    opacity: 0.7,
+  },
+  ideHeaderTitle: {
+    flex: 1,
+    minWidth: 0,
+    color: theme.colors.foreground,
+    fontSize: 11,
+    fontWeight: "700",
+    letterSpacing: 0.4,
+    textTransform: "uppercase",
   },
   entryName: {
     flex: 1,

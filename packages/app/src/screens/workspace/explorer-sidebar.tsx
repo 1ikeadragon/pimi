@@ -1,5 +1,5 @@
 import { useCallback, useMemo, type ReactNode } from "react";
-import { View } from "react-native";
+import { Text, View } from "react-native";
 import { useWorkspaceTabDrag } from "@/components/workspace-tab-drag-context";
 import { StyleSheet } from "react-native-unistyles";
 import { RetainedPanel } from "@/components/retained-panel";
@@ -14,7 +14,9 @@ import {
 import type { WorkspacePaneContentModel } from "@/screens/workspace/workspace-pane-content";
 import type { WorkspaceTabDescriptor } from "@/screens/workspace/workspace-tabs-types";
 import type { SplitPane } from "@/stores/workspace-layout-store";
-import type { WorkspaceTab } from "@/workspace-tabs/model";
+import { buildWorkspaceTabPersistenceKey, type WorkspaceTab } from "@/workspace-tabs/model";
+import { useTranslation } from "@/i18n/use-translation";
+import { IdeActivityBar, ideViewOfTarget } from "@/screens/workspace/ide-activity-bar";
 import { WindowChromeRegion, WindowChromeSafeArea } from "@/utils/desktop-window";
 
 interface ExplorerSidebarDockProps extends Pick<
@@ -119,6 +121,58 @@ export function ExplorerSidebarDock({
     [onCloseOtherTabs, tabs],
   );
 
+  const { t } = useTranslation();
+  const ideViewTab = editorChrome
+    ? (tabs.find((tab) => tab.tabId === activeTabId && ideViewOfTarget(tab.target) !== null) ??
+      tabs.find((tab) => tab.target.kind === "files"))
+    : undefined;
+  if (editorChrome && ideViewTab) {
+    const view = ideViewOfTarget(ideViewTab.target);
+    const titles = {
+      files: t("ideWorkbench.explorer"),
+      search: t("ideWorkbench.search"),
+      changes: t("ideWorkbench.sourceControl"),
+    };
+    return (
+      <RetainedPanel active>
+        <WindowChromeRegion corners="top-right">
+          <View style={styles.ideDock} testID="workspace-explorer-sidebar">
+            <IdeActivityBar
+              workspaceKey={
+                buildWorkspaceTabPersistenceKey({
+                  serverId: normalizedServerId,
+                  workspaceId: normalizedWorkspaceId,
+                }) ?? ""
+              }
+              activeView={view}
+            />
+            <View style={styles.ideColumn}>
+              <WindowChromeSafeArea placement="inline" style={styles.ideTitleRow}>
+                <TitlebarDragRegion />
+                <Text style={styles.ideTitle} numberOfLines={1}>
+                  {view ? titles[view] : ""}
+                </Text>
+                {headerAction ? <View style={styles.headerAction}>{headerAction}</View> : null}
+              </WindowChromeSafeArea>
+              <View style={styles.content}>
+                <WorkspacePanelHost
+                  paneId={pane.id}
+                  tabs={tabs}
+                  activeTabId={ideViewTab.tabId}
+                  normalizedServerId={normalizedServerId}
+                  normalizedWorkspaceId={normalizedWorkspaceId}
+                  isWorkspaceFocused={isWorkspaceFocused}
+                  isPaneFocused
+                  buildPaneContentModel={buildPaneContentModel}
+                />
+              </View>
+            </View>
+          </View>
+        </WindowChromeRegion>
+      </RetainedPanel>
+    );
+  }
+
   return (
     <RetainedPanel active>
       <WindowChromeRegion corners="top-right">
@@ -193,6 +247,31 @@ const styles = StyleSheet.create((theme) => ({
     alignItems: "center",
     flexShrink: 0,
     backgroundColor: theme.colors.surfaceChrome,
+  },
+  ideDock: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 0,
+    flexDirection: "row",
+    backgroundColor: theme.colors.surfaceChrome,
+  },
+  ideColumn: { flex: 1, minWidth: 0, minHeight: 0 },
+  ideTitleRow: {
+    position: "relative",
+    flexDirection: "row",
+    alignItems: "center",
+    height: 35,
+    flexShrink: 0,
+    paddingLeft: theme.spacing[3],
+  },
+  ideTitle: {
+    flex: 1,
+    minWidth: 0,
+    color: theme.colors.foregroundMuted,
+    fontSize: 11,
+    fontWeight: "500",
+    letterSpacing: 0.6,
+    textTransform: "uppercase",
   },
   tabRow: {
     flex: 1,
