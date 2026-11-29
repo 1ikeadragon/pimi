@@ -1,6 +1,11 @@
 import type { KeyboardShortcutPayload, MessageInputKeyboardActionKind } from "@/keyboard/actions";
 import type { KeyboardActionDefinition } from "@/keyboard/keyboard-action-dispatcher";
-import { buildSettingsRoute, parseHostWorkspaceRouteFromPathname } from "@/utils/host-routes";
+import {
+  buildAutomationsRoute,
+  buildSessionsRoute,
+  buildSettingsRoute,
+  parseHostWorkspaceRouteFromPathname,
+} from "@/utils/host-routes";
 import {
   SHORTCUT_EFFECT_ACTIONS,
   type ShortcutEffectAction,
@@ -265,6 +270,9 @@ function routeThemeStep(payload: KeyboardShortcutPayload): ShortcutAction {
 const PAYLOAD_ROUTES: Record<string, (payload: KeyboardShortcutPayload) => ShortcutAction> = {
   "message-input.action": routeMessageInputAction,
   "theme.step": routeThemeStep,
+  "go.history": () => ({ kind: "router-push", route: buildSessionsRoute() }),
+  "go.automations": () => ({ kind: "router-push", route: buildAutomationsRoute() }),
+  "go.settings": () => ({ kind: "router-push", route: buildSettingsRoute() }),
   ...Object.fromEntries(
     SHORTCUT_EFFECT_ACTIONS.map((action) => [
       action,

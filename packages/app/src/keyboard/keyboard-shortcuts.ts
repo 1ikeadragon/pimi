@@ -300,6 +300,14 @@ export const SHORTCUT_HELP_ROW_ORDER: Record<ShortcutSectionId, readonly string[
 };
 
 const SHORTCUT_HELP_LABEL_KEYS: Record<string, string> = {
+  "go-chats": "settings.shortcuts.help.goChats",
+  "go-action-items": "settings.shortcuts.help.goActionItems",
+  "go-review": "settings.shortcuts.help.goReview",
+  "go-files": "settings.shortcuts.help.goFiles",
+  "go-history": "settings.shortcuts.help.goHistory",
+  "go-automations": "settings.shortcuts.help.goAutomations",
+  "go-settings": "settings.shortcuts.help.goSettings",
+  "go-new-chat": "settings.shortcuts.help.goNewChat",
   "list-down": "settings.shortcuts.help.listDown",
   "list-up": "settings.shortcuts.help.listUp",
   "list-open": "settings.shortcuts.help.listOpen",
@@ -1021,6 +1029,63 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     repeat: false,
     when: { commandCenter: false, focusScope: "list" },
     help: { id: "list-exit", section: "lists", label: "Back to the composer" },
+  },
+
+  {
+    id: "go-chats-g-c",
+    action: "sidebar.focus",
+    combo: "G C",
+    when: { commandCenter: false, focusScope: ["other", "list"] },
+    help: { id: "go-chats", section: "go-to", label: "Chat list" },
+  },
+  {
+    id: "go-action-items-g-i",
+    action: "panel.action-items",
+    combo: "G I",
+    when: { commandCenter: false, focusScope: ["other", "list"] },
+    help: { id: "go-action-items", section: "go-to", label: "Action items" },
+  },
+  {
+    id: "go-review-g-r",
+    action: "workspace.tab.target.changes",
+    combo: "G R",
+    when: { commandCenter: false, focusScope: ["other", "list"] },
+    help: { id: "go-review", section: "go-to", label: "Changes" },
+  },
+  {
+    id: "go-files-g-f",
+    action: "workspace.tab.target.files",
+    combo: "G F",
+    when: { commandCenter: false, focusScope: ["other", "list"] },
+    help: { id: "go-files", section: "go-to", label: "Files" },
+  },
+  {
+    id: "go-history-g-h",
+    action: "go.history",
+    combo: "G H",
+    when: { commandCenter: false, focusScope: ["other", "list"] },
+    help: { id: "go-history", section: "go-to", label: "History" },
+  },
+  {
+    id: "go-automations-g-a",
+    action: "go.automations",
+    combo: "G A",
+    when: { commandCenter: false, focusScope: ["other", "list"] },
+    help: { id: "go-automations", section: "go-to", label: "Automations" },
+  },
+  {
+    id: "go-settings-g-s",
+    action: "go.settings",
+    combo: "G S",
+    when: { commandCenter: false, focusScope: ["other", "list"] },
+    help: { id: "go-settings", section: "go-to", label: "Settings" },
+  },
+  {
+    id: "go-new-chat-g-n",
+    action: "workspace.new",
+    combo: "G N",
+    when: { commandCenter: false, focusScope: ["other", "list"] },
+    help: { id: "go-new-chat", section: "go-to", label: "New chat" },
   },
 
   {
