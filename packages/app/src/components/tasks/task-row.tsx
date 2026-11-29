@@ -85,13 +85,15 @@ export const TaskRow = memo(function TaskRow({
         </View>
         <View style={styles.textGroup} pointerEvents="box-none">
           <Text
-            style={[settingsStyles.rowTitle, isDone && styles.doneTitle]}
+            style={[settingsStyles.rowTitle, styles.title, isDone && styles.doneTitle]}
             numberOfLines={1}
             pointerEvents="none"
           >
             {task.title}
           </Text>
-          <TaskDescription task={task} lines={1} />
+          <View style={styles.description} pointerEvents="none">
+            <TaskDescription task={task} lines={1} />
+          </View>
           <View style={styles.meta} pointerEvents="box-none">
             {showHost ? (
               <Text style={styles.metaText} numberOfLines={1} pointerEvents="none">
@@ -121,6 +123,8 @@ const styles = StyleSheet.create((theme) => ({
   row: {
     gap: theme.spacing[3],
     position: "relative",
+    minHeight: 32,
+    paddingVertical: 0,
   },
   rowHovered: { backgroundColor: theme.colors.surface2 },
   rowPressed: { backgroundColor: theme.colors.surface3 },
@@ -135,24 +139,28 @@ const styles = StyleSheet.create((theme) => ({
     flex: 1,
     minWidth: 0,
     flexDirection: "row",
-    alignItems: "flex-start",
+    alignItems: "center",
     gap: theme.spacing[3],
   },
   leading: {
     width: 18,
     height: 20,
+    marginTop: 3,
     alignItems: "center",
     justifyContent: "center",
   },
-  textGroup: { flex: 1, minWidth: 0 },
+  textGroup: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[3],
+  },
+  title: { flexShrink: 0, maxWidth: "60%", fontSize: theme.fontSize.base },
+  description: { flex: 1, minWidth: 0 },
   doneTitle: {
     color: theme.colors.foregroundMuted,
     textDecorationLine: "line-through",
-  },
-  description: {
-    marginTop: theme.spacing[1],
-    color: theme.colors.foregroundMuted,
-    fontSize: theme.fontSize.sm,
   },
   pending: {
     marginTop: theme.spacing[1],
@@ -163,11 +171,9 @@ const styles = StyleSheet.create((theme) => ({
   spinner: { color: theme.colors.foregroundMuted },
   meta: {
     flexDirection: "row",
-    flexWrap: "wrap",
     alignItems: "center",
-    columnGap: theme.spacing[3],
-    rowGap: theme.spacing[1],
-    marginTop: theme.spacing[1],
+    flexShrink: 0,
+    gap: theme.spacing[3],
   },
   metaText: { color: theme.colors.foregroundMuted, fontSize: theme.fontSize.sm },
   trailing: {

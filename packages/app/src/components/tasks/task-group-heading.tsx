@@ -52,14 +52,14 @@ const styles = StyleSheet.create((theme) => ({
     flexDirection: "row",
     alignItems: "center",
     gap: theme.spacing[2],
-    marginBottom: theme.spacing[3],
+    height: 26,
     marginLeft: theme.spacing[1],
   },
   title: {
     flexShrink: 1,
     color: theme.colors.foregroundMuted,
-    fontSize: theme.fontSize.sm,
-    fontWeight: theme.fontWeight.normal,
+    fontSize: 12,
+    fontWeight: "500",
   },
   count: {
     color: theme.colors.foregroundExtraMuted,
