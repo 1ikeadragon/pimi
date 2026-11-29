@@ -365,6 +365,7 @@ export class OpenCodeBackgroundInventory {
           command: shell.command || undefined,
           canStop: true,
           hasOutput: true,
+          startedAt: new Date(shell.time.started).toISOString(),
         })),
     };
     this.emit(this.current);

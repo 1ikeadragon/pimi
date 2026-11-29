@@ -16,9 +16,15 @@ interface ShellOutputTailOptions {
   reportError: (error: unknown) => void;
 }
 
+interface ShellEntry {
+  controller: AbortController;
+  shellId: string;
+  cursor: number;
+}
+
 /** Reads the shells behind running shell tool calls, one loop per call. */
 export class ShellOutputTail {
-  private readonly running = new Map<string, AbortController>();
+  private readonly running = new Map<string, ShellEntry>();
 
   constructor(private readonly options: ShellOutputTailOptions) {}
 
@@ -30,49 +36,67 @@ export class ShellOutputTail {
         : undefined;
     if (typeof shellId !== "string" || this.running.has(callId)) return;
     const controller = new AbortController();
-    this.running.set(callId, controller);
-    void this.tail({ callId, shellId, signal: controller.signal })
+    const entry = { controller, shellId, cursor: 0 };
+    this.running.set(callId, entry);
+    void this.tail({ callId, entry })
       .catch((error: unknown) => {
         if (!controller.signal.aborted && !this.options.signal.aborted)
           this.options.reportError(error);
       })
       .finally(() => {
-        if (this.running.get(callId) === controller) this.running.delete(callId);
+        if (this.running.get(callId) === entry) this.running.delete(callId);
       });
   }
 
-  /** The call finished. */
+  /**
+   * The call finished. Reads what the shell wrote since the last poll so the live output ends
+   * with the same last line as the result; the settled tool call then closes the stream.
+   */
   finished(callId: string) {
-    this.running.get(callId)?.abort();
+    const entry = this.running.get(callId);
+    if (!entry) return;
     this.running.delete(callId);
-    this.options.output.stop(callId);
+    entry.controller.abort();
+    void this.drain(callId, entry, this.options.signal).catch((error: unknown) => {
+      if (!this.options.signal.aborted) this.options.reportError(error);
+    });
   }
 
   /** The turn ended; no call of it is still running. */
   stopAll() {
-    for (const controller of this.running.values()) controller.abort();
+    for (const entry of this.running.values()) entry.controller.abort();
     this.running.clear();
   }
 
-  private async tail(input: { callId: string; shellId: string; signal: AbortSignal }) {
-    const signal = AbortSignal.any([this.options.signal, input.signal]);
+  /** Appends everything the shell has past the entry's cursor. */
+  private async drain(callId: string, entry: ShellEntry, signal: AbortSignal) {
     const location = { directory: this.options.cwd };
-    let cursor = 0;
+    for (;;) {
+      const page = await this.options.client().shell.output(
+        {
+          id: entry.shellId,
+          location,
+          cursor: entry.cursor,
+          limit: PAGE_LIMIT,
+        },
+        { signal },
+      );
+      if (signal.aborted) return;
+      this.options.output.append(callId, page.data.output);
+      const advanced = page.data.cursor > entry.cursor;
+      entry.cursor = Math.max(entry.cursor, page.data.cursor);
+      if (!advanced || page.data.cursor >= page.data.size) return;
+    }
+  }
+
+  private async tail(input: { callId: string; entry: ShellEntry }) {
+    const signal = AbortSignal.any([this.options.signal, input.entry.controller.signal]);
+    const location = { directory: this.options.cwd };
     while (!signal.aborted) {
-      for (;;) {
-        const page = await this.options
-          .client()
-          .shell.output({ id: input.shellId, location, cursor, limit: PAGE_LIMIT }, { signal });
-        if (!signal.aborted) this.options.output.append(input.callId, page.data.output);
-        if (page.data.cursor <= cursor || page.data.cursor >= page.data.size) {
-          cursor = Math.max(cursor, page.data.cursor);
-          break;
-        }
-        cursor = page.data.cursor;
-      }
+      await this.drain(input.callId, input.entry, signal);
       const shell = await this.options
         .client()
-        .shell.get({ id: input.shellId, location }, { signal });
+        .shell.get({ id: input.entry.shellId, location }, { signal });
       if (shell.data.status !== "running") return;
       await delay(POLL_INTERVAL_MS, undefined, { signal });
     }

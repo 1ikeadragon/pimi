@@ -41,6 +41,8 @@ import {
   readTaskNotificationFromHistoryRecord,
 } from "./task-notification-tool-call.js";
 import { BackgroundWorkOutputUnavailableError, readTaskOutputPage } from "./background-output.js";
+import { ClaudeShellOutputTail } from "./shell-output-tail.js";
+import { ToolCallOutputStream } from "../../tool-call-output-stream.js";
 import type { BackgroundWorkOutputPage } from "../../background-work/output.js";
 import { isClaudeInterruptPlaceholderText } from "./interrupt-placeholder.js";
 import {
@@ -2411,6 +2413,15 @@ class ClaudeAgentSession implements AgentSession {
   private readonly resolveBinary: () => Promise<string>;
   private query: Query | null = null;
   private readonly runtimeSafety = new ClaudeRuntimeSafety();
+  private readonly toolOutput = new ToolCallOutputStream((update) =>
+    this.notifySubscribers({ type: "tool_call_output", provider: "claude", ...update }),
+  );
+  private readonly shellOutputTail = new ClaudeShellOutputTail({
+    output: this.toolOutput,
+    logger: () => this.logger,
+    env: () => this.harnessEnvironment,
+    cwd: () => this.config.cwd,
+  });
   private readonly backgroundStops = new Map<string, (outcome: string) => void>();
   private processingSdkMessages = 0;
   private readonly harnessEnvironment: Record<string, string>;
@@ -3238,6 +3249,8 @@ class ClaudeAgentSession implements AgentSession {
       "provider.claude.session_close.start",
     );
     this.closed = true;
+    this.shellOutputTail.stopAll();
+    this.toolOutput.close();
     await this.ensureHistoryReady();
     this.rejectAllPendingPermissions(new Error("Claude session closed"));
     // AgentManager settles the run after runtime release. Preserve cleanup records
@@ -4881,6 +4894,7 @@ class ClaudeAgentSession implements AgentSession {
     }
 
     const events: AgentStreamEvent[] = [];
+    this.observeShellTask(message);
     this.appendTaskStateEvent(message, events);
 
     // Subagent identity and lifecycle are announced by Claude Code's task protocol, so they are
@@ -5714,6 +5728,24 @@ class ClaudeAgentSession implements AgentSession {
     this.notifySubscribers(event);
   }
 
+  /** A foreground shell task has an output file the running Bash row can tail. */
+  private observeShellTask(message: SDKMessage): void {
+    if (
+      message.type !== "system" ||
+      message.subtype !== "task_started" ||
+      message.task_type !== "local_bash" ||
+      message.is_backgrounded !== false ||
+      !message.tool_use_id ||
+      this.taskProtocolSource.resolveTaskOwner(message.task_id, message.tool_use_id)
+    )
+      return;
+    this.shellOutputTail.start({
+      callId: message.tool_use_id,
+      taskId: message.task_id,
+      sessionId: message.session_id,
+    });
+  }
+
   /**
    * Effort is reachable only through hooks.
    *
@@ -5761,6 +5793,19 @@ class ClaudeAgentSession implements AgentSession {
   }
 
   private notifySubscribers(event: AgentStreamEvent): void {
+    this.toolOutput.observe(event);
+    if (
+      event.type === "turn_completed" ||
+      event.type === "turn_failed" ||
+      event.type === "turn_canceled"
+    )
+      this.shellOutputTail.stopAll();
+    else if (
+      event.type === "timeline" &&
+      event.item.type === "tool_call" &&
+      event.item.status !== "running"
+    )
+      this.shellOutputTail.finished(event.item.callId);
     const turnId =
       getAgentStreamEventTurnId(event) ?? this.activeForegroundTurnId ?? this.autonomousTurn?.id;
     const tagged = turnId ? { ...event, turnId } : event;
@@ -6579,13 +6624,43 @@ class ClaudeAgentSession implements AgentSession {
     }
   }
 
+  /**
+   * A Bash call that exits non-zero comes back as an error result shaped "Exit code N\n<output>".
+   * Keep that output and exit code on the row so it does not blank the text that streamed live.
+   */
+  private buildFailedShellOutput(
+    content: unknown,
+    entry: ToolUseCacheEntry | undefined,
+  ): AgentMetadata | undefined {
+    const input = entry?.input;
+    if (
+      !entry ||
+      !this.isCommandExecutionTool(
+        (entry.server ?? "tool").toLowerCase(),
+        entry.name.toLowerCase(),
+        input,
+      )
+    ) {
+      return undefined;
+    }
+    const text = coerceToolResultContentToString(content);
+    const match = /^Exit code (\d+)(?:\n|$)/.exec(text);
+    return {
+      type: "command",
+      command: this.extractCommandText(input ?? {}) ?? "command",
+      output: match ? text.slice(match[0].length) : text,
+      ...(match ? { exitCode: Number(match[1]) } : {}),
+      cwd: typeof input?.cwd === "string" ? input.cwd : undefined,
+    };
+  }
+
   private buildToolOutput(
     content: unknown,
     block: ClaudeContentChunk,
     entry: ToolUseCacheEntry | undefined,
   ): AgentMetadata | undefined {
     if (block.is_error) {
-      return undefined;
+      return this.buildFailedShellOutput(content, entry);
     }
 
     const blockServer = typeof block.server === "string" ? block.server : undefined;

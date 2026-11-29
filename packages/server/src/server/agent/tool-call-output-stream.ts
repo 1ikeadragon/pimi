@@ -23,13 +23,14 @@ export type ToolCallOutputUpdate = { callId: string } & ShellOutputUpdate;
 
 export class ToolCallOutputStream {
   private readonly calls = new Map<string, CallOutput>();
+  private readonly stopped = new Set<string>();
   private timer: NodeJS.Timeout | null = null;
 
   constructor(private readonly publish: (update: ToolCallOutputUpdate) => void) {}
 
   /** The call wrote `chunk`. */
   append(callId: string, chunk: string) {
-    if (chunk.length === 0) return;
+    if (chunk.length === 0 || this.stopped.has(callId)) return;
     let call = this.calls.get(callId);
     if (!call) {
       call = { end: 0, sent: 0, pending: "", tail: "" };
@@ -43,14 +44,26 @@ export class ToolCallOutputStream {
     this.timer.unref();
   }
 
-  /** The call finished; its result carries the whole output from here on. */
+  /** The call finished: publishes what is still waiting for the next flush, then forgets it. */
   stop(callId: string) {
+    const call = this.calls.get(callId);
+    if (call) this.publishPending(callId, call);
     this.calls.delete(callId);
+    this.stopped.add(callId);
   }
 
-  /** The turn ended; no call of it is still running. */
+  /** The turn ended; no call of it is still running. Publishes what is still waiting. */
   stopAll() {
+    if (this.timer) clearTimeout(this.timer);
+    this.flush();
     this.calls.clear();
+    this.stopped.clear();
+  }
+
+  /** The session closed; drops everything without publishing. */
+  close() {
+    this.calls.clear();
+    this.stopped.clear();
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
   }
@@ -75,21 +88,23 @@ export class ToolCallOutputStream {
 
   private flush() {
     this.timer = null;
-    for (const [callId, call] of this.calls) {
-      if (call.pending.length === 0) continue;
-      const output = call.pending.slice(-LIVE_OUTPUT_MAX_CHARS);
-      call.pending = "";
-      const offset = call.end - output.length;
-      const contiguous = offset === call.sent;
-      call.sent = call.end;
-      call.tail = (contiguous ? call.tail + output : output).slice(-LIVE_OUTPUT_MAX_CHARS);
-      this.publish({
-        callId,
-        offset,
-        output,
-        ...(contiguous ? {} : { reset: true as const }),
-        snapshot: { offset: call.end - call.tail.length, output: call.tail },
-      });
-    }
+    for (const [callId, call] of this.calls) this.publishPending(callId, call);
+  }
+
+  private publishPending(callId: string, call: CallOutput) {
+    if (call.pending.length === 0) return;
+    const output = call.pending.slice(-LIVE_OUTPUT_MAX_CHARS);
+    call.pending = "";
+    const offset = call.end - output.length;
+    const contiguous = offset === call.sent;
+    call.sent = call.end;
+    call.tail = (contiguous ? call.tail + output : output).slice(-LIVE_OUTPUT_MAX_CHARS);
+    this.publish({
+      callId,
+      offset,
+      output,
+      ...(contiguous ? {} : { reset: true as const }),
+      snapshot: { offset: call.end - call.tail.length, output: call.tail },
+    });
   }
 }
