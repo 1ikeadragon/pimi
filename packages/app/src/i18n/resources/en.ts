@@ -4712,6 +4712,13 @@ export const en = {
       },
       help: {
         openProject: "Open project",
+        listDown: "Move down",
+        listUp: "Move up",
+        listOpen: "Open",
+        listFirst: "First row",
+        listLast: "Last row",
+        listFilter: "Search",
+        listExit: "Back to the composer",
         attentionNext: "Next chat that needs you",
         focusChatList: "Focus the chat list",
         renameChat: "Rename chat",

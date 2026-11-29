@@ -6,6 +6,10 @@ export const SHORTCUT_EFFECT_ACTIONS = [
   "workspace.navigate.attention",
   "sidebar.focus",
   "focus.cycle",
+  "list.move",
+  "list.edge",
+  "list.open",
+  "list.exit",
 ] as const satisfies readonly KeyboardActionId[];
 
 export type ShortcutEffectAction = (typeof SHORTCUT_EFFECT_ACTIONS)[number];

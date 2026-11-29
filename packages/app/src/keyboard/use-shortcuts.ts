@@ -175,6 +175,7 @@ export function useKeyboardShortcuts({
         return runShortcutEffect(action.action, action.delta, {
           active: keyboardWorkspaceSelectionRef.current ?? activeWorkspaceSelection,
           isMobile,
+          dispatch: (definition) => keyboardActionDispatcher.dispatch(definition),
           setActive: (target) => {
             keyboardWorkspaceSelectionRef.current = target;
           },

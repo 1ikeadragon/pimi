@@ -1,6 +1,13 @@
 import { openChat } from "@/chats/open-chat";
 import { pickNextAttentionTarget } from "@/keyboard/attention-target";
-import { cycleFocusRegion, focusChatListRow } from "@/keyboard/focus-regions";
+import {
+  cycleFocusRegion,
+  focusChatListRow,
+  focusListEdge,
+  moveListFocus,
+  openFocusedListRow,
+} from "@/keyboard/focus-regions";
+import type { KeyboardActionDefinition } from "@/keyboard/keyboard-action-dispatcher";
 import type { ShortcutEffectAction } from "@/keyboard/shortcut-effect-actions";
 import { useKeyboardShortcutsStore } from "@/stores/keyboard-shortcuts-store";
 import { usePanelStore } from "@/stores/panel-store";
@@ -9,6 +16,8 @@ import type { SidebarShortcutWorkspaceTarget } from "@/utils/sidebar-shortcuts";
 export interface ShortcutEffectContext {
   active: SidebarShortcutWorkspaceTarget | null;
   isMobile: boolean;
+  /** Sends an action to the handler a component registered for it. */
+  dispatch: (action: KeyboardActionDefinition) => boolean;
   /** Records the chat a key just opened, so the next key press starts from it. */
   setActive: (target: SidebarShortcutWorkspaceTarget) => void;
 }
@@ -39,6 +48,11 @@ const EFFECTS: Record<
   "workspace.navigate.attention": openNextAttentionChat,
   "sidebar.focus": focusChatList,
   "focus.cycle": (ctx, delta) => cycleFocusRegion(delta, ctx.active),
+  "list.move": (_ctx, delta) => moveListFocus(delta),
+  "list.edge": (_ctx, delta) => focusListEdge(delta === 1 ? "last" : "first"),
+  "list.open": openFocusedListRow,
+  // Escape leaves the list for the composer.
+  "list.exit": (ctx) => ctx.dispatch({ id: "message-input.focus", scope: "message-input" }),
 };
 
 /** Returns false when there was nothing to act on, so the key is not consumed. */
