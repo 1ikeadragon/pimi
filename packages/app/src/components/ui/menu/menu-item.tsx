@@ -17,6 +17,7 @@ import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { Check, CheckCircle } from "lucide-react-native";
 import { AdaptiveTextInput } from "@/components/adaptive-modal-sheet";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { Shortcut } from "@/components/ui/shortcut";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { Theme } from "@/styles/theme";
 import { MenuDepthProvider, useMenuContext } from "./menu-context";
@@ -221,6 +222,16 @@ function resolveItemLabel(input: {
   return children;
 }
 
+function resolveTrailingContent(input: {
+  trailing: ReactElement | null | undefined;
+  shortcutAction: string | undefined;
+  showCheck: boolean;
+}): ReactElement | null {
+  if (input.trailing) return input.trailing;
+  if (input.shortcutAction) return <Shortcut action={input.shortcutAction} />;
+  return input.showCheck ? <ThemedCheck size={16} uniProps={mutedMapping} /> : null;
+}
+
 export interface MenuItemProps {
   description?: string;
   onSelect?: () => void;
@@ -241,6 +252,8 @@ export interface MenuItemProps {
   active?: boolean;
   leading?: ReactElement | null;
   trailing?: ReactElement | null;
+  /** A shortcut help id. The row shows that action's current key on the right. */
+  shortcutAction?: string;
   /** @deprecated Use `status` instead */
   loading?: boolean;
   status?: ActionStatus;
@@ -286,6 +299,7 @@ export function MenuItem({
   active = false,
   leading,
   trailing,
+  shortcutAction,
   loading,
   status,
   pendingLabel,
@@ -307,9 +321,11 @@ export function MenuItem({
 
   const label = resolveItemLabel({ children, isPending, isSuccess, pendingLabel, successLabel });
 
-  const trailingContent =
-    trailing ??
-    (!showSelectedCheck && selected ? <ThemedCheck size={16} uniProps={mutedMapping} /> : null);
+  const trailingContent = resolveTrailingContent({
+    trailing,
+    shortcutAction,
+    showCheck: !showSelectedCheck && Boolean(selected),
+  });
 
   const handleItemPress = useCallback(() => {
     if (isDisabled) return;

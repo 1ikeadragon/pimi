@@ -80,6 +80,7 @@ import {
   successColorMapping,
 } from "./section-kit";
 
+import { skinRadius } from "@/styles/skin";
 const ThemedCopy = withUnistyles(Copy);
 const ThemedExternalLink = withUnistyles(ExternalLink);
 const ThemedGitMerge = withUnistyles(GitMerge);
@@ -1246,7 +1247,7 @@ const styles = StyleSheet.create((theme) => ({
   },
   kebabButton: {
     padding: 2,
-    borderRadius: 4,
+    borderRadius: skinRadius(theme, 4),
   },
   kebabButtonHovered: {
     backgroundColor: theme.colors.surface2,

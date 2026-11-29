@@ -9,9 +9,10 @@ import {
   type SizingValue,
 } from "@/components/ui/control-geometry";
 import { isWeb } from "@/constants/platform";
-import { PRESS_CLASS_NAME, PRESS_SCALE } from "@/styles/motion";
+import { PRESS_CLASS_NAME } from "@/styles/motion";
 import { ICON_SIZE } from "@/styles/theme";
 
+import { skinRadius } from "@/styles/skin";
 export { extraMutedIconColorMapping, mutedIconColorMapping } from "@/components/ui/icon-color";
 
 export type IconButtonChromeSize = "large" | "small";
@@ -114,7 +115,7 @@ const styles = StyleSheet.create((theme) => ({
     width: bySizing(ICON_BUTTON_SIZES.large),
     height: bySizing(ICON_BUTTON_SIZES.large),
     padding: 0,
-    borderRadius: 7,
+    borderRadius: skinRadius(theme, 7),
     alignItems: "center",
     justifyContent: "center",
     flexShrink: 0,
@@ -126,7 +127,7 @@ const styles = StyleSheet.create((theme) => ({
     width: ICON_BUTTON_SIZES.small.pointer,
     height: ICON_BUTTON_SIZES.small.pointer,
     padding: 0,
-    borderRadius: 7,
+    borderRadius: skinRadius(theme, 7),
     alignItems: "center",
     justifyContent: "center",
     flexShrink: 0,
@@ -138,7 +139,7 @@ const styles = StyleSheet.create((theme) => ({
     width: ICON_BUTTON_SIZES.small.touch,
     height: ICON_BUTTON_SIZES.small.touch,
     padding: 0,
-    borderRadius: 7,
+    borderRadius: skinRadius(theme, 7),
     alignItems: "center",
     justifyContent: "center",
     flexShrink: 0,
@@ -153,7 +154,7 @@ const styles = StyleSheet.create((theme) => ({
     backgroundColor: theme.colors.surface3,
   },
   pressedWeb: {
-    transform: [{ scale: PRESS_SCALE }],
+    transform: [{ scale: theme.skin.pressScale }, { translateY: theme.skin.pressOffset }],
   },
   disabled: {
     opacity: theme.opacity[50],

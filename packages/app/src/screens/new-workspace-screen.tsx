@@ -10,6 +10,10 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "r
 import type { ReactNode } from "react";
 import { useTranslation } from "@/i18n/use-translation";
 import { Text, View } from "react-native";
+import { useHardwareKeyboardPresent } from "@/keyboard";
+import { useShortcutKeys } from "@/hooks/use-shortcut-keys";
+import { formatShortcut } from "@/utils/format-shortcut";
+import { getShortcutOs } from "@/utils/shortcut-platform";
 import { StyleSheet } from "react-native-unistyles";
 import { createNameId } from "mnemonic-id";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -1769,6 +1773,27 @@ function useNewWorkspaceComposerEditing() {
   };
 }
 
+// One quiet line under the new-chat composer. Both keys come from the shortcut
+// table, so a rebind shows here, and the line hides when either key is unset.
+function ShortcutHintLine() {
+  const { t } = useTranslation();
+  const hasKeyboard = useHardwareKeyboardPresent();
+  const searchKeys = useShortcutKeys("toggle-command-center")?.[0];
+  const shortcutsKeys = useShortcutKeys("show-shortcuts")?.[0];
+  if (!hasKeyboard || !searchKeys || !shortcutsKeys) {
+    return null;
+  }
+  const os = getShortcutOs();
+  return (
+    <Text style={styles.shortcutHint} testID="new-chat-shortcut-hint">
+      {t("settings.shortcuts.emptyStateHint", {
+        search: formatShortcut(searchKeys, os),
+        shortcuts: formatShortcut(shortcutsKeys, os),
+      })}
+    </Text>
+  );
+}
+
 function NewWorkspaceLayout({
   isCompact,
   fullscreen,
@@ -1818,6 +1843,7 @@ function NewWorkspaceLayout({
           {setupFields}
           <>
             {children}
+            {isCompact || fullscreen ? null : <ShortcutHintLine />}
             {isCompact || fullscreen ? null : importSessionButton}
           </>
         </ComposerDock>
@@ -1852,6 +1878,12 @@ const styles = StyleSheet.create((theme) => ({
   },
   composerHint: {
     marginTop: theme.spacing[1],
+    fontSize: theme.fontSize.sm,
+    color: theme.colors.foregroundMuted,
+  },
+  shortcutHint: {
+    marginTop: theme.spacing[3],
+    textAlign: "center",
     fontSize: theme.fontSize.sm,
     color: theme.colors.foregroundMuted,
   },

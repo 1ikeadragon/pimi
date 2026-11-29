@@ -19,6 +19,7 @@ import { actionsWithoutPrimary, type GitAction, type GitActions } from "@/git/po
 import { useGitActionRunner } from "@/git/use-actions";
 import { bySizing, HEADER_CONTROL_HEIGHT } from "@/components/ui/control-geometry";
 
+import { skinRadius } from "@/styles/skin";
 interface GitActionsSplitButtonProps {
   gitActions: GitActions;
   hideLabels?: boolean;
@@ -275,7 +276,7 @@ const styles = StyleSheet.create((theme) => ({
     height: HEADER_CONTROL_HEIGHT,
     flexDirection: "row",
     alignItems: "stretch",
-    borderRadius: 7,
+    borderRadius: skinRadius(theme, 7),
     borderWidth: theme.borderWidth[1],
     borderColor: theme.colors.borderAccent,
     overflow: "hidden",
@@ -298,7 +299,7 @@ const styles = StyleSheet.create((theme) => ({
     alignItems: "center",
     justifyContent: "center",
     gap: theme.spacing[1],
-    borderRadius: 7,
+    borderRadius: skinRadius(theme, 7),
     borderWidth: theme.borderWidth[1],
     borderColor: theme.colors.borderAccent,
   },
@@ -335,7 +336,7 @@ const styles = StyleSheet.create((theme) => ({
     height: HEADER_CONTROL_HEIGHT,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 7,
+    borderRadius: skinRadius(theme, 7),
   },
   overflowMenuButton: {
     marginRight: -theme.spacing[2],

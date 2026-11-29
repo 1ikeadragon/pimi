@@ -1,6 +1,7 @@
 import { StyleSheet } from "react-native-unistyles";
 import { SPACING } from "@/styles/theme";
 
+import { skinRadius } from "@/styles/skin";
 // The strip is attached to the composer's top edge, so nothing separates them.
 export const COMPOSER_PILL_CLEARANCE = {
   compact: 0,
@@ -35,7 +36,7 @@ export const composerPillStyles = StyleSheet.create((theme) => ({
     minHeight: 22,
     flexShrink: 0,
     paddingHorizontal: 6,
-    borderRadius: 6,
+    borderRadius: skinRadius(theme, 6),
   },
   bodyActive: {
     backgroundColor: theme.colors.surface3,

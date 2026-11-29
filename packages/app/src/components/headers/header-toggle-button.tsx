@@ -19,7 +19,10 @@ interface HeaderToggleButtonProps extends Omit<PressableProps, "style" | "onPres
   onPress: NonNullable<PressableProps["onPress"]>;
   tooltipLabel: string;
   tooltipContent?: ReactNode;
-  tooltipKeys: ShortcutKey[];
+  /** A shortcut help id from the binding table. The tooltip shows the keys that fire it now. */
+  tooltipAction?: string;
+  /** Fixed keys, for a control whose key is not in the binding table. */
+  tooltipKeys?: ShortcutKey[];
   tooltipSide: "left" | "right" | "top" | "bottom";
   tooltipDelayDuration?: number;
   style?: StyleProp<ViewStyle>;
@@ -30,6 +33,7 @@ export function HeaderToggleButton({
   onPress,
   tooltipLabel,
   tooltipContent,
+  tooltipAction,
   tooltipKeys,
   tooltipSide,
   tooltipDelayDuration = 0,
@@ -72,7 +76,7 @@ export function HeaderToggleButton({
         {tooltipContent ?? (
           <View style={styles.tooltipRow}>
             <Text style={styles.tooltipText}>{tooltipLabel}</Text>
-            <Shortcut keys={tooltipKeys} style={styles.shortcut} />
+            <Shortcut action={tooltipAction} keys={tooltipKeys} style={styles.shortcut} />
           </View>
         )}
       </TooltipContent>

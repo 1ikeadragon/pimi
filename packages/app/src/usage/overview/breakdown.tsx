@@ -117,7 +117,7 @@ const styles = StyleSheet.create((theme) => ({
   },
   track: {
     height: 6,
-    borderRadius: 3,
+    borderRadius: theme.borderRadius.full,
     backgroundColor: theme.colors.surface3,
     overflow: "hidden",
   },

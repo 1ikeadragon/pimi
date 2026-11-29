@@ -1,5 +1,18 @@
 import { Platform } from "react-native";
 import { darkHighlightColors, lightHighlightColors } from "@pimi/highlight/colors";
+import { DEFAULT_MONO_FONT_STACK, DEFAULT_UI_FONT_STACK } from "@/styles/font-stacks";
+import {
+  WORKBENCH_SKIN,
+  skinTokens,
+  type BorderScale,
+  type RadiusScale,
+  type ShadowToken,
+  type SkinId,
+  type SkinTokens,
+} from "@/styles/skin";
+import { ASCII_PALETTES, type AsciiPalette } from "./ascii-palettes";
+
+export { DEFAULT_MONO_FONT_STACK, DEFAULT_UI_FONT_STACK };
 
 export const baseColors = {
   // Base colors
@@ -665,43 +678,15 @@ export const FONT_WEIGHT = {
   bold: "bold" as const,
 } as const;
 
-export const BORDER_RADIUS = {
-  none: 0,
-  sm: 2,
-  base: 4,
-  md: 6,
-  lg: 8,
-  xl: 12,
-  "2xl": 16,
-  full: 9999,
-} as const;
-
-export const BORDER_WIDTH = {
-  0: 0,
-  1: 1,
-  2: 2,
-} as const;
+// The Workbench values. The active skin replaces both scales at runtime (see styles/skin.ts).
+export const BORDER_RADIUS: RadiusScale = WORKBENCH_SKIN.radiusScale;
+export const BORDER_WIDTH: BorderScale = WORKBENCH_SKIN.borderScale;
 
 export const OPACITY = {
   0: 0,
   50: 0.5,
   100: 1,
 } as const;
-
-// Platform default font stacks — copied verbatim from constants/theme.ts `Fonts`
-// (sans -> ui, mono -> mono). These seed the dynamic `fontFamily` theme token and
-// are the fallback an empty user-supplied family resolves to at apply time.
-export const DEFAULT_UI_FONT_STACK: string = Platform.select({
-  ios: "system-ui",
-  default: "normal",
-  web: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
-});
-
-export const DEFAULT_MONO_FONT_STACK: string = Platform.select({
-  ios: "ui-monospace",
-  default: "monospace",
-  web: "SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace",
-});
 
 // Chat and markdown content column; the appearance updater patches the user's width in.
 export const DEFAULT_CONTENT_MAX_WIDTH = 820;
@@ -713,20 +698,28 @@ export const DEFAULT_CONTENT_MAX_WIDTH = 820;
 interface CommonTheme {
   spacing: typeof SPACING;
   fontSize: Record<keyof typeof FONT_SIZE, number>;
-  fontFamily: { ui: string; mono: string };
+  /** `content` is chat prose and `heading` is titles; both follow `ui` unless the skin sets them. */
+  fontFamily: { ui: string; mono: string; content: string; heading: string };
   lineHeight: Record<keyof typeof LINE_HEIGHT, number>;
   contentMaxWidth: number;
   iconSize: typeof ICON_SIZE;
   fontWeight: typeof FONT_WEIGHT;
-  borderRadius: typeof BORDER_RADIUS;
-  borderWidth: typeof BORDER_WIDTH;
+  /** Follows the skin. `full` is the skin's pill; `round` is always a circle. */
+  borderRadius: RadiusScale;
+  borderWidth: BorderScale;
   opacity: typeof OPACITY;
+  skin: SkinTokens;
 }
 
 const commonTheme: CommonTheme = {
   spacing: SPACING,
   fontSize: FONT_SIZE,
-  fontFamily: { ui: DEFAULT_UI_FONT_STACK, mono: DEFAULT_MONO_FONT_STACK },
+  fontFamily: {
+    ui: DEFAULT_UI_FONT_STACK,
+    mono: DEFAULT_MONO_FONT_STACK,
+    content: DEFAULT_UI_FONT_STACK,
+    heading: DEFAULT_UI_FONT_STACK,
+  },
   lineHeight: LINE_HEIGHT,
   contentMaxWidth: DEFAULT_CONTENT_MAX_WIDTH,
   iconSize: ICON_SIZE,
@@ -734,9 +727,12 @@ const commonTheme: CommonTheme = {
   borderRadius: BORDER_RADIUS,
   borderWidth: BORDER_WIDTH,
   opacity: OPACITY,
+  skin: skinTokens(WORKBENCH_SKIN),
 };
 
-const darkShadow = {
+type ShadowScale = Record<"sm" | "md" | "lg", ShadowToken>;
+
+const darkShadow: ShadowScale = {
   sm: {
     shadowColor: "rgba(0, 0, 0, 0.30)",
     shadowOffset: { width: 0, height: 1 },
@@ -755,7 +751,7 @@ const darkShadow = {
     shadowRadius: 40,
     elevation: 8,
   },
-} as const;
+};
 
 export function buildDarkTheme(semanticColors: ReturnType<typeof buildDarkSemanticColors>) {
   return {
@@ -798,7 +794,7 @@ const pureBlackDarkColors = buildDarkSemanticColors({
 
 export const darkPureBlackTheme = buildDarkTheme(pureBlackDarkColors);
 
-const lightShadow = {
+const lightShadow: ShadowScale = {
   sm: {
     shadowColor: "rgba(0, 0, 0, 0.06)",
     shadowOffset: { width: 0, height: 1 },
@@ -817,7 +813,7 @@ const lightShadow = {
     shadowRadius: 32,
     elevation: 8,
   },
-} as const;
+};
 
 export function buildLightTheme(semanticColors: ReturnType<typeof buildLightSemanticColors>) {
   return {
@@ -1083,6 +1079,107 @@ const pimiCatppuccinMocha = buildDarkTheme(
     terminalBlack: "#727891",
     terminalBrightBlack: "#a6adc8",
     ring: "#cba6f7",
+  }),
+);
+
+// Themes that ask for a skin of their own (THEME_DEFAULT_SKINS): two for 8-bit, two for Terminal.
+const pimiPixel8bit = buildDarkTheme(
+  buildDarkSemanticColors({
+    surface0: "#1a1c2c",
+    surface1: "#1f2236",
+    surface2: "#262b44",
+    surface3: "#2f3552",
+    surface4: "#3a4266",
+    surfaceDiffEmpty: "#141524",
+    surfaceSidebar: "#141524",
+    foreground: "#f4f4f4",
+    foregroundMuted: "#a9b4cf",
+    foregroundExtraMuted: "#7b88a8",
+    border: "#333c57",
+    borderAccent: "#566c86",
+    accent: "#ffcd75",
+    accentBright: "#ffe0a3",
+    accentForeground: "#1a1c2c",
+    destructive: "#ef7d57",
+    destructiveForeground: "#1a1c2c",
+    terminalBlack: "#566c86",
+    terminalBrightBlack: "#94b0c2",
+    ring: "#ffcd75",
+  }),
+);
+
+const pimiGameBoy = buildDarkTheme(
+  buildDarkSemanticColors({
+    surface0: "#0f380f",
+    surface1: "#154215",
+    surface2: "#1c4d1c",
+    surface3: "#306230",
+    surface4: "#3d733d",
+    surfaceDiffEmpty: "#0b2e0b",
+    surfaceSidebar: "#0b2e0b",
+    foreground: "#9bbc0f",
+    foregroundMuted: "#8bac0f",
+    foregroundExtraMuted: "#7a9a1a",
+    border: "#306230",
+    borderAccent: "#4f8a3a",
+    accent: "#9bbc0f",
+    accentBright: "#c4e03a",
+    accentForeground: "#0f380f",
+    destructive: "#f29a6b",
+    destructiveForeground: "#0f380f",
+    terminalBlack: "#4f8a3a",
+    terminalBrightBlack: "#8bac0f",
+    ring: "#9bbc0f",
+  }),
+);
+
+const pimiTerminalGreen = buildDarkTheme(
+  buildDarkSemanticColors({
+    surface0: "#0b0f0c",
+    surface1: "#0d120e",
+    surface2: "#0f1511",
+    surface3: "#122018",
+    surface4: "#18291f",
+    surfaceDiffEmpty: "#080b09",
+    surfaceSidebar: "#080b09",
+    foreground: "#b6f5c4",
+    foregroundMuted: "#6fbf83",
+    foregroundExtraMuted: "#4a8a5c",
+    border: "#1b3324",
+    borderAccent: "#2a5238",
+    accent: "#5dff8f",
+    accentBright: "#9dffba",
+    accentForeground: "#03140a",
+    destructive: "#ff6b6b",
+    destructiveForeground: "#03140a",
+    terminalBlack: "#4a8a5c",
+    terminalBrightBlack: "#6fbf83",
+    ring: "#5dff8f",
+  }),
+);
+
+const pimiTerminalAmber = buildDarkTheme(
+  buildDarkSemanticColors({
+    surface0: "#0f0b06",
+    surface1: "#130e08",
+    surface2: "#16100a",
+    surface3: "#20170b",
+    surface4: "#2a1e0f",
+    surfaceDiffEmpty: "#0b0804",
+    surfaceSidebar: "#0b0804",
+    foreground: "#ffcf8a",
+    foregroundMuted: "#c9954a",
+    foregroundExtraMuted: "#94692f",
+    border: "#33240f",
+    borderAccent: "#523a18",
+    accent: "#ffb000",
+    accentBright: "#ffc94d",
+    accentForeground: "#1a0f00",
+    destructive: "#ff6b4a",
+    destructiveForeground: "#1a0f00",
+    terminalBlack: "#94692f",
+    terminalBrightBlack: "#c9954a",
+    ring: "#ffb000",
   }),
 );
 
@@ -1502,6 +1599,100 @@ export const COMMUNITY_THEME_OPTIONS = [
   },
 ] as const;
 
+// Labels come from en.ts (settings.appearance.theme.options.<name>).
+export const RETRO_THEME_OPTIONS = [
+  {
+    name: "pixel-8bit",
+    group: "variant",
+    unistylesName: "pimiPixel8bit",
+    theme: pimiPixel8bit,
+    swatch: "#ffcd75",
+  },
+  {
+    name: "game-boy",
+    group: "variant",
+    unistylesName: "pimiGameBoy",
+    theme: pimiGameBoy,
+    swatch: "#9bbc0f",
+  },
+  {
+    name: "terminal-green",
+    group: "variant",
+    unistylesName: "pimiTerminalGreen",
+    theme: pimiTerminalGreen,
+    swatch: "#5dff8f",
+  },
+  {
+    name: "terminal-amber",
+    group: "variant",
+    unistylesName: "pimiTerminalAmber",
+    theme: pimiTerminalAmber,
+    swatch: "#ffb000",
+  },
+] as const;
+
+// ASCII themes: one picture behind the whole window under two flat washes (builtin-backdrops.ts).
+// Hover and selected fills are the ink at low alpha, so they sit right on any part of the picture.
+function buildAsciiTheme(palette: AsciiPalette) {
+  const { foreground } = palette;
+  const shared = {
+    surface0: palette.surface0,
+    surface1: palette.surface1,
+    surface2: palette.surface2,
+    surface3: palette.surface3,
+    surface4: palette.surface4,
+    surfaceDiffEmpty: palette.surfaceSidebar,
+    surfaceSidebar: palette.surfaceSidebar,
+    foreground,
+    foregroundMuted: palette.foregroundMuted,
+    foregroundExtraMuted: palette.foregroundExtraMuted,
+    border: palette.border,
+    borderAccent: palette.borderAccent,
+    accent: palette.accent,
+    accentBright: palette.accentBright,
+    accentForeground: palette.accentForeground,
+    destructive: palette.destructive,
+    terminalBlack: palette.foregroundExtraMuted,
+    terminalBrightBlack: palette.foregroundMuted,
+    ring: palette.accent,
+  };
+  const fills = {
+    surfaceSidebarHover: `${foreground}0d`,
+    surfaceSidebarSelected: `${foreground}1f`,
+  };
+  if (palette.base === "light") {
+    const colors = buildLightSemanticColors({
+      ...shared,
+      primary: palette.accent,
+      primaryForeground: palette.accentForeground,
+    });
+    return buildLightTheme(overWindowBackdrop({ ...colors, ...fills }, `${foreground}1f`));
+  }
+  const colors = buildDarkSemanticColors(shared);
+  return buildDarkTheme(overWindowBackdrop({ ...colors, ...fills }, `${foreground}1a`));
+}
+
+type AsciiThemeOption<Id extends string> = Id extends string
+  ? {
+      name: `ascii-${Id}`;
+      group: "ascii";
+      unistylesName: `ascii-${Id}`;
+      theme: ReturnType<typeof buildAsciiTheme>;
+      swatch: string;
+    }
+  : never;
+
+// Labels come from en.ts (settings.appearance.theme.options.<name>).
+export const ASCII_THEME_OPTIONS = ASCII_PALETTES.map((palette) => ({
+  name: `ascii-${palette.id}`,
+  group: "ascii",
+  unistylesName: `ascii-${palette.id}`,
+  theme: buildAsciiTheme(palette),
+  swatch: palette.accent,
+})) as AsciiThemeOption<AsciiPalette["id"]>[];
+
+type AsciiThemeName = (typeof ASCII_THEME_OPTIONS)[number]["name"];
+
 export const PIMI_APPEARANCE_THEMES = {
   light: "light",
   dark: "dark",
@@ -1525,6 +1716,13 @@ export const PIMI_APPEARANCE_THEMES = {
   "sky-aurora": "pimiSkyAurora",
   "sky-storm": "pimiSkyStorm",
   tide: "pimiTide",
+  "pixel-8bit": "pimiPixel8bit",
+  "game-boy": "pimiGameBoy",
+  "terminal-green": "pimiTerminalGreen",
+  "terminal-amber": "pimiTerminalAmber",
+  ...(Object.fromEntries(ASCII_THEME_OPTIONS.map(({ name }) => [name, name])) as {
+    [Name in AsciiThemeName]: Name;
+  }),
 } as const;
 
 // Keep compatibility with existing code
@@ -1583,6 +1781,8 @@ export const THEME_OPTIONS = [
   },
   ...COMMUNITY_THEME_OPTIONS,
   ...SKY_THEME_OPTIONS,
+  ...RETRO_THEME_OPTIONS,
+  ...ASCII_THEME_OPTIONS,
 ] as const;
 
 export const PLUGIN_THEME_PREFERENCE = "plugin";
@@ -1642,3 +1842,16 @@ export const REGISTERED_THEMES = {
   pimiSakura,
   pimiCelNight,
 } as RegisteredThemes;
+
+// Themes that ask for a skin other than Workbench, by registered Unistyles name.
+const THEME_DEFAULT_SKINS: Partial<Record<string, SkinId>> = {
+  pimiPixel8bit: "pixel",
+  pimiGameBoy: "pixel",
+  pimiTerminalGreen: "terminal",
+  pimiTerminalAmber: "terminal",
+};
+
+/** The skin `themeName` asks for when Settings > Appearance > Style is "Theme default". */
+export function themeDefaultSkin(themeName: string | undefined): SkinId {
+  return (themeName && THEME_DEFAULT_SKINS[themeName]) || "workbench";
+}

@@ -415,7 +415,7 @@ const styles = StyleSheet.create((theme) => ({
   },
   meterTrack: {
     height: 4,
-    borderRadius: 2,
+    borderRadius: theme.borderRadius.full,
     backgroundColor: theme.colors.surface2,
     overflow: "hidden",
   },

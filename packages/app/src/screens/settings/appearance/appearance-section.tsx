@@ -8,6 +8,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem } from "@/component
 import { DropdownTrigger } from "@/components/ui/dropdown-trigger";
 import { SettingsSection } from "@/components/settings/headings/settings-section";
 import { ThemePicker } from "@/appearance/theme-picker";
+import { SKIN_IDS, type SkinSetting } from "@/styles/skin";
 import { Button } from "@/components/ui/button";
 import {
   EditingTextInput as TextInput,
@@ -296,6 +297,69 @@ function SyntaxRow({ value, onChange }: SyntaxRowProps) {
 }
 
 // ---------------------------------------------------------------------------
+// Style (skin) picker (commits immediately)
+// ---------------------------------------------------------------------------
+
+const SKIN_SETTINGS: readonly SkinSetting[] = ["theme", ...SKIN_IDS];
+
+function SkinMenuItem({
+  value,
+  selected,
+  onChange,
+}: {
+  value: SkinSetting;
+  selected: boolean;
+  onChange: (value: SkinSetting) => void;
+}) {
+  const { t } = useTranslation();
+  const handleSelect = useCallback(() => onChange(value), [onChange, value]);
+  return (
+    <DropdownMenuItem selected={selected} onSelect={handleSelect}>
+      {t(`settings.appearance.skin.options.${value}`)}
+    </DropdownMenuItem>
+  );
+}
+
+function SkinRow({
+  value,
+  onChange,
+}: {
+  value: SkinSetting;
+  onChange: (value: SkinSetting) => void;
+}) {
+  const { t } = useTranslation();
+  const selectedLabel = t(`settings.appearance.skin.options.${value}`);
+  return (
+    <SettingAnchor id="appearance.skin" style={settingsStyles.row}>
+      <View style={settingsStyles.rowContent}>
+        <Text style={settingsStyles.rowTitle}>{t("settings.appearance.skin.title")}</Text>
+        <Text style={settingsStyles.rowHint}>{t("settings.appearance.skin.description")}</Text>
+      </View>
+      <DropdownMenu>
+        <DropdownTrigger
+          testID="appearance-skin-trigger"
+          accessibilityLabel={t("settings.appearance.skin.accessibilityLabel", {
+            value: selectedLabel,
+          })}
+        >
+          {selectedLabel}
+        </DropdownTrigger>
+        <DropdownMenuContent side="bottom" align="end" width={200}>
+          {SKIN_SETTINGS.map((option) => (
+            <SkinMenuItem
+              key={option}
+              value={option}
+              selected={value === option}
+              onChange={onChange}
+            />
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </SettingAnchor>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Page
 // ---------------------------------------------------------------------------
 
@@ -322,6 +386,13 @@ export function AppearanceSection() {
   useEffect(() => {
     setCodeSizeDraft(String(settings.codeFontSize));
   }, [settings.codeFontSize]);
+
+  const handleSkinChange = useCallback(
+    (skin: SkinSetting) => {
+      void updateSettings({ skin });
+    },
+    [updateSettings],
+  );
 
   const handleContentMaxWidthChange = useCallback(
     (contentMaxWidth: AppSettings["contentMaxWidth"]) => {
@@ -435,6 +506,9 @@ export function AppearanceSection() {
         <SettingAnchor id="appearance.theme" style={[settingsStyles.card, styles.themeCard]}>
           <ThemePicker />
         </SettingAnchor>
+        <View style={[settingsStyles.card, styles.skinCard]}>
+          <SkinRow value={settings.skin} onChange={handleSkinChange} />
+        </View>
       </SettingsSection>
       <SettingsSection title={t("settings.appearance.fonts.title")}>
         <View style={settingsStyles.card}>
@@ -529,6 +603,9 @@ const styles = StyleSheet.create((theme) => ({
   },
   themeCard: {
     padding: theme.spacing[3],
+  },
+  skinCard: {
+    marginTop: theme.spacing[3],
   },
   fontFamilyInput: {
     flexGrow: 1,

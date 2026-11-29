@@ -19,6 +19,7 @@ import { isNative } from "@/constants/platform";
 import { motionDuration, motionEasing } from "@/styles/motion";
 import type { Theme } from "@/styles/theme";
 
+import { skinRadius } from "@/styles/skin";
 type SegmentedControlIconRenderer = (props: { color: string; size: number }) => ReactNode;
 
 export interface SegmentedControlOption<T extends string> {
@@ -261,14 +262,14 @@ const styles = StyleSheet.create((theme) => {
       flexShrink: 0,
       gap: 0,
       padding: 2,
-      borderRadius: 7,
+      borderRadius: skinRadius(theme, 7),
       backgroundColor: theme.colors.surface2,
     },
     thumb: {
       position: "absolute",
       top: 2,
       bottom: 2,
-      borderRadius: 5,
+      borderRadius: skinRadius(theme, 5),
       backgroundColor: theme.colors.surfaceRaised,
       borderWidth: theme.borderWidth[1],
       borderColor: theme.colors.border,
@@ -291,7 +292,7 @@ const styles = StyleSheet.create((theme) => {
       // Content width: a fixed basis clipped labels longer than "Agent".
       flexBasis: "auto",
       minWidth: 56,
-      borderRadius: 5,
+      borderRadius: skinRadius(theme, 5),
       borderWidth: theme.borderWidth[1],
       borderColor: "transparent",
     },

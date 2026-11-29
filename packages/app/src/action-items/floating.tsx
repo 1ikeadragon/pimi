@@ -24,6 +24,7 @@ import { openExplorerSidebarView } from "@/workspace-tabs/explorer-sidebar";
 import { buildDeterministicWorkspaceTabId } from "@/workspace-tabs/identity";
 import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
 
+import { skinRadius } from "@/styles/skin";
 const ACTION_ITEMS_TAB_ID = buildDeterministicWorkspaceTabId({ kind: "action_items" });
 const ThemedActionItemsIcon = withUnistyles(ActionItemsIcon);
 const mutedMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
@@ -231,7 +232,7 @@ const styles = StyleSheet.create((theme) => ({
     width: CARD_WIDTH,
     flexShrink: 1,
     minHeight: 0,
-    borderRadius: 12,
+    borderRadius: theme.borderRadius.full,
     borderWidth: 1,
     borderColor: theme.colors.border,
     backgroundColor: theme.colors.surfaceRaised,
@@ -264,7 +265,7 @@ const styles = StyleSheet.create((theme) => ({
     gap: theme.spacing[1],
     paddingHorizontal: theme.spacing[2],
     height: 26,
-    borderRadius: 7,
+    borderRadius: skinRadius(theme, 7),
     borderWidth: 1,
     borderColor: theme.colors.border,
     backgroundColor: theme.colors.surfaceRaised,

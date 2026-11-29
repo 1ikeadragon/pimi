@@ -1,10 +1,7 @@
 import { Fragment, type ReactNode } from "react";
 import { useTranslation } from "@/i18n/use-translation";
 import { CompactHeader } from "@/components/headers/compact-header";
-import {
-  EXPLORER_TOGGLE_KEYS,
-  WorkspaceExplorerToggle,
-} from "@/screens/workspace/workspace-explorer-toggle";
+import { WorkspaceExplorerToggle } from "@/screens/workspace/workspace-explorer-toggle";
 import {
   useWindowLayout,
   resolveWorkspaceActionPlacement,
@@ -59,7 +56,6 @@ export function CompactWorkspaceHeader({
         onPress={onToggleExplorer}
         label={explorerToggleLabel}
         tooltipLabel={t("workspace.tabs.explorerSidebar.toggle")}
-        tooltipKeys={EXPLORER_TOGGLE_KEYS}
         accessibilityState={explorerToggleAccessibilityState}
         mobile
       />

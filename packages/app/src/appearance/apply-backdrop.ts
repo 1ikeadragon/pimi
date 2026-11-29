@@ -28,15 +28,25 @@ function playableSource(source: string): string {
 export function applyBackdrop(spec: BackdropSpec | null): void {
   if (typeof document === "undefined") return;
   const style = document.documentElement.style;
+  const root = document.documentElement;
   if (!spec) {
     style.removeProperty("--pimi-backdrop");
     style.removeProperty("--pimi-veil");
+    style.removeProperty("--pimi-content-wash");
+    delete root.dataset.backdrop;
     setActiveBackdrop(null);
     return;
   }
+  // appearance.css keys every backdrop rule on this attribute, so a new theme needs no CSS.
+  const scrim = spec.kind === "image" ? spec.scrim : undefined;
+  root.dataset.backdrop = scrim ? "scrim" : spec.kind;
+  if (scrim) style.setProperty("--pimi-content-wash", scrim.content);
+  else style.removeProperty("--pimi-content-wash");
   if (spec.kind === "image") {
     style.setProperty("--pimi-backdrop", `url("${spec.image}")`);
-    if (spec.veil) style.setProperty("--pimi-veil", `url("${spec.veil}")`);
+    if (scrim)
+      style.setProperty("--pimi-veil", `linear-gradient(${scrim.window}, ${scrim.window})`);
+    else if (spec.veil) style.setProperty("--pimi-veil", `url("${spec.veil}")`);
     else style.removeProperty("--pimi-veil");
     setActiveBackdrop(spec);
   } else if (spec.kind === "video") {

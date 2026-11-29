@@ -81,6 +81,7 @@ import { DraggableList, type DraggableRenderItemInfo } from "@/components/dragga
 import type { DraggableListDragHandleProps } from "@/components/draggable-list.types";
 import { useLongPressDragInteraction } from "@/components/sidebar/use-long-press-drag-interaction";
 
+import { SELECTED_CLASS_NAME } from "@/styles/motion";
 // Themed icon wrappers
 const mutedGroupIconProps = densityIconProps("sm", (theme) => ({
   color: theme.colors.foregroundMuted,
@@ -1175,5 +1176,6 @@ const styles = StyleSheet.create((theme) => ({
   },
   sidebarRowSelected: {
     backgroundColor: theme.colors.surfaceSidebarSelected,
+    _web: { _classNames: SELECTED_CLASS_NAME },
   },
 }));

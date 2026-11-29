@@ -9,6 +9,7 @@ import {
   SIDEBAR_RESIZE_FAIL_OFFSET,
 } from "@/components/sidebar-resize-handle-layout";
 
+import { skinRadius } from "@/styles/skin";
 export interface ResizeHandleProps {
   testID?: string;
   direction: "horizontal" | "vertical";
@@ -355,7 +356,7 @@ const styles = StyleSheet.create((theme) => ({
     transform: [{ translateX: -44 }],
   },
   touchGrip: {
-    borderRadius: 2,
+    borderRadius: skinRadius(theme, 2),
   },
   touchGripHorizontal: {
     width: 4,

@@ -2177,7 +2177,7 @@ const stylesheet = StyleSheet.create((theme) => ({
   scrollToBottomButton: {
     width: 48,
     height: 48,
-    borderRadius: 24,
+    borderRadius: theme.borderRadius.full,
     backgroundColor: theme.colors.surface2,
     alignItems: "center",
     justifyContent: "center",

@@ -196,9 +196,9 @@ export function runMessageInputKeyboardAction(
     return true;
   }
   if (action === "voice-mute-toggle") {
-    if (actions.isRealtimeVoiceActive) {
-      actions.toggleRealtimeVoiceMute();
-    }
+    // Unhandled while voice is off, so Space keeps pressing buttons and scrolling.
+    if (!actions.isRealtimeVoiceActive) return false;
+    actions.toggleRealtimeVoiceMute();
     return true;
   }
   if (action === "dictation-cancel") {

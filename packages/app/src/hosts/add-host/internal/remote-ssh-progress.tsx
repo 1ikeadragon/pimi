@@ -19,7 +19,7 @@ const styles = StyleSheet.create((theme) => ({
   detail: { color: theme.colors.foregroundMuted, fontSize: theme.fontSize.sm },
   bar: {
     height: 4,
-    borderRadius: 2,
+    borderRadius: theme.borderRadius.full,
     backgroundColor: theme.colors.surface2,
     overflow: "hidden",
     marginTop: theme.spacing[1],

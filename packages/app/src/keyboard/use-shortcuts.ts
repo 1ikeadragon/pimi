@@ -25,6 +25,7 @@ import {
   type ShortcutCallbackName,
 } from "@/keyboard/route-shortcut";
 import { getShortcutOs } from "@/utils/shortcut-platform";
+import { runShortcutEffect } from "@/keyboard/shortcut-effects";
 import { useOpenAddProject } from "@/hooks/use-open-add-project";
 import { useStableEvent } from "@/hooks/use-stable-event";
 import { useKeyboardShortcutOverrides } from "@/hooks/use-keyboard-shortcut-overrides";
@@ -118,6 +119,10 @@ export function useKeyboardShortcuts({
     "toggle-both-sidebars": toggleBothSidebars,
   };
 
+  const goToLastWorkspace = () => {
+    if (!navigateToLastWorkspace()) router.replace(buildOpenProjectRoute());
+  };
+
   const performShortcutAction = (
     action: ShortcutAction,
     captureFocusRestore: () => void,
@@ -135,10 +140,7 @@ export function useKeyboardShortcuts({
         openChat({ serverId: action.serverId, workspaceId: action.workspaceId });
         return true;
       case "navigate-last-workspace":
-        if (navigateToLastWorkspace()) {
-          return true;
-        }
-        router.replace(buildOpenProjectRoute());
+        goToLastWorkspace();
         return true;
       case "router-replace":
         router.replace(action.route as Parameters<typeof router.replace>[0]);
@@ -169,6 +171,15 @@ export function useKeyboardShortcuts({
         return true;
       case "plugin-command":
         return runPluginCommand(action.key);
+      case "effect":
+        return runShortcutEffect(action.action, action.delta, {
+          active: keyboardWorkspaceSelectionRef.current ?? activeWorkspaceSelection,
+          isMobile,
+          dispatch: (definition) => keyboardActionDispatcher.dispatch(definition),
+          setActive: (target) => {
+            keyboardWorkspaceSelectionRef.current = target;
+          },
+        });
       case "theme-step":
         if (!stepTheme) return false;
         stepTheme(action.delta);

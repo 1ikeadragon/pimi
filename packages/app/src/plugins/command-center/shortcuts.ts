@@ -1,6 +1,7 @@
 import { useEffect, useMemo } from "react";
 import type { CommandCenterContribution } from "@/command-center/contributions";
 import { setPluginShortcutBindings, type PluginShortcutInput } from "@/keyboard/keyboard-shortcuts";
+import { getShortcutOs } from "@/utils/shortcut-platform";
 import type { InstalledPlugin } from "../types";
 
 /** Commands the current context can run, by `<pluginId>:<itemId>`. Rebuilt with the Command Center items. */
@@ -46,7 +47,8 @@ export function usePluginShortcutRegistration(installed: readonly InstalledPlugi
     return [...byKey.values()].sort((left, right) => (left.key < right.key ? -1 : 1));
   }, [installed]);
   useEffect(() => {
-    setPluginShortcutBindings(inputs);
-    return () => setPluginShortcutBindings([]);
+    const platform = { isMac: getShortcutOs() === "mac" };
+    setPluginShortcutBindings(inputs, platform);
+    return () => setPluginShortcutBindings([], platform);
   }, [inputs]);
 }
