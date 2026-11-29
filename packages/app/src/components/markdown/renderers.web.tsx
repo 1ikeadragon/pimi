@@ -45,7 +45,13 @@ const codeStyle = (theme: Theme) => ({
     fontFamily: theme.fontFamily.mono,
     fontSize: theme.fontSize.code,
   },
-  textStyle: { backgroundColor: theme.colors.surface2, padding: 12, borderRadius: 8 },
+  textStyle: {
+    backgroundColor: theme.colors.surface1,
+    borderColor: theme.colors.border,
+    borderWidth: 1,
+    borderRadius: 8,
+    padding: 12,
+  },
 });
 function WebCodeBlock({ code, language }: CodeBlockRendererProps) {
   if (language?.toLowerCase() === "mermaid") return <MermaidFence code={code} />;
@@ -54,7 +60,13 @@ function WebCodeBlock({ code, language }: CodeBlockRendererProps) {
 function StreamingCodeBlock({ code, language }: Pick<CodeBlockRendererProps, "code" | "language">) {
   const streaming = useContext(MermaidStreamingContext);
   return (
-    <ThemedCodeBlock code={code} language={language} streaming={streaming} uniProps={codeStyle} />
+    <ThemedCodeBlock
+      code={code}
+      language={language}
+      streaming={streaming}
+      header
+      uniProps={codeStyle}
+    />
   );
 }
 
