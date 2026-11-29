@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, type ReactNode } from "react";
 import { router, useGlobalSearchParams, usePathname } from "expo-router";
 import { ScrollView, Text, View } from "react-native";
+import { PressHighlight } from "@/components/ui/press-highlight";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import {
   FileDiff,
@@ -14,6 +15,8 @@ import {
   Pin,
   Rocket,
   Settings,
+  ChevronRight,
+  History,
   StickyNote,
   SquarePen,
   MessageSquareText,
@@ -22,6 +25,8 @@ import {
 } from "lucide-react-native";
 import { useTranslation } from "@/i18n/use-translation";
 import { create } from "zustand";
+import { persist, createJSONStorage } from "zustand/middleware";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { PimiActivitySection } from "@pimi/protocol/pimi-task";
 import { getDesktopHost, usesPimiMacTitlebar } from "@/desktop/host";
 import { usePimiWorkspaceSection } from "@/desktop/pimi-console-content";
@@ -38,6 +43,7 @@ import {
   buildSessionsRoute,
 } from "@/utils/host-routes";
 import { useSidebarNavItems } from "@/sidebar-nav/use-sidebar-nav-items";
+import { builtinSidebarNavLabelKey } from "@/sidebar-nav/model";
 import {
   closePimiAgentGrid,
   openPimiAgentGrid,
@@ -64,6 +70,13 @@ const NO_SHORTCUT: [] = [];
 const SELECTED = { selected: true } as const;
 const SidebarPimiMark = withUnistyles(PimiMark, (theme) => ({ color: theme.colors.foreground }));
 export const PIMI_NAV_RAIL_WIDTH = 52;
+// The Library group is collapsed until the user opens it, and stays as they left it.
+const useLibraryGroup = create<{ open: boolean; toggle: () => void }>()(
+  persist((set) => ({ open: false, toggle: () => set((state) => ({ open: !state.open })) }), {
+    name: "pimi-sidebar-library",
+    storage: createJSONStorage(() => AsyncStorage),
+  }),
+);
 const useWorkspaceActivity = create<Record<PimiActivitySection, boolean>>(() => ({
   review: false,
 }));
@@ -224,18 +237,38 @@ function AutomationsRailButton({ active }: { active: boolean }) {
   );
 }
 
+// History stays reachable from the Library group for as long as the user keeps its nav item.
+function useHistoryDestination(onNavigate: (() => void) | undefined, active: boolean) {
+  const { t } = useTranslation();
+  const host = getDesktopHost();
+  const { items } = useSidebarNavItems("header");
+  const visible = items.some((item) => item.key === "history" && item.visible);
+  const onPress = useCallback(() => {
+    onNavigate?.();
+    host?.dismissPimiWorkspace?.();
+    router.navigate(buildSessionsRoute());
+  }, [host, onNavigate]);
+  const label = t(builtinSidebarNavLabelKey("history"));
+  return useMemo(
+    () => (visible ? [{ label, icon: History, onPress, active }] : []),
+    [visible, label, onPress, active],
+  );
+}
+
 export function PimiWorkspaceNavigation({
   rail = false,
   onNavigate,
   trailing,
   children,
   secondaryNavigation,
+  searchField,
 }: {
   rail?: boolean;
   onNavigate?: () => void;
   trailing?: ReactNode;
   children?: ReactNode;
   secondaryNavigation?: ReactNode;
+  searchField?: ReactNode;
 } = {}) {
   const host = getDesktopHost();
   const show = host?.showPimiWorkspace;
@@ -318,6 +351,7 @@ export function PimiWorkspaceNavigation({
     onNavigate?.();
     show?.({ view: "spaces" });
   }, [onNavigate, show]);
+  const historyDestinations = useHistoryDestination(onNavigate, !section && inHistory);
   if (!show) return null;
 
   const chatDestination = {
@@ -387,6 +421,7 @@ export function PimiWorkspaceNavigation({
       onPress: showSpaces,
       active: section === "spaces",
     },
+    ...historyDestinations,
   ];
   if (rail) {
     return (
@@ -418,15 +453,111 @@ export function PimiWorkspaceNavigation({
     );
   }
   return (
+    <PimiDockNavigation
+      onBrandPress={chatDestination.onPress}
+      workDestinations={workDestinations}
+      onAgents={activityDestination.onPress}
+      agentsActive={activityDestination.active}
+      libraryDestinations={libraryDestinations}
+      activityDot={activityDot}
+      trailing={trailing}
+      searchField={searchField}
+      secondaryNavigation={secondaryNavigation}
+    >
+      {children}
+    </PimiDockNavigation>
+  );
+}
+
+interface DockDestination {
+  label: string;
+  icon: SidebarRowIcon;
+  onPress: () => void;
+  active: boolean;
+  unread?: boolean;
+}
+
+function LibraryGroup({ destinations }: { destinations: DockDestination[] }) {
+  const open = useLibraryGroup((state) => state.open);
+  const toggle = useLibraryGroup((state) => state.toggle);
+  const leading = useMemo(
+    () => (
+      <View style={open ? styles.chevronOpen : undefined}>
+        <DensityIcon icon={ChevronRight} size="sm" color="foregroundMuted" />
+      </View>
+    ),
+    [open],
+  );
+  return (
+    <>
+      <SidebarHeaderRow
+        label="Library"
+        icon={null}
+        onPress={toggle}
+        variant="compact"
+        accessibilityLabel={open ? "Collapse Library" : "Expand Library"}
+        testID="pimi-sidebar-library"
+        leading={leading}
+      />
+      {open
+        ? destinations.map(({ label, icon, onPress, active }) => (
+            <SidebarHeaderRow
+              key={label}
+              label={label}
+              icon={icon}
+              onPress={onPress}
+              variant="compact"
+              isActive={active}
+              indent
+            />
+          ))
+        : null}
+    </>
+  );
+}
+
+function PimiDockNavigation({
+  onBrandPress,
+  workDestinations,
+  onAgents,
+  agentsActive,
+  libraryDestinations,
+  activityDot,
+  trailing,
+  searchField,
+  secondaryNavigation,
+  children,
+}: {
+  onBrandPress: () => void;
+  workDestinations: DockDestination[];
+  onAgents: () => void;
+  agentsActive: boolean;
+  libraryDestinations: DockDestination[];
+  activityDot: ReactNode;
+  trailing?: ReactNode;
+  searchField?: ReactNode;
+  secondaryNavigation?: ReactNode;
+  children?: ReactNode;
+}) {
+  return (
     <View>
       <View style={styles.brand}>
-        <View style={styles.brandLabel} accessibilityLabel="Pimi" testID="pimi-sidebar-mark">
-          <SidebarPimiMark size={24} />
-        </View>
-        <SidebarIcon {...chatDestination} label="Back to chats" testID="pimi-back-to-chats" />
+        <PressHighlight
+          style={styles.brandLabel}
+          onPress={onBrandPress}
+          accessibilityRole="button"
+          accessibilityLabel="Back to chats"
+          testID="pimi-back-to-chats"
+        >
+          <View style={styles.brandMark} testID="pimi-sidebar-mark">
+            <SidebarPimiMark size={14} />
+          </View>
+          <Text style={styles.brandName}>Pimi</Text>
+        </PressHighlight>
         {children}
         {trailing}
       </View>
+      {searchField}
       {workDestinations.map(({ label, icon, onPress, active, unread }) => (
         <SidebarHeaderRow
           key={label}
@@ -439,26 +570,15 @@ export function PimiWorkspaceNavigation({
           trailing={unread ? activityDot : undefined}
         />
       ))}
-      <Text style={styles.groupLabel}>Activity</Text>
       <SidebarHeaderRow
-        label={activityDestination.label}
-        icon={activityDestination.icon}
-        onPress={activityDestination.onPress}
-        isActive={activityDestination.active}
+        label="Agents"
+        icon={LayoutGrid}
+        onPress={onAgents}
+        isActive={agentsActive}
         variant="compact"
       />
       {secondaryNavigation}
-      <Text style={styles.groupLabel}>Library</Text>
-      {libraryDestinations.map(({ label, icon, onPress, active }) => (
-        <SidebarHeaderRow
-          key={label}
-          label={label}
-          icon={icon}
-          onPress={onPress}
-          variant="compact"
-          isActive={active}
-        />
-      ))}
+      <LibraryGroup destinations={libraryDestinations} />
     </View>
   );
 }
@@ -519,13 +639,6 @@ const styles = StyleSheet.create((theme) => ({
   },
   railScroll: { flex: 1, width: "100%" },
   railScrollContent: { alignItems: "center" },
-  groupLabel: {
-    color: theme.colors.foregroundMuted,
-    fontSize: theme.fontSize.sm,
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    paddingBottom: 4,
-  },
   peekActions: {
     flexDirection: "row",
     alignItems: "center",
@@ -533,10 +646,24 @@ const styles = StyleSheet.create((theme) => ({
   brand: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
-    paddingHorizontal: 15,
-    paddingTop: 13,
-    paddingBottom: 9,
+    gap: 2,
+    height: 40,
+    paddingLeft: 14,
+    paddingRight: 8,
   },
-  brandLabel: { flex: 1, minWidth: 0 },
+  brandLabel: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 8 },
+  brandMark: {
+    width: 18,
+    height: 18,
+    borderRadius: 5,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: theme.colors.surface3,
+  },
+  brandName: {
+    fontSize: theme.fontSize.base,
+    fontWeight: theme.fontWeight.semibold,
+    color: theme.colors.foreground,
+  },
+  chevronOpen: { transform: [{ rotate: "90deg" }] },
 }));
