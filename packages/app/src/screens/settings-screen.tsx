@@ -713,14 +713,14 @@ function DesktopAppUpdateRow() {
       </View>
       <View style={styles.aboutUpdateActions}>
         <Button
-          variant="outline"
+          variant="secondary"
           onPress={handleCheckForUpdates}
           disabled={isChecking || isInstalling}
         >
           {isChecking ? t("settings.about.updates.checking") : t("settings.about.updates.check")}
         </Button>
         <Button
-          variant="default"
+          variant="primary"
           onPress={handleInstallUpdate}
           disabled={isChecking || isInstalling || !isUpdateReady}
         >
@@ -751,7 +751,7 @@ interface SidebarSectionButtonProps {
 }
 
 // Lighter than lucide's default 2px stroke so the nav reads quieter than the content.
-const SIDEBAR_ICON_STROKE_WIDTH = 1.5;
+const SIDEBAR_ICON_STROKE_WIDTH = 1.75;
 
 function SidebarSectionButton({
   itemId,
@@ -1494,8 +1494,10 @@ const sidebarStyles = StyleSheet.create((theme) => ({
     gap: { xs: theme.spacing[1], md: theme.spacing[0.5] },
   },
   groupLabel: {
-    fontSize: theme.fontSize.base,
-    fontWeight: theme.fontWeight.normal,
+    fontSize: theme.fontSize.sm - 1,
+    fontWeight: theme.fontWeight.medium,
+    letterSpacing: 0.5,
+    textTransform: "uppercase",
     color: theme.colors.foregroundExtraMuted,
     paddingHorizontal: { xs: theme.spacing[4], md: theme.spacing[2] },
     paddingVertical: theme.spacing[1],
@@ -1512,21 +1514,21 @@ const sidebarStyles = StyleSheet.create((theme) => ({
     minHeight: { xs: 52, md: density.tightRowHeight.md },
     paddingVertical: theme.spacing[1],
     paddingHorizontal: { xs: theme.spacing[4], md: theme.spacing[2] },
-    borderRadius: { xs: 0, md: theme.borderRadius.lg },
+    borderRadius: { xs: 0, md: theme.borderRadius.md + 1 },
     backgroundColor: { xs: theme.colors.surface1, md: "transparent" },
   },
   itemHovered: {
-    backgroundColor: theme.colors.surfaceSidebarHover,
+    backgroundColor: theme.colors.surface2,
   },
   itemSelected: {
-    backgroundColor: theme.colors.surfaceSidebarHover,
+    backgroundColor: theme.colors.surface3,
   },
   // The workspace rows' pressed fill.
   itemPressed: {
     backgroundColor: theme.colors.surface2,
   },
   label: {
-    fontSize: { xs: theme.fontSize.lg, md: theme.fontSize.base },
+    fontSize: { xs: theme.fontSize.lg, md: theme.fontSize.base - 1 },
     color: theme.colors.foregroundMuted,
     fontWeight: theme.fontWeight.normal,
     flex: 1,

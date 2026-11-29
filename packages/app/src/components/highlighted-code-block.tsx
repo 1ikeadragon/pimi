@@ -29,6 +29,8 @@ interface HighlightedCodeBlockProps {
   textStyle: TextStyle;
   /** The fence may still be growing: large code stays plain until the reply stops streaming. */
   streaming?: boolean;
+  /** A caption bar with the language and a copy button above the code, instead of a hover-only copy button. */
+  header?: boolean;
 }
 
 // Highlighting re-tokenizes the whole fence, so a growing block above this size would pay for it
@@ -71,6 +73,7 @@ export const HighlightedCodeBlock = React.memo(function HighlightedCodeBlock({
   inheritedStyles,
   textStyle,
   streaming = false,
+  header = false,
 }: HighlightedCodeBlockProps) {
   // Box styles (bg / padding / border / radius / margin) go on the wrapper View
   // so the absolute copy button positions relative to the visible code area,
@@ -78,6 +81,10 @@ export const HighlightedCodeBlock = React.memo(function HighlightedCodeBlock({
   const { containerStyle, innerTextStyle } = useMemo(
     () => splitFenceStyle(inheritedStyles, textStyle),
     [inheritedStyles, textStyle],
+  );
+  const { framedContainerStyle, framedBodyStyle } = useMemo(
+    () => splitFramedStyle(textStyle),
+    [textStyle],
   );
   const renderedCode = useMemo(() => stripTerminalFenceNewline(code), [code]);
   const copyDataSet = useMemo(
@@ -104,6 +111,30 @@ export const HighlightedCodeBlock = React.memo(function HighlightedCodeBlock({
   // fence; pasting any of them into a terminal runs the last line.
   const getCode = useCallback(() => code.replace(TRAILING_CODE_LINE_BREAKS, ""), [code]);
 
+  const body = keyedLines ? (
+    <Text style={innerTextStyle} dataSet={markdownCopyDataSet.code}>
+      {renderCodeLines(keyedLines)}
+    </Text>
+  ) : (
+    <Text style={innerTextStyle} dataSet={markdownCopyDataSet.code}>
+      {renderedCode}
+    </Text>
+  );
+
+  if (header) {
+    return (
+      <View style={framedContainerStyle} dataSet={copyDataSet}>
+        <View style={headerStyles.bar} dataSet={markdownCopyDataSet.ignore}>
+          <Text style={headerStyles.label} numberOfLines={1}>
+            {fenceLanguageLabel(language)}
+          </Text>
+          <CopyButton getCode={getCode} visible inline />
+        </View>
+        <View style={framedBodyStyle}>{body}</View>
+      </View>
+    );
+  }
+
   return (
     <View
       style={containerStyle}
@@ -111,15 +142,7 @@ export const HighlightedCodeBlock = React.memo(function HighlightedCodeBlock({
       onPointerEnter={handlePointerEnter}
       onPointerLeave={handlePointerLeave}
     >
-      {keyedLines ? (
-        <Text style={innerTextStyle} dataSet={markdownCopyDataSet.code}>
-          {renderCodeLines(keyedLines)}
-        </Text>
-      ) : (
-        <Text style={innerTextStyle} dataSet={markdownCopyDataSet.code}>
-          {renderedCode}
-        </Text>
-      )}
+      {body}
       <CopyButton getCode={getCode} visible={controlsVisible} />
     </View>
   );
@@ -184,14 +207,41 @@ function splitFenceStyle(inheritedStyles: TextStyle, textStyle: TextStyle): Spli
   };
 }
 
+function fenceLanguageLabel(info: string | null | undefined): string {
+  return info?.trim().split(/\s+/)[0]?.toLowerCase() || "text";
+}
+
+const FRAME_BASE: ViewStyle = { overflow: "hidden" };
+
+/** The frame keeps the box chrome; the padding moves to the body under the header bar. */
+function splitFramedStyle(textStyle: TextStyle): {
+  framedContainerStyle: StyleProp<ViewStyle>;
+  framedBodyStyle: ViewStyle;
+} {
+  const { fontFamily, fontSize, color, padding, ...box } = textStyle;
+  void fontFamily;
+  void fontSize;
+  void color;
+  return {
+    framedContainerStyle: [box as ViewStyle, FRAME_BASE],
+    framedBodyStyle: { padding },
+  };
+}
+
 interface CopyButtonProps {
   getCode: () => string;
   visible: boolean;
+  /** In flow inside the header bar instead of floating over the code. */
+  inline?: boolean;
 }
 
 const COPIED_RESET_MS = 1500;
 
-const CopyButton = React.memo(function CopyButton({ getCode, visible }: CopyButtonProps) {
+const CopyButton = React.memo(function CopyButton({
+  getCode,
+  visible,
+  inline = false,
+}: CopyButtonProps) {
   const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
   const resetRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -219,8 +269,8 @@ const CopyButton = React.memo(function CopyButton({ getCode, visible }: CopyButt
     ? copyButtonStyles.containerVisible
     : copyButtonStyles.containerHidden;
   const wrapperStyle = useMemo(
-    () => [copyButtonStyles.container, visibilityStyle],
-    [visibilityStyle],
+    () => [inline ? copyButtonStyles.inline : copyButtonStyles.container, visibilityStyle],
+    [inline, visibilityStyle],
   );
 
   return (
@@ -247,7 +297,29 @@ const CopyButton = React.memo(function CopyButton({ getCode, visible }: CopyButt
   );
 });
 
+const headerStyles = StyleSheet.create((theme) => ({
+  bar: {
+    height: 26,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingLeft: theme.spacing[3],
+    paddingRight: theme.spacing[1],
+    borderBottomWidth: 1,
+    borderBottomColor: theme.colors.border,
+  },
+  label: {
+    flexShrink: 1,
+    fontSize: 11,
+    fontFamily: theme.fontFamily.mono,
+    color: theme.colors.foregroundExtraMuted,
+  },
+}));
+
 const copyButtonStyles = StyleSheet.create((theme) => ({
+  inline: {
+    padding: theme.spacing[1],
+  },
   container: {
     position: "absolute",
     top: theme.spacing[2],

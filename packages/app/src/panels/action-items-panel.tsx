@@ -1,5 +1,6 @@
+import { ActionItemsIcon } from "@/components/icons/action-items-icon";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ListChecks, PinOff } from "lucide-react-native";
+import { PinOff } from "lucide-react-native";
 import { withUnistyles } from "react-native-unistyles";
 import { useActionItemsPreferences } from "@/action-items/preferences";
 import { ActionItemsView } from "@/action-items/view";
@@ -15,7 +16,7 @@ import { definePanel, type PanelPresentation } from "@/panels/panel-registry";
 import { useSessionStore } from "@/stores/session-store";
 import { invariant } from "@/utils/invariant";
 
-const ThemedListChecks = withUnistyles(ListChecks);
+const ThemedActionItemsIcon = withUnistyles(ActionItemsIcon);
 const ThemedPinOff = withUnistyles(PinOff);
 const mutedMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
 const actionItemsPanelPresentation = {
@@ -23,7 +24,7 @@ const actionItemsPanelPresentation = {
   label: (t) => t("actionItems.tabLabel"),
   subtitle: (t) => t("actionItems.subtitle"),
   tooltip: (t) => t("actionItems.label"),
-  icon: ThemedListChecks,
+  icon: ThemedActionItemsIcon,
 } satisfies PanelPresentation;
 
 function ActionItemsPanel() {

@@ -219,16 +219,19 @@ function withTierModel(profile: AgentProfile, choice: PimiModelChoice | null): A
 
 const styles = StyleSheet.create((theme) => ({
   body: {
-    paddingHorizontal: theme.spacing[6],
+    paddingHorizontal: theme.spacing[4],
     paddingBottom: theme.spacing[4],
-    gap: theme.spacing[2],
+    gap: theme.spacing[1],
   },
   switchRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     gap: theme.spacing[3],
-    paddingVertical: theme.spacing[2],
+    minHeight: 40,
+    paddingBottom: theme.spacing[2],
+    borderBottomWidth: 1,
+    borderBottomColor: theme.colors.border,
   },
   rowText: { flex: 1, minWidth: 0 },
   label: {
@@ -236,15 +239,22 @@ const styles = StyleSheet.create((theme) => ({
     fontSize: theme.fontSize.base,
     fontWeight: theme.fontWeight.medium,
   },
-  hint: { color: theme.colors.foregroundMuted, fontSize: theme.fontSize.sm },
+  hint: { color: theme.colors.foregroundMuted, fontSize: 12 },
   sectionTitle: {
     marginTop: theme.spacing[3],
-    color: theme.colors.foreground,
-    fontSize: theme.fontSize.base,
-    fontWeight: theme.fontWeight.medium,
+    color: theme.colors.foregroundExtraMuted,
+    fontSize: 11,
+    fontWeight: "600",
+    letterSpacing: 0.5,
+    textTransform: "uppercase",
   },
-  tiers: { gap: theme.spacing[3], marginTop: theme.spacing[2] },
-  tierRow: { gap: theme.spacing[1] },
+  tiers: { marginTop: theme.spacing[1] },
+  tierRow: {
+    gap: theme.spacing[1],
+    paddingVertical: theme.spacing[2],
+    borderTopWidth: 1,
+    borderTopColor: theme.colors.border,
+  },
   tierLine: {
     flexDirection: "row",
     flexWrap: "wrap",

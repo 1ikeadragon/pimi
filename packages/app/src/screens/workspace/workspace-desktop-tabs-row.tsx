@@ -13,7 +13,15 @@ import React, {
   type Dispatch,
   type SetStateAction,
 } from "react";
-import { Pressable, Text, View, type LayoutChangeEvent, type ScrollView } from "react-native";
+import {
+  Pressable,
+  Text,
+  View,
+  type LayoutChangeEvent,
+  type ScrollView,
+  type StyleProp,
+  type ViewStyle,
+} from "react-native";
 import { useFilePanelOpenWithMenu } from "@/file-panels";
 import {
   CopyX,
@@ -46,7 +54,14 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+} from "@/components/ui/dropdown-menu";
+import { useWorkspaceActionsMenu } from "./workspace-header-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useShortcutKeys } from "@/hooks/use-shortcut-keys";
 import { WORKSPACE_SECONDARY_HEADER_HEIGHT, useIsCompactFormFactor } from "@/constants/layout";
@@ -270,6 +285,77 @@ function WorkspaceNewTabButton({
   return placement === "inline" ? <View style={styles.inlineAddButton}>{menu}</View> : menu;
 }
 
+function PaneMoreMenu({
+  splitActions,
+  actionsMenu,
+}: {
+  splitActions: { onSplitRight?: () => void; onSplitDown?: () => void } | null;
+  actionsMenu: ReturnType<typeof useWorkspaceActionsMenu>;
+}) {
+  const { t } = useTranslation();
+  const splitRightKeys = useShortcutKeys("workspace-pane-split-right");
+  const splitDownKeys = useShortcutKeys("workspace-pane-split-down");
+  const splitRightLeading = useMemo(
+    () => <ThemedColumns2 size={TAB_RAIL_GLYPH_SIZE} uniProps={extraMutedColorMapping} />,
+    [],
+  );
+  const splitDownLeading = useMemo(
+    () => <ThemedRows2 size={TAB_RAIL_GLYPH_SIZE} uniProps={extraMutedColorMapping} />,
+    [],
+  );
+  const splitRightTrailing = useMemo(
+    () => (splitRightKeys ? <Shortcut chord={splitRightKeys} /> : null),
+    [splitRightKeys],
+  );
+  const splitDownTrailing = useMemo(
+    () => (splitDownKeys ? <Shortcut chord={splitDownKeys} /> : null),
+    [splitDownKeys],
+  );
+  return (
+    <DropdownMenu>
+      <ToolbarButton
+        kind="menu"
+        label={t("workspace.git.actions.moreActions")}
+        testID="workspace-split-pane-menu"
+      >
+        <ThemedEllipsis size={TAB_RAIL_GLYPH_SIZE} uniProps={extraMutedColorMapping} />
+      </ToolbarButton>
+      <DropdownMenuContent
+        side="bottom"
+        align="end"
+        offset={4}
+        width={220}
+        testID="workspace-split-pane-menu-content"
+        pages={actionsMenu?.pages}
+      >
+        {actionsMenu?.items}
+        {splitActions ? (
+          <>
+            {actionsMenu ? <DropdownMenuSeparator /> : null}
+            <DropdownMenuLabel>{t("workspace.header.actions.sectionPane")}</DropdownMenuLabel>
+            <DropdownMenuItem
+              leading={splitRightLeading}
+              trailing={splitRightTrailing}
+              testID="workspace-split-pane-right"
+              onSelect={splitActions.onSplitRight}
+            >
+              {t("workspace.tabs.actions.splitRight")}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              leading={splitDownLeading}
+              trailing={splitDownTrailing}
+              testID="workspace-split-pane-down"
+              onSelect={splitActions.onSplitDown}
+            >
+              {t("workspace.tabs.actions.splitDown")}
+            </DropdownMenuItem>
+          </>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 function WorkspacePaneToolbarActions({
   panePanelKinds,
   host,
@@ -302,27 +388,12 @@ function WorkspacePaneToolbarActions({
   onTogglePaneMaximized?: () => void;
 }) {
   const { t } = useTranslation();
-  const splitRightKeys = useShortcutKeys("workspace-pane-split-right");
-  const splitDownKeys = useShortcutKeys("workspace-pane-split-down");
   const splitActionsVisible = showSplitActions && Boolean(onSplitRight && onSplitDown);
-  const splitRightLeading = useMemo(
-    () => <ThemedColumns2 size={TAB_RAIL_GLYPH_SIZE} uniProps={extraMutedColorMapping} />,
-    [],
-  );
-  const splitDownLeading = useMemo(
-    () => <ThemedRows2 size={TAB_RAIL_GLYPH_SIZE} uniProps={extraMutedColorMapping} />,
-    [],
-  );
-  const splitRightTrailing = useMemo(
-    () => (splitRightKeys ? <Shortcut chord={splitRightKeys} /> : null),
-    [splitRightKeys],
-  );
-  const splitDownTrailing = useMemo(
-    () => (splitDownKeys ? <Shortcut chord={splitDownKeys} /> : null),
-    [splitDownKeys],
-  );
+  const splitActions = useMemo(() => ({ onSplitRight, onSplitDown }), [onSplitRight, onSplitDown]);
   const maximizeActionVisible = showMaximizeAction && Boolean(onTogglePaneMaximized);
-  if (!showNewTabButton && !splitActionsVisible && !maximizeActionVisible && !onHidePane) {
+  const actionsMenu = useWorkspaceActionsMenu();
+  const moreMenuVisible = splitActionsVisible || actionsMenu !== null;
+  if (!showNewTabButton && !moreMenuVisible && !maximizeActionVisible && !onHidePane) {
     return null;
   }
 
@@ -357,40 +428,11 @@ function WorkspacePaneToolbarActions({
           )}
         </ToolbarButton>
       ) : null}
-      {splitActionsVisible && onSplitRight && onSplitDown ? (
-        <DropdownMenu>
-          <ToolbarButton
-            kind="menu"
-            label={t("workspace.git.actions.moreActions")}
-            testID="workspace-split-pane-menu"
-          >
-            <ThemedEllipsis size={TAB_RAIL_GLYPH_SIZE} uniProps={extraMutedColorMapping} />
-          </ToolbarButton>
-          <DropdownMenuContent
-            side="bottom"
-            align="end"
-            offset={4}
-            width={220}
-            testID="workspace-split-pane-menu-content"
-          >
-            <DropdownMenuItem
-              leading={splitRightLeading}
-              trailing={splitRightTrailing}
-              testID="workspace-split-pane-right"
-              onSelect={onSplitRight}
-            >
-              {t("workspace.tabs.actions.splitRight")}
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              leading={splitDownLeading}
-              trailing={splitDownTrailing}
-              testID="workspace-split-pane-down"
-              onSelect={onSplitDown}
-            >
-              {t("workspace.tabs.actions.splitDown")}
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+      {moreMenuVisible ? (
+        <PaneMoreMenu
+          splitActions={splitActionsVisible ? splitActions : null}
+          actionsMenu={actionsMenu}
+        />
       ) : null}
       {onHidePane ? (
         <ToolbarButton
@@ -582,6 +624,8 @@ export interface WorkspaceDesktopTabsRowProps {
   onHidePane?: () => void;
   focusModeEnabled: boolean;
   onExitFocusMode: () => void;
+  /** Workspace chrome that shares this bar: the sidebar toggle before the tabs, actions after. */
+  chrome?: { leading: React.ReactNode; trailing: React.ReactNode } | null;
 }
 
 interface ResolvedWorkspaceDesktopTabsRowProps extends Omit<WorkspaceDesktopTabsRowProps, "tabs"> {
@@ -1141,6 +1185,7 @@ function ResolvedWorkspaceDesktopTabsRow({
   onHidePane,
   focusModeEnabled,
   onExitFocusMode,
+  chrome,
 }: ResolvedWorkspaceDesktopTabsRowProps) {
   const { t } = useTranslation();
   const isCompact = useIsCompactFormFactor();
@@ -1466,6 +1511,7 @@ function ResolvedWorkspaceDesktopTabsRow({
           />
         ))}
       </View>
+      <ChromeSlot chrome={chrome} side="leading" style={styles.chromeLeading} />
       <WorkspaceExitFocusModeButton
         visible={focusModeEnabled}
         onPress={onExitFocusMode}
@@ -1532,11 +1578,25 @@ function ResolvedWorkspaceDesktopTabsRow({
         onHidePane={onHidePane}
         onTogglePaneMaximized={onTogglePaneMaximized}
       />
+      <ChromeSlot chrome={chrome} side="trailing" style={styles.chromeTrailing} />
     </View>
   );
 
   return <RenderProfile id="WorkspaceDesktopTabsRow">{row}</RenderProfile>;
 }
+function ChromeSlot({
+  chrome,
+  side,
+  style,
+}: {
+  chrome: WorkspaceDesktopTabsRowProps["chrome"];
+  side: "leading" | "trailing";
+  style: StyleProp<ViewStyle>;
+}) {
+  const node = chrome ? chrome[side] : null;
+  return node ? <View style={style}>{node}</View> : null;
+}
+
 function ResolvedDesktopTabChip({
   serverId,
   workspaceId,
@@ -1692,6 +1752,18 @@ const styles = StyleSheet.create((theme) => ({
     backgroundColor: theme.colors.surfaceChrome,
   },
   tabsContainerIntegrated: { borderBottomColor: "transparent" },
+  chromeLeading: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingLeft: theme.spacing[2],
+  },
+  chromeTrailing: {
+    flexShrink: 0,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[1],
+    paddingRight: theme.spacing[2],
+  },
   tabsScroll: {
     minWidth: 0,
   },
@@ -1735,7 +1807,7 @@ const styles = StyleSheet.create((theme) => ({
   tab: {
     height: CONTROL_HEIGHTS.sm,
     paddingHorizontal: TAB_CHIP_HORIZONTAL_PADDING,
-    borderRadius: theme.borderRadius.md,
+    borderRadius: theme.borderRadius.md + 1,
     flexDirection: "row",
     alignItems: "center",
     gap: theme.spacing[1],
@@ -1789,7 +1861,7 @@ const styles = StyleSheet.create((theme) => ({
     flexShrink: 1,
     minWidth: 0,
     color: theme.colors.foregroundMuted,
-    fontSize: theme.fontSize.base,
+    fontSize: theme.fontSize.base - 1,
     fontWeight: theme.fontWeight.normal,
     userSelect: "none",
   },

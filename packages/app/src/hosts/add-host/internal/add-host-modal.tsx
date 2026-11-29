@@ -570,7 +570,7 @@ function AddHostModalContent({ visible, onClose, onCancel, onSaved }: AddHostMod
         </Button>
         <Button
           style={FLEX_ONE_STYLE}
-          variant="default"
+          variant="primary"
           onPress={handleSavePress}
           disabled={isSaving}
           leftIcon={connectIcon}

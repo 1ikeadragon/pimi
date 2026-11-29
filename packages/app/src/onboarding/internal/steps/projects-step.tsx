@@ -38,7 +38,7 @@ export function ProjectsStep({
   return (
     <View style={styles.container}>
       <View style={styles.actions}>
-        <Button variant="outline" leftIcon={FolderPlus} onPress={handleAddProject}>
+        <Button variant="secondary" leftIcon={FolderPlus} onPress={handleAddProject}>
           {t("onboarding.setup.steps.projects.addProject")}
         </Button>
       </View>

@@ -410,7 +410,7 @@ function FlowToolbar(props: {
         {props.approved === false ? (
           <Button
             size="sm"
-            variant="outline"
+            variant="secondary"
             onPress={props.onApprove}
             disabled={state.dirty}
             testID="flow-approve"
@@ -425,7 +425,7 @@ function FlowToolbar(props: {
         ) : null}
         <Button
           size="sm"
-          variant="default"
+          variant="primary"
           onPress={props.onSave}
           loading={props.saving}
           disabled={!state.canSave}

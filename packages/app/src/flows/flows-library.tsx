@@ -23,7 +23,7 @@ export function FlowsLibrary({ serverId }: { serverId: string }) {
   const openNew = useCallback(() => router.push(buildFlowEditorRoute(serverId, "new")), [serverId]);
   const newButton = useMemo(
     () => (
-      <Button variant="outline" leftIcon={Plus} onPress={openNew} testID="flows-new">
+      <Button variant="secondary" leftIcon={Plus} onPress={openNew} testID="flows-new">
         {t("flows.newFlow")}
       </Button>
     ),
@@ -60,7 +60,7 @@ export function FlowsLibrary({ serverId }: { serverId: string }) {
         <SettingsCard>
           <SettingsRow label={flows.isError ? t("flows.loadFailed") : t("flows.loading")}>
             {flows.isError ? (
-              <Button variant="outline" onPress={retry}>
+              <Button variant="secondary" onPress={retry}>
                 {t("flows.retry")}
               </Button>
             ) : null}
@@ -133,7 +133,7 @@ function FlowRow({
             <StatusBadge label={t("flows.waitingForApproval")} variant="warning" />
             <Button
               size="sm"
-              variant="default"
+              variant="primary"
               onPress={approve}
               testID={`flow-approve-${flow.name}`}
             >
@@ -143,7 +143,7 @@ function FlowRow({
         )}
         <Button
           size="sm"
-          variant="outline"
+          variant="secondary"
           leftIcon={Pencil}
           onPress={open}
           testID={`flow-open-${flow.name}`}

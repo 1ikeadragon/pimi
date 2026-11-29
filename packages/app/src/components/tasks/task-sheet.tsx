@@ -564,7 +564,7 @@ function ChatsField({
           </View>
           {mode === "edit" ? (
             <Button
-              variant="outline"
+              variant="secondary"
               size="sm"
               onPress={onStartChat}
               testID="task-sheet-start-chat"

@@ -1,11 +1,12 @@
 import { StyleSheet } from "react-native-unistyles";
 import { SPACING } from "@/styles/theme";
 
+// The strip is attached to the composer's top edge, so nothing separates them.
 export const COMPOSER_PILL_CLEARANCE = {
-  compact: SPACING[2],
-  wide: 10,
+  compact: 0,
+  wide: 0,
 } as const;
-export const COMPOSER_PILL_MIN_HEIGHT = 32;
+export const COMPOSER_PILL_MIN_HEIGHT = 26;
 
 export function resolveComposerPillClearance(isCompact: boolean): number {
   return isCompact ? COMPOSER_PILL_CLEARANCE.compact : COMPOSER_PILL_CLEARANCE.wide;
@@ -22,28 +23,28 @@ export function resolveComposerTrackControlClearance(isCompact: boolean): number
   return clearance + COMPOSER_PILL_MIN_HEIGHT + clearance;
 }
 
-/** Shared visual contract for the compact pills immediately above the composer. */
+/**
+ * The items of the strip attached to the composer's top edge (see `ComposerTrackBar`): text and a
+ * glyph, no frame of their own. Hover is the only fill.
+ */
 export const composerPillStyles = StyleSheet.create((theme) => ({
   body: {
     flexDirection: "row",
     alignItems: "center",
     gap: theme.spacing[2],
-    minHeight: COMPOSER_PILL_MIN_HEIGHT,
-    paddingHorizontal: theme.spacing[3],
-    paddingVertical: theme.spacing[1],
-    // Match the composer's 16px tangent point. The 32px floor prevents short labels from
-    // clamping the radius and pulling the point where the curve meets the straight edge inward.
-    borderRadius: theme.borderRadius["2xl"],
-    borderWidth: theme.borderWidth[1],
-    borderColor: theme.colors.borderAccent,
-    backgroundColor: theme.colors.surface1,
+    minHeight: 22,
+    flexShrink: 0,
+    paddingHorizontal: 6,
+    borderRadius: 6,
   },
   bodyActive: {
-    backgroundColor: theme.colors.surface2,
+    backgroundColor: theme.colors.surface3,
   },
   label: {
-    fontSize: theme.fontSize.sm,
+    fontSize: theme.fontSize.sm - 1,
     color: theme.colors.foregroundMuted,
+    fontVariant: ["tabular-nums"],
+    flexShrink: 0,
   },
   labelActive: {
     color: theme.colors.foreground,

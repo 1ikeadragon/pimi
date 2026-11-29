@@ -1,6 +1,6 @@
 import { memo, useCallback, useMemo, useState } from "react";
 import { Text, View } from "react-native";
-import { StyleSheet, withUnistyles } from "react-native-unistyles";
+import { StyleSheet } from "react-native-unistyles";
 import { GitCompareArrows, PanelRight } from "lucide-react-native";
 import type { AgentReviewSuggestionMarker } from "@pimi/protocol/agent-types";
 import {
@@ -15,7 +15,6 @@ import { mapLayout } from "@/components/ui/control-sizing";
 import { CONTROL_HEIGHTS } from "@/components/ui/control-geometry";
 import { DensityIcon } from "@/components/ui/density-icon";
 import { RAIL_NOTE_HEIGHT } from "@/components/permission-resolution-note";
-import { ToolbarButton } from "@/components/ui/pane-content-toolbar";
 import { PressHighlight } from "@/components/ui/press-highlight";
 import { COMPACT_CONTENT_WIDTH, useIsCompactFormFactor } from "@/constants/layout";
 import { useCheckoutStatusCacheOnly } from "@/git/use-status-query";
@@ -25,7 +24,6 @@ import { useTranslation } from "@/i18n/use-translation";
 import { checkoutReviewSource, openPimiReview } from "@/navigation/pimi-review";
 import { warmCheckoutReview } from "@/review-screen/warm";
 import { useSessionStore } from "@/stores/session-store";
-import { ICON_SIZE, type Theme } from "@/styles/theme";
 import { normalizeWorkspacePath } from "@/utils/workspace-identity";
 import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
 import { openWorkspaceChanges } from "@/workspace-tabs/open-supporting-view";
@@ -47,9 +45,6 @@ interface ReviewOffer {
   /** What the agent said about the change, when it called the review tool itself. */
   summary?: string;
 }
-
-const ThemedPanelRight = withUnistyles(PanelRight);
-const mutedIconMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
 
 function useReviewOffer(offer: ReviewOffer) {
   const { serverId, path, baseRef, originAgentId } = offer;
@@ -128,7 +123,7 @@ const ReviewSuggestionCardView = memo(function ReviewSuggestionCardView({
   else headline = t("agentStream.reviewSuggestion.ready");
 
   const title = (
-    <View style={styles.titleGroup}>
+    <>
       <DensityIcon icon={GitCompareArrows} size="sm" color="foregroundMuted" />
       <Text
         accessibilityRole="header"
@@ -144,52 +139,54 @@ const ReviewSuggestionCardView = memo(function ReviewSuggestionCardView({
           additionsIncomplete={stats.incomplete}
         />
       ) : null}
-    </View>
+    </>
   );
-  const detailText = detail ? (
-    <Text numberOfLines={1} style={styles.detail}>
-      {detail}
-    </Text>
-  ) : (
-    <View style={styles.detailSpacer} />
-  );
+  // Compact widths drop the detail line instead of wrapping the action under it.
+  const detailText =
+    detail && !isCompactLayout ? (
+      <Text numberOfLines={1} style={styles.detail}>
+        {detail}
+      </Text>
+    ) : (
+      <View style={styles.detailSpacer} />
+    );
   const action = (
     <View style={styles.actions}>
       {openChanges ? (
-        <ToolbarButton
-          label={t("agentStream.reviewSuggestion.openChanges")}
+        <Button
+          variant="ghost"
+          size="sm"
+          leftIcon={PanelRight}
+          accessibilityLabel={t("agentStream.reviewSuggestion.openChanges")}
           onPress={openChanges}
           testID="pimi-review-suggestion-open-changes"
-        >
-          <ThemedPanelRight size={ICON_SIZE.md} uniProps={mutedIconMapping} />
-        </ToolbarButton>
+        />
       ) : null}
-      <Button variant="secondary" size="sm" onPress={openReview} onHoverIn={warm} onPressIn={warm}>
+      <Button variant="primary" size="sm" onPress={openReview} onHoverIn={warm} onPressIn={warm}>
         {t("agentStream.reviewSuggestion.open")}
       </Button>
     </View>
   );
 
-  if (isCompactLayout) {
-    return (
-      <View style={styles.card} onLayout={onLayout} testID="pimi-review-suggestion">
-        <View style={styles.compactRow}>{title}</View>
-        <View style={styles.compactRow}>
-          {detailText}
-          {action}
-        </View>
-      </View>
-    );
-  }
+  // The whole card opens Review. The press target is a sibling layer under the content, never an
+  // ancestor of the buttons: a button cannot contain a button on the web.
   return (
-    <View
-      style={[styles.card, styles.cardWide]}
-      onLayout={onLayout}
-      testID="pimi-review-suggestion"
-    >
-      {title}
-      {detailText}
-      {action}
+    <View style={styles.card} onLayout={onLayout} testID="pimi-review-suggestion">
+      <PressHighlight
+        style={styles.cardTarget}
+        highlightStyle={styles.cardPressed}
+        onPress={openReview}
+        onHoverIn={warm}
+        accessibilityRole="button"
+        accessibilityLabel={headline}
+      />
+      <View style={styles.cardContent} pointerEvents="box-none">
+        <View pointerEvents="none" style={styles.titleGroup}>
+          {title}
+        </View>
+        {detailText}
+        {action}
+      </View>
     </View>
   );
 });
@@ -280,35 +277,32 @@ export function PimiReviewSuggestionNotificationCard({
 const styles = StyleSheet.create((theme) => ({
   card: {
     marginVertical: theme.spacing[2],
-    paddingHorizontal: theme.spacing[3],
-    paddingVertical: theme.spacing[2],
+    height: mapLayout(CONTROL_HEIGHTS.sm, (height) => height + 10),
     borderWidth: theme.borderWidth[1],
-    borderRadius: theme.borderRadius.lg,
+    borderRadius: 9,
     borderColor: theme.colors.border,
-    backgroundColor: theme.colors.surface1,
-    gap: theme.spacing[2],
+    backgroundColor: theme.colors.surfaceRaised,
   },
-  // One control-height row plus the vertical padding, so the card does not move when a count resolves.
-  cardWide: {
+  cardTarget: { ...StyleSheet.absoluteFillObject, borderRadius: 8 },
+  cardPressed: { backgroundColor: theme.colors.surface1 },
+  cardContent: {
+    flex: 1,
     flexDirection: "row",
     alignItems: "center",
-    minHeight: mapLayout(CONTROL_HEIGHTS.sm, (height) => height + theme.spacing[2] * 2),
-  },
-  compactRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: theme.spacing[2],
-    minHeight: CONTROL_HEIGHTS.sm,
+    gap: theme.spacing[3],
+    paddingLeft: theme.spacing[3],
+    paddingRight: 5,
   },
   titleGroup: {
     flexDirection: "row",
     alignItems: "center",
-    flexShrink: 0,
+    flexShrink: 1,
+    minWidth: 0,
     gap: theme.spacing[2],
   },
   headline: {
     fontSize: theme.fontSize.base,
-    fontWeight: theme.fontWeight.normal,
+    fontWeight: theme.fontWeight.medium,
     color: theme.colors.foreground,
   },
   headlineMuted: {
@@ -320,6 +314,7 @@ const styles = StyleSheet.create((theme) => ({
     flex: 1,
     flexShrink: 1,
     fontSize: theme.fontSize.sm,
+    fontFamily: theme.fontFamily.mono,
     color: theme.colors.foregroundMuted,
   },
   actions: { flexDirection: "row", alignItems: "center", gap: theme.spacing[1], flexShrink: 0 },

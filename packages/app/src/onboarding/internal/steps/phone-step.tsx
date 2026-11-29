@@ -48,7 +48,7 @@ export function PhoneStep({ serverId }: { serverId: string }) {
   return (
     <View style={styles.container}>
       <View style={styles.storeLinks}>
-        <Button variant="outline" onPress={openAndroidDownload}>
+        <Button variant="secondary" onPress={openAndroidDownload}>
           Download Android APK
         </Button>
       </View>

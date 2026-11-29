@@ -1,4 +1,13 @@
-import { ListPlus, MoreVertical, Pencil, Trash2 } from "lucide-react-native";
+import {
+  Check,
+  ChevronRight,
+  ListPlus,
+  MoreVertical,
+  Pause,
+  Pencil,
+  Play,
+  Trash2,
+} from "lucide-react-native";
 import {
   memo,
   useCallback,
@@ -10,6 +19,7 @@ import {
   type ReactNode,
 } from "react";
 import { ScrollView, Text, View, type PressableStateCallbackType } from "react-native";
+import { PressHighlight } from "@/components/ui/press-highlight";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import {
   ACTION_ITEM_TEXT_MAX_LENGTH,
@@ -53,6 +63,9 @@ const ThemedKebab = withUnistyles(MoreVertical);
 const ThemedPencil = withUnistyles(Pencil);
 const ThemedListPlus = withUnistyles(ListPlus);
 const ThemedTrash = withUnistyles(Trash2);
+const ThemedCheck = withUnistyles(Check);
+const ThemedChevron = withUnistyles(ChevronRight);
+const extraMutedMapping = (theme: Theme) => ({ color: theme.colors.foregroundExtraMuted });
 
 const mutedMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
 const destructiveMapping = (theme: Theme) => ({ color: theme.colors.destructive });
@@ -265,7 +278,6 @@ export function ActionItemsContent({
               item={item}
               animate={isNew(item)}
               closing={closing.get(item.id)}
-              lastRunAt={state.lastRunAt}
               onKeepOpen={handleKeepOpen}
               onToggle={handleToggle}
               onRename={handleRename}
@@ -274,34 +286,21 @@ export function ActionItemsContent({
             />
           ))}
           {done.length > 0 ? (
-            <View style={styles.groupHeading}>
-              <Text style={styles.groupTitle}>
-                {t("actionItems.doneHeading", { count: done.length })}
-              </Text>
-              <Button
-                variant="ghost"
-                size="sm"
-                onPress={handleClearDone}
-                testID="action-items-clear-done"
-              >
-                {t("actionItems.clearDone")}
-              </Button>
-            </View>
+            <DoneGroup
+              count={done.length}
+              defaultOpen={open.length === 0}
+              onClear={handleClearDone}
+            >
+              {done.map((item) => (
+                <DoneRow
+                  key={item.id}
+                  item={item}
+                  lastRunAt={state.lastRunAt}
+                  onToggle={handleToggle}
+                />
+              ))}
+            </DoneGroup>
           ) : null}
-          {done.map((item) => (
-            <ItemRow
-              key={item.id}
-              item={item}
-              animate={isNew(item)}
-              closing={undefined}
-              lastRunAt={state.lastRunAt}
-              onKeepOpen={handleKeepOpen}
-              onToggle={handleToggle}
-              onRename={handleRename}
-              onDelete={handleDelete}
-              onAddToTasks={handleAddToTasks}
-            />
-          ))}
         </View>
       </ScrollView>
       <Footer
@@ -359,12 +358,12 @@ function Footer({
       </View>
       <Button
         variant="ghost"
-        size="sm"
+        size="xs"
+        leftIcon={tracking ? Pause : Play}
+        accessibilityLabel={t(tracking ? "actionItems.pause" : "actionItems.resume")}
         onPress={tracking ? onPause : onResume}
         testID="action-items-tracking-toggle"
-      >
-        {t(tracking ? "actionItems.pause" : "actionItems.resume")}
-      </Button>
+      />
       {action}
     </View>
   );
@@ -421,14 +420,104 @@ function QuickAdd({ onSubmit }: { onSubmit: (text: string) => Promise<void> }): 
   );
 }
 
+/** One disclosure row for everything checked off; collapsed while something is still open. */
+function DoneGroup({
+  count,
+  defaultOpen,
+  onClear,
+  children,
+}: {
+  count: number;
+  defaultOpen: boolean;
+  onClear: () => void;
+  children: ReactNode;
+}): ReactElement {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(defaultOpen);
+  const toggle = useCallback(() => setOpen((value) => !value), []);
+  const doneToggleState = useMemo(() => ({ expanded: open }), [open]);
+  return (
+    <View style={styles.doneGroup}>
+      <View style={styles.groupHeading}>
+        <PressHighlight
+          onPress={toggle}
+          style={styles.groupToggle}
+          accessibilityRole="button"
+          accessibilityState={doneToggleState}
+          testID="action-items-done-toggle"
+        >
+          <View style={open ? styles.chevronOpen : undefined}>
+            <ThemedChevron size={12} uniProps={extraMutedMapping} />
+          </View>
+          <Text style={styles.groupTitle}>{t("actionItems.doneHeading", { count })}</Text>
+        </PressHighlight>
+        {open ? (
+          <Button variant="ghost" size="xs" onPress={onClear} testID="action-items-clear-done">
+            {t("actionItems.clearDone")}
+          </Button>
+        ) : null}
+      </View>
+      {open ? children : null}
+    </View>
+  );
+}
+
+/** A checked-off item: one quiet line. The evidence opens on press; Undo sits at the row end. */
+function DoneRow({
+  item,
+  lastRunAt,
+  onToggle,
+}: {
+  item: ActionItem;
+  lastRunAt: string | undefined;
+  onToggle: (item: ActionItem) => void;
+}): ReactElement {
+  const { t } = useTranslation();
+  const [expanded, setExpanded] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const handleToggle = useCallback(() => onToggle(item), [item, onToggle]);
+  const handlePress = useCallback(() => setExpanded((value) => !value), []);
+  const handleEnter = useCallback(() => setHovered(true), []);
+  const handleLeave = useCallback(() => setHovered(false), []);
+  const evidence = item.doneSetBy === "model" ? item.doneEvidence : undefined;
+  const canUndo = evidence !== undefined && item.completedAt === lastRunAt;
+  return (
+    <View
+      onPointerEnter={handleEnter}
+      onPointerLeave={handleLeave}
+      testID={evidence ? `action-item-closed-by-${item.id}` : "action-item-done"}
+    >
+      <PressHighlight onPress={handlePress} style={styles.doneRow} accessibilityRole="button">
+        <ThemedCheck size={12} uniProps={extraMutedMapping} />
+        <Text style={styles.doneText} numberOfLines={1}>
+          {item.text}
+        </Text>
+        {canUndo && (hovered || isNative) ? (
+          <Button
+            variant="ghost"
+            size="xs"
+            onPress={handleToggle}
+            testID={`action-item-undo-${item.id}`}
+          >
+            {t("actionItems.undo")}
+          </Button>
+        ) : null}
+      </PressHighlight>
+      {expanded && evidence ? (
+        <Text style={styles.doneEvidence} numberOfLines={3}>
+          {t("actionItems.closedByPimi", { evidence })}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
 interface ItemRowProps {
   item: ActionItem;
   /** Fade in on mount: a new item, or one that just moved between Open and Done. */
   animate: boolean;
   /** Set while the item is being checked off: it is done, and still listed under Open. */
   closing: ClosingPhase | undefined;
-  /** When the model's latest run ended; an item it closed in that run can be undone. */
-  lastRunAt: string | undefined;
   onKeepOpen: (item: ActionItem) => void;
   onToggle: (item: ActionItem) => void;
   onRename: (item: ActionItem, text: string) => Promise<void>;
@@ -441,7 +530,6 @@ const ItemRow = memo(function ItemRow({
   item,
   animate,
   closing,
-  lastRunAt,
   onKeepOpen,
   onToggle,
   onRename,
@@ -519,12 +607,7 @@ const ItemRow = memo(function ItemRow({
               <ItemLine item={item} closing={closing} />
             )}
             {editing ? null : (
-              <ItemProof
-                item={item}
-                lastRunAt={lastRunAt}
-                onKeepOpen={handleKeepOpen}
-                onToggle={handleToggle}
-              />
+              <ItemProof item={item} onKeepOpen={handleKeepOpen} onToggle={handleToggle} />
             )}
           </View>
           <View
@@ -600,12 +683,10 @@ function ItemLine({
 // quotes command output.
 function ItemProof({
   item,
-  lastRunAt,
   onKeepOpen,
   onToggle,
 }: {
   item: ActionItem;
-  lastRunAt: string | undefined;
   onKeepOpen: () => void;
   onToggle: () => void;
 }): ReactElement | null {
@@ -613,45 +694,27 @@ function ItemProof({
   if (!item.done && item.suggestion) {
     return (
       <View style={styles.proof} testID={`action-item-suggestion-${item.id}`}>
-        <Text style={styles.proofText} numberOfLines={3}>
+        <Text style={styles.proofText} numberOfLines={2}>
           {t("actionItems.looksDone", { evidence: item.suggestion.evidence })}
         </Text>
         <View style={styles.proofActions}>
           <Button
             variant="ghost"
-            size="sm"
+            size="xs"
             onPress={onKeepOpen}
             testID={`action-item-keep-open-${item.id}`}
           >
             {t("actionItems.keepOpen")}
           </Button>
-          <Button size="sm" onPress={onToggle} testID={`action-item-accept-${item.id}`}>
+          <Button
+            variant="accent"
+            size="xs"
+            onPress={onToggle}
+            testID={`action-item-accept-${item.id}`}
+          >
             {t("actionItems.markDoneAction")}
           </Button>
         </View>
-      </View>
-    );
-  }
-  if (item.done && item.doneSetBy === "model" && item.doneEvidence !== undefined) {
-    // Only the latest run's closures offer Undo: older ones have been seen and left alone.
-    const canUndo = item.completedAt === lastRunAt;
-    return (
-      <View style={styles.proof} testID={`action-item-closed-by-${item.id}`}>
-        <Text style={styles.proofText} numberOfLines={3}>
-          {t("actionItems.closedByPimi", { evidence: item.doneEvidence })}
-        </Text>
-        {canUndo ? (
-          <View style={styles.proofActions}>
-            <Button
-              variant="ghost"
-              size="sm"
-              onPress={onToggle}
-              testID={`action-item-undo-${item.id}`}
-            >
-              {t("actionItems.undo")}
-            </Button>
-          </View>
-        ) : null}
       </View>
     );
   }
@@ -681,10 +744,15 @@ const styles = StyleSheet.create((theme) => ({
     textAlign: "center",
     paddingVertical: theme.spacing[4],
   },
+  // A visible field in both themes: the sidebar search recipe.
   add: {
-    paddingHorizontal: theme.spacing[3],
-    paddingTop: theme.spacing[3],
-    paddingBottom: theme.spacing[2],
+    marginHorizontal: 10,
+    marginBottom: 6,
+    borderRadius: 7,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.surface2,
+    overflow: "hidden",
   },
   scroll: { flex: 1 },
   list: {
@@ -695,8 +763,8 @@ const styles = StyleSheet.create((theme) => ({
     flexDirection: "row",
     alignItems: "flex-start",
     gap: theme.spacing[2],
-    paddingVertical: theme.spacing[2],
-    minHeight: 36,
+    paddingVertical: theme.spacing[1.5],
+    minHeight: 30,
   },
   mark: {
     width: 18,
@@ -707,7 +775,7 @@ const styles = StyleSheet.create((theme) => ({
   rowText: { flex: 1, minWidth: 0 },
   itemText: {
     color: theme.colors.foreground,
-    fontSize: theme.fontSize.base,
+    fontSize: theme.fontSize.base - 1,
   },
   itemTextDone: {
     color: theme.colors.foregroundMuted,
@@ -719,9 +787,20 @@ const styles = StyleSheet.create((theme) => ({
     textDecorationLine: "line-through",
   },
   fadeOverlay: { position: "absolute", top: 0, left: 0, right: 0 },
-  proof: { gap: theme.spacing[1], paddingTop: theme.spacing[1] },
+  proof: {
+    gap: theme.spacing[1],
+    marginTop: theme.spacing[1],
+    paddingLeft: theme.spacing[2],
+    borderLeftWidth: 2,
+    borderLeftColor: theme.colors.statusWarning,
+  },
   proofText: { color: theme.colors.foregroundMuted, fontSize: theme.fontSize.sm },
-  proofActions: { flexDirection: "row", alignItems: "center", gap: theme.spacing[1] },
+  proofActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    gap: theme.spacing[1],
+  },
   kebab: { height: 20, justifyContent: "center" },
   kebabHidden: { opacity: 0 },
   kebabTrigger: {
@@ -729,19 +808,32 @@ const styles = StyleSheet.create((theme) => ({
     borderRadius: theme.borderRadius.base,
   },
   kebabTriggerHovered: { backgroundColor: theme.colors.surface2 },
+  doneGroup: { marginTop: theme.spacing[2] },
   groupHeading: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginTop: theme.spacing[3],
-    borderTopWidth: 1,
-    borderTopColor: theme.colors.border,
-    paddingTop: theme.spacing[2],
+    minHeight: 28,
   },
+  groupToggle: { flexDirection: "row", alignItems: "center", gap: 6, flex: 1, minHeight: 28 },
+  chevronOpen: { transform: [{ rotate: "90deg" }] },
   groupTitle: {
     color: theme.colors.foregroundMuted,
     fontSize: theme.fontSize.sm,
     fontWeight: theme.fontWeight.medium,
+  },
+  doneRow: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 28 },
+  doneText: {
+    flex: 1,
+    minWidth: 0,
+    color: theme.colors.foregroundExtraMuted,
+    fontSize: theme.fontSize.base - 1,
+  },
+  doneEvidence: {
+    color: theme.colors.foregroundMuted,
+    fontSize: theme.fontSize.sm,
+    paddingLeft: 20,
+    paddingBottom: theme.spacing[1],
   },
   footer: {
     flexDirection: "row",

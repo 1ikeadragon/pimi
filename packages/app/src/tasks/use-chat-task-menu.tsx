@@ -1,5 +1,6 @@
+import { TasksIcon } from "@/components/icons/tasks-icon";
 import { useCallback, useMemo, type ReactElement } from "react";
-import { ListPlus, ListTodo } from "lucide-react-native";
+import { ListPlus } from "lucide-react-native";
 import { withUnistyles } from "react-native-unistyles";
 import { TASK_TITLE_MAX_LENGTH } from "@pimi/protocol/task/types";
 import { resolveChatTitle, useWorkspaceChat } from "@/chats/workspace-chat";
@@ -17,10 +18,10 @@ import { toErrorMessage } from "@/utils/error-messages";
 export const ADD_TO_TASK_PAGE_ID = "addToTask";
 
 const ThemedListPlus = withUnistyles(ListPlus);
-const ThemedListTodo = withUnistyles(ListTodo);
+const ThemedTasksIcon = withUnistyles(TasksIcon);
 const mutedMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
 const ADD_ICON = <ThemedListPlus size={16} uniProps={mutedMapping} />;
-const NEW_ICON = <ThemedListTodo size={16} uniProps={mutedMapping} />;
+const NEW_ICON = <ThemedTasksIcon size={16} uniProps={mutedMapping} />;
 const NO_PAGES: readonly MenuPageDefinition[] = [];
 
 /**

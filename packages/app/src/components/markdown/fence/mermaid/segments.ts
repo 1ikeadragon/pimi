@@ -10,6 +10,7 @@ import { PIMI_VEGA_FENCE, parseChatVega, type ChatVega } from "@pimi/protocol/ch
 import { parseChatView, viewFenceOf, type ChatView } from "@pimi/protocol/chat-view";
 
 type Fence =
+  | { kind: "code"; source: string; language: string | null }
   | { kind: "mermaid"; source: string }
   | { kind: "artifact"; source: string; artifact: ChatArtifact }
   // `view` is null for a block that is still streaming and not yet valid.
@@ -22,6 +23,8 @@ export interface FenceSplitOptions {
   /** Extract the `pimi-*` visual blocks. Assistant replies only. */
   visualizations?: boolean;
   mermaid?: boolean;
+  /** Pull every code block out, for a native surface whose Markdown view has no code-block override. */
+  code?: boolean;
   /** The reply is still arriving, so an invalid view block may only be unfinished. */
   streaming?: boolean;
 }
@@ -30,6 +33,9 @@ export interface FenceSplitOptions {
 export const PIMI_FENCE_PATTERN = /pimi-(?:chart|view|artifact|vega|html)/i;
 
 /** A fenced block ends with its closing fence; one still being written does not. */
+/** Text that may hold a fenced or indented code block. */
+const CODE_BLOCK = /^(?: {4}|\t|[ \t]*(?:`{3,}|~{3,}))/m;
+
 const CLOSED_FENCE = /\n[ \t]*(?:`{3,}|~{3,})[ \t]*$/;
 
 /** The id an agent has written so far in a block that is not yet complete JSON. */
@@ -43,12 +49,14 @@ export function splitMermaidFences(
   {
     visualizations: allowVisualizations = false,
     mermaid: allowMermaid = true,
+    code: allowCode = false,
     streaming = false,
   }: FenceSplitOptions = {},
 ): Segment[] {
   if (
     !(allowMermaid && /mermaid/i.test(markdown)) &&
-    !(allowVisualizations && PIMI_FENCE_PATTERN.test(markdown))
+    !(allowVisualizations && PIMI_FENCE_PATTERN.test(markdown)) &&
+    !(allowCode && CODE_BLOCK.test(markdown))
   ) {
     return [{ kind: "markdown", id: "0", source: markdown }];
   }
@@ -132,6 +140,13 @@ export function splitMermaidFences(
         if (artifact)
           appendFence(node.position, { kind: "artifact", source: node.value, artifact });
       }
+      // A block no visual claimed above is plain code.
+      if (allowCode && node.position.start.offset! >= cursor)
+        appendFence(node.position, {
+          kind: "code",
+          source: node.value,
+          language: node.lang ?? null,
+        });
     } else if ("children" in node) node.children.forEach(visit);
   }
   const tree = fromMarkdown(markdown);

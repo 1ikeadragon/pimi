@@ -24,7 +24,7 @@ import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { isNative, isWeb } from "@/constants/platform";
 import { useRevealedText, type MarkdownPhase } from "@/hooks/use-revealed-text";
-import { ICON_SIZE, type Theme } from "@/styles/theme";
+import { CONTENT_LINE_HEIGHT_RATIO, ICON_SIZE, type Theme } from "@/styles/theme";
 import { buildToolCallPresentation } from "@/tool-calls/presentation";
 import type { TaskActivity, TodoEntry, UserMessageImageAttachment } from "@/types/stream";
 import { setAssistantMessageHeight } from "@/utils/assistant-message-height-estimate";
@@ -144,7 +144,7 @@ const userMessageStylesheet = StyleSheet.create((theme) => ({
   },
   content: {
     alignItems: "flex-end",
-    maxWidth: "100%",
+    maxWidth: { xs: "90%", md: "80%" },
     cursor: "auto",
   },
   containerSpacing: {
@@ -157,11 +157,10 @@ const userMessageStylesheet = StyleSheet.create((theme) => ({
     marginBottom: theme.spacing[4],
   },
   bubble: {
-    backgroundColor: theme.colors.surface3,
-    borderRadius: theme.borderRadius["2xl"],
-    borderTopRightRadius: theme.borderRadius.sm,
-    paddingHorizontal: theme.spacing[4],
-    paddingVertical: theme.spacing[4],
+    backgroundColor: theme.colors.surface2,
+    borderRadius: theme.borderRadius.xl + 2,
+    paddingHorizontal: theme.spacing[3] + 1,
+    paddingVertical: theme.spacing[2] + 1,
     minWidth: 0,
     flexShrink: 1,
   },
@@ -170,7 +169,7 @@ const userMessageStylesheet = StyleSheet.create((theme) => ({
     fontSize: theme.fontSize.content,
     ...(isWeb
       ? {
-          lineHeight: Math.round(theme.fontSize.content * 1.4),
+          lineHeight: Math.round(theme.fontSize.content * CONTENT_LINE_HEIGHT_RATIO),
           overflowWrap: "anywhere" as const,
         }
       : {}),
@@ -531,7 +530,7 @@ const assistantTurnFooterStylesheet = StyleSheet.create((theme) => ({
     position: "relative",
   },
   labelSizer: {
-    color: theme.colors.foregroundMuted,
+    color: theme.colors.foregroundExtraMuted,
     fontSize: STREAM_METADATA_FONT_SIZE,
     opacity: 0,
   },
@@ -539,7 +538,7 @@ const assistantTurnFooterStylesheet = StyleSheet.create((theme) => ({
     position: "absolute",
     top: 0,
     left: 0,
-    color: theme.colors.foregroundMuted,
+    color: theme.colors.foregroundExtraMuted,
     fontSize: STREAM_METADATA_FONT_SIZE,
   },
 }));
@@ -557,7 +556,6 @@ export const AssistantTurnFooter = memo(function AssistantTurnFooter({
   durationMs,
   onFork,
 }: AssistantTurnFooterProps) {
-  const { t } = useTranslation();
   const [hovered, setHovered] = useState(false);
   const [pressedReveal, setPressedReveal] = useState(false);
   const revealTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -572,9 +570,8 @@ export const AssistantTurnFooter = memo(function AssistantTurnFooter({
   }, []);
 
   const durationLabel = useMemo(
-    () =>
-      durationMs !== undefined && durationMs !== null ? getTurnDurationLabel(durationMs, t) : "",
-    [durationMs, t],
+    () => (durationMs !== undefined && durationMs !== null ? getTurnDurationLabel(durationMs) : ""),
+    [durationMs],
   );
   const timestampLabel = useMemo(
     () => (completedAt ? formatMessageTimestamp(completedAt) : ""),
@@ -947,7 +944,7 @@ const speakMessageStylesheet = StyleSheet.create((theme) => ({
   text: {
     fontFamily: theme.fontFamily.ui,
     fontSize: theme.fontSize.content,
-    lineHeight: Math.round(theme.fontSize.content * 1.4),
+    lineHeight: Math.round(theme.fontSize.content * CONTENT_LINE_HEIGHT_RATIO),
     color: theme.colors.foreground,
   },
 }));

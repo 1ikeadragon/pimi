@@ -33,6 +33,8 @@ const PIMI_APPEARANCES = [
   "system",
   "light",
   "dark",
+  "blush",
+  "plum",
   "paper",
   "sakura",
   "cel-night",
@@ -55,8 +57,10 @@ const PIMI_APPEARANCES = [
 export type PimiAppearance = (typeof PIMI_APPEARANCES)[number];
 
 const PIMI_APPEARANCE_BACKGROUNDS: Record<Exclude<PimiAppearance, "system">, string> = {
-  light: "#faf7f6",
-  dark: "#232224",
+  light: "#ffffff",
+  dark: "#0e0e10",
+  blush: "#faf7f6",
+  plum: "#232224",
   paper: "#f7f2e8",
   sakura: "#f7edf5",
   "cel-night": "#171a2c",

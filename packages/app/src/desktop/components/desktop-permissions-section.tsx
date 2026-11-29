@@ -35,7 +35,7 @@ function AttackAccessSettings() {
           label={t("attack.setup.label")}
           hint={t("attack.setup.hint")}
         >
-          <Button variant="outline" size="sm" onPress={setUp} testID="settings-attack-access">
+          <Button variant="secondary" size="sm" onPress={setUp} testID="settings-attack-access">
             {t("attack.setup.button")}
           </Button>
         </SettingsRow>

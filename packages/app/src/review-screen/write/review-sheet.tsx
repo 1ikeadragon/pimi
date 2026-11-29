@@ -379,7 +379,7 @@ function SheetFooter({
           {t("reviewScreen.write.cancel")}
         </Button>
         <Button
-          variant="default"
+          variant="primary"
           disabled={!canSubmit}
           onPress={onSubmit}
           style={styles.submit}

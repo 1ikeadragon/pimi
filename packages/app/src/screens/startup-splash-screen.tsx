@@ -459,13 +459,13 @@ export function StartupSplashScreen({ bootstrapState }: StartupSplashScreenProps
             <Button variant="secondary" leftIcon={copyIcon} onPress={handleCopyLogs}>
               Copy logs
             </Button>
-            <Button variant="outline" leftIcon={warningIcon} onPress={openGithubIssue}>
+            <Button variant="secondary" leftIcon={warningIcon} onPress={openGithubIssue}>
               Open GitHub issue
             </Button>
-            <Button variant="outline" leftIcon={bookIcon} onPress={openDocs}>
+            <Button variant="secondary" leftIcon={bookIcon} onPress={openDocs}>
               Docs
             </Button>
-            <Button variant="default" leftIcon={retryIcon} onPress={bootstrapState.retry}>
+            <Button variant="primary" leftIcon={retryIcon} onPress={bootstrapState.retry}>
               Retry
             </Button>
           </View>

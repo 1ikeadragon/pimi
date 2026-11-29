@@ -203,7 +203,7 @@ export function LimitFallbackSection({ serverId }: { serverId: string }) {
               <Text style={settingsStyles.rowHint}>{addHint}</Text>
               <Button
                 size="sm"
-                variant="outline"
+                variant="secondary"
                 leftIcon={plusIcon}
                 disabled={atMax || isSaving}
                 onPress={handleStartAdd}

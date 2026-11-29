@@ -71,7 +71,7 @@ function OpenReviewCommentSheet({
           {t("review.comment.cancel")}
         </Button>
         <Button
-          variant="default"
+          variant="primary"
           accessibilityLabel={t("review.comment.saveAccessibility")}
           disabled={!canSave}
           onPress={handleSave}

@@ -445,7 +445,7 @@ function TrustButton({
 }) {
   const press = useCallback(() => onPress(entryKey), [onPress, entryKey]);
   return (
-    <Button variant="outline" onPress={press} disabled={busy}>
+    <Button variant="secondary" onPress={press} disabled={busy}>
       {label}
     </Button>
   );
@@ -629,7 +629,7 @@ function LogsSection({ serverId, log }: { serverId: string; log: NetworkActivity
         <SettingsRow settingId="resources.retention" label={t("settings.resources.days")}>
           <View style={styles.stepper}>
             <Button
-              variant="outline"
+              variant="secondary"
               onPress={decrease}
               disabled={retentionDays <= NETWORK_LOG_RETENTION_DAYS_MIN}
               accessibilityLabel={t("settings.resources.fewerDays")}
@@ -641,7 +641,7 @@ function LogsSection({ serverId, log }: { serverId: string; log: NetworkActivity
               {retentionDays}
             </Text>
             <Button
-              variant="outline"
+              variant="secondary"
               onPress={increase}
               disabled={retentionDays >= NETWORK_LOG_RETENTION_DAYS_MAX}
               accessibilityLabel={t("settings.resources.moreDays")}
@@ -656,7 +656,7 @@ function LogsSection({ serverId, log }: { serverId: string; log: NetworkActivity
           testID="network-log-size"
         >
           {canOpenFolder ? (
-            <Button variant="outline" onPress={openFolder} testID="network-log-open-folder">
+            <Button variant="secondary" onPress={openFolder} testID="network-log-open-folder">
               {t("settings.resources.openFolder")}
             </Button>
           ) : null}

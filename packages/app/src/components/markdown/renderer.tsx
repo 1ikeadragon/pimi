@@ -19,6 +19,7 @@ import { PENDING_MARKDOWN_IMAGE } from "./source";
 import { splitStreamingMarkdown } from "./streaming";
 import { useMarkdownSource, type MarkdownImageContext } from "./images";
 
+import { CodeFence } from "./fence/code";
 import { MermaidFence, MermaidStreamingContext } from "./fence/mermaid";
 import { PIMI_FENCE_PATTERN, splitMermaidFences } from "./fence/mermaid/segments";
 import { ViewFence } from "./fence/view";
@@ -162,7 +163,12 @@ const MarkdownPart = memo(function MarkdownPart({
     () =>
       isWeb && !visualizations
         ? [{ kind: "markdown" as const, id: "0", source: markdown }]
-        : splitMermaidFences(markdown, { visualizations, mermaid: !isWeb, streaming }),
+        : splitMermaidFences(markdown, {
+            visualizations,
+            mermaid: !isWeb,
+            code: !isWeb,
+            streaming,
+          }),
     [markdown, visualizations, streaming],
   );
   return (
@@ -170,6 +176,8 @@ const MarkdownPart = memo(function MarkdownPart({
       <MarkdownBlockStack imageSources={imageSources}>
         {segments.map((segment) => {
           const key = `${segment.kind}:${segment.id}`;
+          if (segment.kind === "code")
+            return <CodeFence key={key} code={segment.source} language={segment.language} />;
           if (segment.kind === "mermaid") return <MermaidFence key={key} code={segment.source} />;
           if (segment.kind === "view")
             return (

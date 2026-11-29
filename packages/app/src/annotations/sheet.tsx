@@ -30,7 +30,7 @@ export function AnnotationSheet({
         <Button variant="secondary" onPress={onClose} testID="annotation-cancel">
           {t("common.actions.cancel")}
         </Button>
-        <Button variant="default" onPress={save} testID="annotation-save">
+        <Button variant="accent" onPress={save} testID="annotation-save">
           {t("common.actions.save")}
         </Button>
       </View>

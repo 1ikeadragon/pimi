@@ -33,7 +33,7 @@ export function AppleSection({ serverId, operator }: AppleSectionProps) {
           <Text style={settingsStyles.rowHint}>{t("settings.vault.apple.body")}</Text>
           {PASSWORDS_IMPORT_SUPPORTED && !importing ? (
             <View style={styles.action}>
-              <Button variant="outline" onPress={open} testID="vault-apple-import">
+              <Button variant="secondary" onPress={open} testID="vault-apple-import">
                 {t("settings.vault.apple.import")}
               </Button>
             </View>

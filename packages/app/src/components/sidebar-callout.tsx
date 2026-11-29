@@ -1,6 +1,7 @@
 import { X } from "lucide-react-native";
-import { useCallback, useMemo, type ReactNode } from "react";
-import { Pressable, Text, View, type PressableStateCallbackType } from "react-native";
+import { useMemo, type ReactNode } from "react";
+import { Pressable, Text, View } from "react-native";
+import { Button } from "@/components/ui/button";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { useTranslation } from "@/i18n/use-translation";
 
@@ -115,46 +116,35 @@ function SidebarCalloutActionButton({
   action: SidebarCalloutAction;
   testID?: string;
 }) {
-  const isPrimary = action.variant === "primary";
-  const labelStyle = useMemo(
-    () => [styles.actionLabel, isPrimary ? styles.actionLabelPrimary : styles.actionLabelSecondary],
-    [isPrimary],
-  );
-  const pressableStyle = useCallback(
-    ({ pressed }: PressableStateCallbackType) => [
-      styles.actionButton,
-      isPrimary ? styles.actionButtonPrimary : styles.actionButtonSecondary,
-      pressed ? styles.actionButtonPressed : null,
-      action.disabled ? styles.actionButtonDisabled : null,
-    ],
-    [action.disabled, isPrimary],
-  );
   return (
-    <Pressable
-      onPress={action.onPress}
+    <Button
+      variant={action.variant === "primary" ? "primary" : "secondary"}
+      size="xs"
       disabled={action.disabled}
+      onPress={action.onPress}
       testID={testID}
-      accessibilityRole="button"
-      style={pressableStyle}
+      numberOfLines={1}
     >
-      <Text style={labelStyle} numberOfLines={1}>
-        {action.label}
-      </Text>
-    </Pressable>
+      {action.label}
+    </Button>
   );
 }
 
 const styles = StyleSheet.create((theme) => ({
+  // A quiet inset row of the sidebar, not a promo block.
   container: {
-    width: "100%",
-    paddingVertical: theme.spacing[3],
-    paddingHorizontal: theme.spacing[4],
-    borderTopWidth: theme.borderWidth[1],
-    borderTopColor: theme.colors.border,
-    gap: theme.spacing[2],
+    alignSelf: "stretch",
+    marginHorizontal: theme.spacing[2],
+    marginBottom: theme.spacing[2],
+    paddingVertical: theme.spacing[2],
+    paddingHorizontal: theme.spacing[3],
+    borderRadius: 9,
+    backgroundColor: theme.colors.surface2,
+    gap: theme.spacing[1],
   },
   containerError: {
-    borderTopColor: theme.colors.destructive,
+    borderWidth: theme.borderWidth[1],
+    borderColor: theme.colors.destructive,
   },
   dismissButton: {
     width: 14,
@@ -183,8 +173,8 @@ const styles = StyleSheet.create((theme) => ({
   title: {
     flexShrink: 1,
     color: theme.colors.foreground,
-    fontSize: theme.fontSize.base,
-    fontWeight: theme.fontWeight.normal,
+    fontSize: theme.fontSize.sm,
+    fontWeight: theme.fontWeight.medium,
   },
   description: {
     color: theme.colors.foregroundMuted,
@@ -197,40 +187,7 @@ const styles = StyleSheet.create((theme) => ({
   },
   actionRow: {
     flexDirection: "row",
-    gap: theme.spacing[2],
-    marginTop: theme.spacing[2],
-  },
-  actionButton: {
-    flex: 1,
-    paddingVertical: theme.spacing[2],
-    paddingHorizontal: theme.spacing[3],
-    borderRadius: theme.borderRadius.md,
-    borderWidth: theme.borderWidth[1],
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  actionButtonPrimary: {
-    backgroundColor: theme.colors.foreground,
-    borderColor: theme.colors.foreground,
-  },
-  actionButtonSecondary: {
-    backgroundColor: "transparent",
-    borderColor: theme.colors.border,
-  },
-  actionButtonPressed: {
-    opacity: 0.8,
-  },
-  actionButtonDisabled: {
-    opacity: 0.5,
-  },
-  actionLabel: {
-    fontSize: theme.fontSize.sm,
-    fontWeight: theme.fontWeight.medium,
-  },
-  actionLabelPrimary: {
-    color: theme.colors.surface0,
-  },
-  actionLabelSecondary: {
-    color: theme.colors.foreground,
+    justifyContent: "flex-end",
+    gap: theme.spacing[1],
   },
 }));

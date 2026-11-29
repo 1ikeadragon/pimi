@@ -22,9 +22,13 @@ function Label({
   targetMono = false,
   emphasized,
   running,
+  quiet,
   shimmering,
   maskColor,
-}: Pick<ActivityTextProps, "verb" | "target" | "targetMono" | "emphasized" | "running"> & {
+}: Pick<
+  ActivityTextProps,
+  "verb" | "target" | "targetMono" | "emphasized" | "running" | "quiet"
+> & {
   shimmering: boolean;
   maskColor?: string;
 }) {
@@ -33,7 +37,11 @@ function Label({
   const maskStyle = maskColor ? { color: maskColor } : undefined;
   return (
     <Text style={[styles.text, maskStyle]} numberOfLines={1}>
-      <Text style={[styles.verb, shimmering && styles.target, maskStyle]}>{verb}</Text>
+      <Text
+        style={[styles.verb, (shimmering || (quiet && !emphasized)) && styles.target, maskStyle]}
+      >
+        {verb}
+      </Text>
       {target ? (
         <Text
           style={[
@@ -76,7 +84,10 @@ function ShimmerOverlay({
 }: {
   width: number;
   height: number;
-  labelProps: Pick<ActivityTextProps, "verb" | "target" | "targetMono" | "emphasized" | "running">;
+  labelProps: Pick<
+    ActivityTextProps,
+    "verb" | "target" | "targetMono" | "emphasized" | "running" | "quiet"
+  >;
 }) {
   const gradientId = useId();
   const translateX = useSharedValue(0);
@@ -130,6 +141,7 @@ export const ActivityText = memo(function ActivityText({
   emphasized,
   running,
   shimmer,
+  quiet,
 }: ActivityTextProps) {
   const [size, setSize] = useState({ width: 0, height: 0 });
   const handleLayout = useCallback((event: LayoutChangeEvent) => {
@@ -141,8 +153,8 @@ export const ActivityText = memo(function ActivityText({
     );
   }, []);
   const labelProps = useMemo(
-    () => ({ verb, target, targetMono, emphasized, running }),
-    [emphasized, running, target, targetMono, verb],
+    () => ({ verb, target, targetMono, emphasized, running, quiet }),
+    [emphasized, quiet, running, target, targetMono, verb],
   );
   const shimmering = shimmer && size.width > 0;
 
@@ -162,7 +174,7 @@ const styles = StyleSheet.create((theme) => ({
     minWidth: 0,
   },
   text: {
-    fontSize: theme.fontSize.base,
+    fontSize: theme.fontSize.base - 1,
     fontWeight: theme.fontWeight.normal,
     color: theme.colors.foreground,
   },

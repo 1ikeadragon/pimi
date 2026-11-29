@@ -1925,7 +1925,7 @@ function BrowserElementAnnotationCard({
           <Button variant="ghost" onPress={onCancel}>
             {t("workspace.browser.annotate.cancel")}
           </Button>
-          <Button variant="default" onPress={handleSubmit}>
+          <Button variant="primary" onPress={handleSubmit}>
             {t("workspace.browser.annotate.submit")}
           </Button>
         </View>
@@ -1998,8 +1998,8 @@ const styles = StyleSheet.create((theme) => ({
     flexShrink: 0,
   },
   iconButton: {
-    width: 28,
-    height: 28,
+    width: 26,
+    height: 26,
     borderRadius: theme.borderRadius.md,
     alignItems: "center",
     justifyContent: "center",
@@ -2016,8 +2016,8 @@ const styles = StyleSheet.create((theme) => ({
   urlBarWrap: {
     flex: 1,
     minWidth: 0,
-    height: 28,
-    borderRadius: theme.borderRadius.md,
+    height: 26,
+    borderRadius: theme.borderRadius.lg,
     paddingHorizontal: theme.spacing[2],
     flexDirection: "row",
     alignItems: "center",
@@ -2028,7 +2028,7 @@ const styles = StyleSheet.create((theme) => ({
   urlInput: {
     flex: 1,
     minWidth: 0,
-    fontSize: theme.fontSize.base,
+    fontSize: 13,
     paddingVertical: 0,
     paddingHorizontal: 0,
   },

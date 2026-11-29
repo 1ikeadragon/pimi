@@ -114,7 +114,7 @@ export function WorkspaceBaseBranchPicker({ serverId, workspaceId, cwd, baseRef 
           </Text>
         ) : null}
         {isError ? (
-          <Button variant="outline" onPress={handleRetry}>
+          <Button variant="secondary" onPress={handleRetry}>
             {t("common.actions.retry")}
           </Button>
         ) : null}

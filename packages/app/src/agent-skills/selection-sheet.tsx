@@ -128,7 +128,7 @@ export function SkillSelectionSheet({
         </Button>
         <Button
           style={styles.footerButton}
-          variant="default"
+          variant="primary"
           onPress={handleSave}
           loading={isSaving}
           testID="skill-selection-save"

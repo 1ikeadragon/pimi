@@ -271,7 +271,7 @@ export function AutomationRow({
           <StatusBadge label={badge.label} variant={badge.variant} />
           {state === "pending" ? (
             <Button
-              variant="outline"
+              variant="secondary"
               size="sm"
               loading={pending?.approve}
               onPress={onApprove}

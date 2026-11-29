@@ -124,7 +124,7 @@ function SuggestionRows({
         label={t("prompts.suggestions.loadFailed")}
         hint={toErrorMessage(suggestions.error)}
       >
-        <Button variant="outline" onPress={onRetry}>
+        <Button variant="secondary" onPress={onRetry}>
           {t("common.actions.retry")}
         </Button>
       </SettingsRow>
@@ -169,7 +169,7 @@ function SuggestionRow({
   return (
     <SettingsRow label={suggestion.text} hint={hint} testID="prompt-suggestion-row">
       <View style={styles.actions}>
-        <Button size="sm" variant="outline" onPress={save} testID="prompt-suggestion-save">
+        <Button size="sm" variant="secondary" onPress={save} testID="prompt-suggestion-save">
           {t("prompts.suggestions.save")}
         </Button>
         <Button size="sm" variant="ghost" onPress={dismiss} testID="prompt-suggestion-dismiss">

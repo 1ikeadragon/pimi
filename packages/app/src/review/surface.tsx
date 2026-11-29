@@ -613,7 +613,7 @@ export function InlineReviewEditor({
           hitSlop={SMALL_ACTION_HIT_SLOP}
           disabled={!canSave}
           onPress={handleSave}
-          variant="default"
+          variant="primary"
           size="sm"
         >
           {saveLabel ?? t("review.comment.save")}

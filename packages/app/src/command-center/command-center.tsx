@@ -1483,9 +1483,9 @@ const styles = StyleSheet.create((theme) => ({
     maxHeight: "80%",
     borderWidth: 1,
     borderColor: theme.colors.border,
-    borderRadius: theme.borderRadius.lg,
+    borderRadius: 12,
     overflow: "hidden",
-    backgroundColor: theme.colors.surface0,
+    backgroundColor: theme.colors.surfaceRaised,
     ...theme.shadow.lg,
   },
   header: {
@@ -1501,7 +1501,7 @@ const styles = StyleSheet.create((theme) => ({
     borderBottomColor: theme.colors.border,
   },
   input: {
-    fontSize: theme.fontSize.base,
+    fontSize: theme.fontSize.base + 1,
     paddingVertical: theme.spacing[1],
     color: theme.colors.foreground,
     outlineWidth: 0,
@@ -1549,9 +1549,11 @@ const styles = StyleSheet.create((theme) => ({
   sectionLabel: {
     paddingHorizontal: theme.spacing[4],
     paddingBottom: COMMAND_CENTER_SECTION_GAP,
-    fontSize: theme.fontSize.sm,
+    fontSize: theme.fontSize.sm - 1,
     lineHeight: COMMAND_CENTER_LINE_HEIGHT.sectionLabel,
-    color: theme.colors.foregroundMuted,
+    textTransform: "uppercase",
+    letterSpacing: 0.4,
+    color: theme.colors.foregroundExtraMuted,
   },
   sectionDivider: {
     height: 1,
@@ -1559,7 +1561,7 @@ const styles = StyleSheet.create((theme) => ({
     backgroundColor: theme.colors.border,
   },
   row: { paddingHorizontal: theme.spacing[4], justifyContent: "center" },
-  activeRow: { backgroundColor: theme.colors.surface1 },
+  activeRow: { backgroundColor: theme.colors.surface2, borderRadius: 7 },
   rowContent: {
     flexDirection: "row",
     alignItems: "center",

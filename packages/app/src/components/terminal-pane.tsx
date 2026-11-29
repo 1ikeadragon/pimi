@@ -1246,13 +1246,14 @@ const styles = StyleSheet.create((theme) => ({
   container: {
     flex: 1,
     minHeight: 0,
-    backgroundColor: theme.colors.surface0,
+    backgroundColor: theme.colors.surfaceWorkspace,
   },
   outputContainer: {
     flex: 1,
     minHeight: 0,
     position: "relative",
-    backgroundColor: theme.colors.background,
+    padding: 10,
+    backgroundColor: theme.colors.surfaceWorkspace,
   },
   terminalGestureContainer: {
     flex: 1,

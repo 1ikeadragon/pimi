@@ -342,7 +342,12 @@ export function VaultRequestCard({ serverId, request }: VaultRequestCardProps) {
           />
         )}
         {state.touchCancelled ? (
-          <Button variant="outline" onPress={retry} disabled={pending} testID="vault-request-retry">
+          <Button
+            variant="secondary"
+            onPress={retry}
+            disabled={pending}
+            testID="vault-request-retry"
+          >
             {t("vaultRequest.retry")}
           </Button>
         ) : null}
@@ -406,7 +411,7 @@ function ApprovalActions({ choices, pending, stacked, onAct }: ApprovalActionsPr
   return (
     <>
       <Button
-        variant="outline"
+        variant="secondary"
         onPress={deny}
         disabled={pending}
         style={stacked ? styles.fullWidth : undefined}
@@ -415,7 +420,7 @@ function ApprovalActions({ choices, pending, stacked, onAct }: ApprovalActionsPr
         {t("vaultRequest.deny")}
       </Button>
       <Button
-        variant="default"
+        variant="primary"
         onPress={once}
         disabled={pending}
         style={stacked ? styles.fullWidth : undefined}
@@ -502,7 +507,7 @@ function SimpleActions({
   const needsText = isUnlock ? path === "passphrase" && !hasPassphrase : !hasMaster;
   return (
     <Button
-      variant="default"
+      variant="primary"
       onPress={press}
       disabled={pending || needsText}
       style={stacked ? styles.fullWidth : undefined}
@@ -514,13 +519,16 @@ function SimpleActions({
 }
 
 const styles = StyleSheet.create((theme) => ({
+  // The one card that needs the user: a warning rail on the left edge.
   card: {
-    gap: theme.spacing[3],
-    padding: theme.spacing[4],
-    backgroundColor: theme.colors.surface1,
+    gap: theme.spacing[2],
+    padding: theme.spacing[3],
+    backgroundColor: theme.colors.surfaceRaised,
     borderWidth: theme.borderWidth[1],
     borderColor: theme.colors.border,
-    borderRadius: theme.borderRadius["2xl"],
+    borderLeftWidth: 2,
+    borderLeftColor: theme.colors.statusWarning,
+    borderRadius: theme.borderRadius.lg,
   },
   title: {
     color: theme.colors.foreground,
@@ -528,6 +536,10 @@ const styles = StyleSheet.create((theme) => ({
     fontWeight: theme.fontWeight.medium,
   },
   command: {
+    backgroundColor: theme.colors.surface2,
+    borderRadius: theme.borderRadius.md,
+    paddingHorizontal: theme.spacing[2],
+    paddingVertical: theme.spacing[1],
     color: theme.colors.foreground,
     fontFamily: theme.fontFamily.mono,
     fontSize: theme.fontSize.sm,

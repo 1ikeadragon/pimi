@@ -95,7 +95,7 @@ function FilePaneBase({
         <Text style={styles.errorText}>
           {snapshot.status === "error" ? snapshot.error : t("panels.file.notFound")}
         </Text>
-        <Button variant="outline" onPress={handle.retry}>
+        <Button variant="secondary" onPress={handle.retry}>
           {t("common.actions.retry")}
         </Button>
       </>

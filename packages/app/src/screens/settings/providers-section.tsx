@@ -554,7 +554,7 @@ export function ProvidersSection({ serverId }: ProvidersSectionProps) {
     () => (
       <Button
         size="sm"
-        variant="outline"
+        variant="secondary"
         disabled={!config}
         onPress={openCustomProvider}
         testID="provider-add-custom"
@@ -635,7 +635,7 @@ export function ProvidersSection({ serverId }: ProvidersSectionProps) {
                 label={t("settings.providers.catalog.title")}
                 hint={t("settings.providers.catalog.hint")}
               >
-                <Button variant="outline" onPress={openCatalog} testID="provider-catalog-open">
+                <Button variant="secondary" onPress={openCatalog} testID="provider-catalog-open">
                   {t("settings.providers.catalog.action")}
                 </Button>
               </SettingsRow>

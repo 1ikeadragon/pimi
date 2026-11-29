@@ -1,3 +1,4 @@
+import { CONTENT_LINE_HEIGHT_RATIO } from "@/styles/theme";
 import type { StreamedTextProps } from "@pimi/plugin/client/ui";
 import { Text } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
@@ -17,6 +18,6 @@ const styles = StyleSheet.create((theme) => ({
     color: theme.colors.foreground,
     fontFamily: theme.fontFamily.ui,
     fontSize: theme.fontSize.content,
-    lineHeight: Math.round(theme.fontSize.content * 1.4),
+    lineHeight: Math.round(theme.fontSize.content * CONTENT_LINE_HEIGHT_RATIO),
   },
 }));

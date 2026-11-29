@@ -7,6 +7,7 @@ import { StyleSheet } from "react-native-unistyles";
 import { resolveInlineComposerCapacity } from "./internal/capacity";
 import { useFullscreenSlotFrame } from "./internal/fullscreen";
 import { useIsCompactFormFactor } from "@/constants/layout";
+import { isWeb } from "@/constants/platform";
 import { HEADER_INNER_HEIGHT } from "@/constants/layout";
 
 interface ComposerDockProps {
@@ -62,6 +63,7 @@ export function ComposerDock({
           fullscreen ? [styles.fullscreenComposer, fullscreenFrame] : [styles.composer, constraint]
         }
       >
+        {fullscreen ? null : <View pointerEvents="none" style={styles.fade} />}
         {composer}
       </View>
       {overlay}
@@ -73,6 +75,19 @@ const styles = StyleSheet.create((theme) => ({
   surface: { flex: 1, overflow: "hidden" },
   content: { flex: 1, justifyContent: "flex-end" },
   composer: { width: "100%", flexShrink: 1, paddingBottom: theme.spacing[4] },
+  // Text does not end on a hard edge above the composer.
+  fade: {
+    position: "absolute",
+    top: -28,
+    left: 0,
+    right: 0,
+    height: 28,
+    ...(isWeb
+      ? ({
+          backgroundImage: `linear-gradient(to bottom, transparent, ${theme.colors.surfaceWorkspace})`,
+        } as object)
+      : {}),
+  },
   // Fixed, not absolute: a touch pan that starts inside an overflow-hidden ancestor
   // never reaches the zoomed visual viewport, while a fixed box chains to the viewport
   // directly. React Native Web renders `fixed`; React Native's style type omits it.

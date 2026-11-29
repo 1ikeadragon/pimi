@@ -234,7 +234,7 @@ function CheckRow({
           </View>
         </PressHighlight>
         {failing ? (
-          <Button size="sm" variant="outline" onPress={fix} testID={`review-fix-${check.key}`}>
+          <Button size="sm" variant="secondary" onPress={fix} testID={`review-fix-${check.key}`}>
             {t("reviewScreen.checkList.fixThis")}
           </Button>
         ) : null}

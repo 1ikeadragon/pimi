@@ -69,7 +69,7 @@ export function AttackAccess({ attack }: { attack: AttackAccessController }) {
       {sawScreenMissing || !screen ? (
         <View style={styles.reopen}>
           <Text style={styles.note}>{t("attack.access.reopenNote")}</Text>
-          <Button variant="outline" size="sm" onPress={reopenPimi} testID="attack-access-reopen">
+          <Button variant="secondary" size="sm" onPress={reopenPimi} testID="attack-access-reopen">
             {t("attack.access.reopen")}
           </Button>
         </View>
@@ -100,7 +100,7 @@ function AccessRow({
           label={granted ? t("attack.access.granted") : t("attack.access.missing")}
         />
         {granted ? null : (
-          <Button variant="outline" size="sm" onPress={onOpen}>
+          <Button variant="secondary" size="sm" onPress={onOpen}>
             {t("attack.access.openSettings")}
           </Button>
         )}

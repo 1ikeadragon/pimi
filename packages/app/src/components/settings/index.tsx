@@ -228,7 +228,7 @@ export function SettingsAction({
 }: SettingsActionProps & AppRowExtras) {
   return (
     <SettingsRow {...row}>
-      <Button variant="outline" onPress={onPress} disabled={disabled}>
+      <Button variant="secondary" onPress={onPress} disabled={disabled}>
         {actionLabel}
       </Button>
     </SettingsRow>

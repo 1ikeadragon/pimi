@@ -29,6 +29,7 @@ import { openExternalUrl } from "@/utils/open-external-url";
 import { copyToClipboard } from "@/utils/copy-to-clipboard";
 import { PrBadge } from "@/components/sidebar-workspace-list";
 import { useIsCompactFormFactor } from "@/constants/layout";
+import { useActiveWorkspaceSelection } from "@/stores/navigation-active-workspace-store";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { useHosts } from "@/runtime/host-runtime";
 import {
@@ -58,13 +59,17 @@ export function WorkspaceHoverCard({
 }: PropsWithChildren<WorkspaceHoverCardProps>): ReactNode {
   const { t } = useTranslation();
   const isCompact = useIsCompactFormFactor();
+  // The open chat is the one on screen: a card beside it would only cover the chat.
+  const active = useActiveWorkspaceSelection();
+  const selected =
+    active?.serverId === workspace.serverId && active.workspaceId === workspace.workspaceId;
 
   if (isCompact) {
     return children;
   }
 
   return (
-    <HoverCard disabled={isDragging || disabled}>
+    <HoverCard disabled={isDragging || disabled || selected} openDelayMs={700}>
       <HoverCardTrigger>{children}</HoverCardTrigger>
       <HoverCardContent
         placement="right"

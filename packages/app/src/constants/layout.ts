@@ -7,7 +7,7 @@ import { isWeb } from "@/constants/platform";
 export const FOOTER_HEIGHT = 75;
 
 // A bar of icon buttons: touch-sized it is one touch target tall, like an iOS navigation bar.
-const BAR_HEIGHT = { touch: TOUCH_TARGET, pointer: 36 };
+const BAR_HEIGHT = { touch: TOUCH_TARGET, pointer: 40 };
 
 // Shared header inner height from `md` up (excluding safe area insets and border).
 // Used by both agent header (ScreenHeader) and explorer sidebar header
@@ -23,7 +23,7 @@ export const COMPACT_CONTENT_WIDTH = 500;
 
 // Settings navigation can shrink below its preferred width to preserve the detail
 // minimum. Both targets must fit before Settings shares width with app navigation.
-export const SETTINGS_DESKTOP_SIDEBAR_WIDTH = 320;
+export const SETTINGS_DESKTOP_SIDEBAR_WIDTH = 232;
 export const SETTINGS_DESKTOP_DETAIL_MIN_WIDTH = 400;
 export const SETTINGS_DESKTOP_SPLIT_MIN_WIDTH =
   SETTINGS_DESKTOP_SIDEBAR_WIDTH + SETTINGS_DESKTOP_DETAIL_MIN_WIDTH;

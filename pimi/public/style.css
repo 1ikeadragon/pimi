@@ -1,28 +1,28 @@
 /* Keep the product tint in the surrounding chrome. Work surfaces use solid colors. */
 :root {
   color-scheme: light dark;
-  --background: light-dark(#faf7f6, #232224);
-  --canvas: light-dark(#fffdfc, #262527);
-  --surface: light-dark(#faf6f5, #29282b);
-  --sidebar: light-dark(#f6efef, #242325);
-  --toolbar: light-dark(#fffcfbad, #242325);
-  --raised: light-dark(#f0e8e8, #2e2c30);
-  --hover: light-dark(#eee4e5, #323034);
-  --selected: light-dark(#eddddf, #373338);
-  --line: light-dark(#e8dfe0, #302e32);
-  --control-line: light-dark(#d4c5c7, #4d484e);
-  --text: light-dark(#2c2529, #e9e5e8);
-  --muted: light-dark(#695c62, #b8b0b7);
-  --accent: light-dark(#382e33, #ccbdc3);
-  --accent-hover: light-dark(#51434a, #ded0d6);
-  --accent-text: light-dark(#fffafc, #322830);
-  --focus: light-dark(#825362, #e0adb9);
-  --green: light-dark(#246749, #9ed3b4);
+  --background: light-dark(#ffffff, #0e0e10);
+  --canvas: light-dark(#ffffff, #0e0e10);
+  --surface: light-dark(#f7f7f8, #111113);
+  --sidebar: light-dark(#f7f7f8, #0b0b0c);
+  --toolbar: light-dark(#ffffffe0, #0e0e10e0);
+  --raised: light-dark(#f1f1f3, #19191c);
+  --hover: light-dark(#e8e8eb, #26262a);
+  --selected: light-dark(#e8e8eb, #26262a);
+  --line: light-dark(#e9e9ec, #222226);
+  --control-line: light-dark(#d9d9de, #303035);
+  --text: light-dark(#17171a, #ececef);
+  --muted: light-dark(#5f5f67, #9a9aa2);
+  --accent: light-dark(#be185d, #f5c2e7);
+  --accent-hover: light-dark(#d62a73, #f9d6ef);
+  --accent-text: light-dark(#ffffff, #1e1118);
+  --focus: light-dark(#be185d, #f5c2e7);
+  --green: light-dark(#17834f, #3ecf8e);
   --amber: light-dark(#85450c, #eac17c);
   --blue: light-dark(#265eab, #a1bef0);
-  --wash: radial-gradient(ellipse at 86% 0%, light-dark(#edc5d0a8, transparent), transparent 74%);
-  --shadow: 0 8px 24px light-dark(#4a30301c, #0004);
-  --control-shadow: 0 1px 2px light-dark(#34262d12, #0003);
+  --wash: none;
+  --shadow: 0 8px 24px light-dark(#17171a1c, #0006);
+  --control-shadow: 0 1px 2px light-dark(#17171a12, #0003);
   --toolbar-height: 54px;
   --panel-radius: 16px;
   --control-radius: 9px;
@@ -37,6 +37,58 @@
 :root[data-appearance="light"],
 :root[data-appearance="paper"] {
   color-scheme: light;
+}
+
+:root[data-appearance="blush"] {
+  color-scheme: light;
+  --background: #faf7f6;
+  --canvas: #fffdfc;
+  --surface: #faf6f5;
+  --sidebar: #f6efef;
+  --toolbar: #fffcfbad;
+  --raised: #f0e8e8;
+  --hover: #eee4e5;
+  --selected: #eddddf;
+  --line: #e8dfe0;
+  --control-line: #d4c5c7;
+  --text: #2c2529;
+  --muted: #695c62;
+  --accent: #382e33;
+  --accent-hover: #51434a;
+  --accent-text: #fffafc;
+  --focus: #825362;
+  --green: #246749;
+  --amber: #85450c;
+  --blue: #265eab;
+  --wash: radial-gradient(ellipse at 86% 0%, #edc5d0a8, transparent 74%);
+  --shadow: 0 8px 24px #4a30301c;
+  --control-shadow: 0 1px 2px #34262d12;
+}
+
+:root[data-appearance="plum"] {
+  color-scheme: dark;
+  --background: #232224;
+  --canvas: #262527;
+  --surface: #29282b;
+  --sidebar: #242325;
+  --toolbar: #242325;
+  --raised: #2e2c30;
+  --hover: #323034;
+  --selected: #373338;
+  --line: #302e32;
+  --control-line: #4d484e;
+  --text: #e9e5e8;
+  --muted: #b8b0b7;
+  --accent: #ccbdc3;
+  --accent-hover: #ded0d6;
+  --accent-text: #322830;
+  --focus: #e0adb9;
+  --green: #9ed3b4;
+  --amber: #eac17c;
+  --blue: #a1bef0;
+  --wash: radial-gradient(ellipse at 86% 0%, transparent, transparent 74%);
+  --shadow: 0 8px 24px #0004;
+  --control-shadow: 0 1px 2px #0003;
 }
 
 :root[data-appearance="sakura"] {

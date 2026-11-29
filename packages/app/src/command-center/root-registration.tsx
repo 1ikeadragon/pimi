@@ -1,3 +1,4 @@
+import { TasksIcon as TasksGlyph } from "@/components/icons/tasks-icon";
 import { usesDesktopBindings } from "@/keyboard";
 import { useMemo } from "react";
 import { router, type Href } from "expo-router";
@@ -10,10 +11,9 @@ import {
   Home,
   Import,
   Keyboard,
-  ListChecks,
   PanelLeft,
   Plus,
-  Rocket,
+  Zap,
   Server,
   Settings,
 } from "lucide-react-native";
@@ -51,10 +51,10 @@ const ThemedFolderPlus = withUnistyles(FolderPlus, (theme) => ({
 const ThemedHistory = withUnistyles(History, (theme) => ({
   color: theme.colors.foregroundMuted,
 }));
-const ThemedRocket = withUnistyles(Rocket, (theme) => ({
+const ThemedZap = withUnistyles(Zap, (theme) => ({
   color: theme.colors.foregroundMuted,
 }));
-const ThemedListChecks = withUnistyles(ListChecks, (theme) => ({
+const ThemedTasksIcon = withUnistyles(TasksGlyph, (theme) => ({
   color: theme.colors.foregroundMuted,
 }));
 const ThemedKeyboard = withUnistyles(Keyboard, (theme) => ({
@@ -91,11 +91,11 @@ function HistoryIcon({ size }: CommandCenterIconProps) {
 }
 
 function AutomationsIcon({ size }: CommandCenterIconProps) {
-  return <ThemedRocket size={size} strokeWidth={2.2} />;
+  return <ThemedZap size={size} strokeWidth={2.2} />;
 }
 
 function TasksIcon({ size }: CommandCenterIconProps) {
-  return <ThemedListChecks size={size} strokeWidth={2.2} />;
+  return <ThemedTasksIcon size={size} strokeWidth={2.2} />;
 }
 
 function NewTaskIcon({ size }: CommandCenterIconProps) {

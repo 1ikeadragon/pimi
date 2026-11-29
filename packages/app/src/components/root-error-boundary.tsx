@@ -58,7 +58,7 @@ export function RootErrorFallback({ error, onReload }: RootErrorFallbackProps) {
   const isCompact = useIsCompactFormFactor();
 
   const reload = (
-    <Button variant="default" onPress={onReload} testID="root-error-boundary-reload">
+    <Button variant="primary" onPress={onReload} testID="root-error-boundary-reload">
       {t("common.actions.reload")}
     </Button>
   );

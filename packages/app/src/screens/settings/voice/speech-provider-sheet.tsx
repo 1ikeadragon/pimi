@@ -115,7 +115,7 @@ export function SpeechProviderSheet({
         </Button>
         <Button
           style={styles.footerButton}
-          variant="default"
+          variant="primary"
           onPress={submit}
           disabled={!state.canSave}
           loading={state.saving}
@@ -305,7 +305,7 @@ function LocalModelList({
       return (
         <SettingsCard>
           <SettingsRow label={t("settings.voice.models.loadError")} hint={error.message}>
-            <Button variant="outline" onPress={refresh}>
+            <Button variant="secondary" onPress={refresh}>
               {t("settings.voice.retry")}
             </Button>
           </SettingsRow>
@@ -475,7 +475,7 @@ function LocalModelRow({
   } else {
     control = (
       <Button
-        variant="outline"
+        variant="secondary"
         leftIcon={Download}
         onPress={download}
         accessibilityLabel={t("settings.voice.models.downloadAction", { label: model.label })}

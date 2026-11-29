@@ -780,7 +780,7 @@ function RestartDaemonCard({ host }: { host: HostProfile }) {
           <Text style={settingsStyles.rowHint}>{t("settings.host.daemon.restart.hint")}</Text>
         </View>
         <Button
-          variant="outline"
+          variant="secondary"
           leftIcon={restartIcon}
           onPress={handleRestart}
           disabled={isRestarting || !daemonClient || !isConnected}
@@ -798,7 +798,7 @@ function RestartDaemonCard({ host }: { host: HostProfile }) {
           </Text>
         </View>
         <Button
-          variant="outline"
+          variant="secondary"
           onPress={handleRestartAndCloseTerminals}
           disabled={isRestarting || !daemonClient || !isConnected}
           testID="host-page-restart-close-terminals-button"
@@ -976,7 +976,7 @@ function UpdateDaemonCard({ host }: { host: HostProfile }) {
           </Text>
         </View>
         <Button
-          variant="outline"
+          variant="secondary"
           leftIcon={updateIcon}
           onPress={handleUpdate}
           disabled={desktopManaged || isUpdating || !daemonClient || !isConnected}
@@ -1148,7 +1148,7 @@ function AppendSystemPromptCard({ serverId }: { serverId: string }) {
             </Text>
           </View>
           <Button
-            variant="outline"
+            variant="secondary"
             onPress={handleOpen}
             testID="host-page-append-system-prompt-edit"
           >
@@ -1185,7 +1185,7 @@ function AppendSystemPromptCard({ serverId }: { serverId: string }) {
               {t("settings.host.orchestration.systemPrompt.reset")}
             </Button>
             <Button
-              variant="default"
+              variant="primary"
               onPress={handleSave}
               disabled={!hasChanges || isSaving}
               testID="host-page-append-system-prompt-save"
@@ -1373,7 +1373,7 @@ function RemoveHostSection({
             </Text>
           </View>
           <Button
-            variant="outline"
+            variant="secondary"
             leftIcon={removeIcon}
             textStyle={destructiveTextStyle}
             onPress={handleOpenConfirm}
