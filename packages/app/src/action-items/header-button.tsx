@@ -1,6 +1,8 @@
 import { ActionItemsIcon } from "@/components/icons/action-items-icon";
 import { useCallback } from "react";
-import { withUnistyles } from "react-native-unistyles";
+import { Text, View } from "react-native";
+import { StyleSheet, withUnistyles } from "react-native-unistyles";
+import { useActionItems } from "@/action-items/use-action-items";
 import { ToolbarButton } from "@/components/ui/pane-content-toolbar";
 import { useDaemonConfig } from "@/hooks/use-daemon-config";
 import { useTranslation } from "@/i18n/use-translation";
@@ -14,16 +16,23 @@ const mutedMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted })
 export function ActionItemsHeaderButton({
   serverId,
   workspaceKey,
+  agentId,
 }: {
   serverId: string;
   workspaceKey: string | null;
+  agentId: string | null;
 }) {
   const { t } = useTranslation();
   const { config } = useDaemonConfig(serverId);
   const handlePress = useCallback(() => {
     openExplorerSidebarView({ isCompact: false, workspaceKey, view: "actionItems" });
   }, [workspaceKey]);
-  if (!workspaceKey || config?.metadataGeneration.actionItems === false) return null;
+  const featureOff = config?.metadataGeneration.actionItems === false;
+  const model = useActionItems({ serverId, agentId, active: !featureOff });
+  const items = model.state?.agentId === agentId ? model.state.items : [];
+  const openCount = items.filter((item) => !item.done).length;
+  const doneCount = items.length - openCount;
+  if (!workspaceKey || featureOff) return null;
   return (
     <ToolbarButton
       label={t("actionItems.label")}
@@ -31,6 +40,26 @@ export function ActionItemsHeaderButton({
       testID="workspace-action-items-button"
     >
       <ThemedActionItemsIcon size={16} uniProps={mutedMapping} />
+      {items.length > 0 ? (
+        <View style={styles.counts} testID="workspace-action-items-count">
+          <Text style={styles.count}>{openCount > 0 ? openCount : doneCount}</Text>
+          {openCount > 0 && doneCount > 0 ? <Text style={styles.done}>{doneCount}</Text> : null}
+        </View>
+      ) : null}
     </ToolbarButton>
   );
 }
+
+const styles = StyleSheet.create((theme) => ({
+  counts: { flexDirection: "row", alignItems: "center", gap: 4, marginLeft: 3 },
+  count: {
+    color: theme.colors.foregroundMuted,
+    fontSize: theme.fontSize.sm,
+    fontVariant: ["tabular-nums"],
+  },
+  done: {
+    color: theme.colors.foregroundExtraMuted,
+    fontSize: theme.fontSize.sm,
+    fontVariant: ["tabular-nums"],
+  },
+}));

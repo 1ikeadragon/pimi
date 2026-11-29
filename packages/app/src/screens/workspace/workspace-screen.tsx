@@ -3326,7 +3326,11 @@ function WorkspaceScreenContent({
     () => (
       <View style={styles.headerRight}>
         <PimiReviewButton serverId={normalizedServerId} workspaceId={normalizedWorkspaceId} />
-        <ActionItemsHeaderButton serverId={normalizedServerId} workspaceKey={persistenceKey} />
+        <ActionItemsHeaderButton
+          serverId={normalizedServerId}
+          workspaceKey={persistenceKey}
+          agentId={focusedPaneAgentId}
+        />
         <PluginHeaderButtons serverId={normalizedServerId} workspaceId={normalizedWorkspaceId} />
         {workspaceDescriptor && workspaceDescriptor.scripts.length > 0 ? (
           <WorkspaceScriptsButton
@@ -3370,6 +3374,7 @@ function WorkspaceScreenContent({
       normalizedServerId,
       normalizedWorkspaceId,
       persistenceKey,
+      focusedPaneAgentId,
       workspaceDirectory,
       activeFileLocation,
       liveTerminalIds,

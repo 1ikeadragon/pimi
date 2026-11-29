@@ -9,7 +9,7 @@ import { useActionItemsPreferences } from "@/action-items/preferences";
 import { useActionItems } from "@/action-items/use-action-items";
 import { ActionItemsContent } from "@/action-items/view";
 import { useRetainedPanelActive } from "@/components/retained-panel";
-import { ToolbarButton } from "@/components/ui/pane-content-toolbar";
+import { Button } from "@/components/ui/button";
 import { PressHighlight } from "@/components/ui/press-highlight";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { useDaemonConfig } from "@/hooks/use-daemon-config";
@@ -26,8 +26,6 @@ import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
 
 const ACTION_ITEMS_TAB_ID = buildDeterministicWorkspaceTabId({ kind: "action_items" });
 const ThemedActionItemsIcon = withUnistyles(ActionItemsIcon);
-const ThemedPin = withUnistyles(Pin);
-const ThemedCollapse = withUnistyles(ChevronsDownUp);
 const mutedMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
 
 /** True while the Explorer is on screen with Action items in front: the list is docked there. */
@@ -140,6 +138,7 @@ export function ActionItemsFloating({
 }): ReactElement | null {
   const { t } = useTranslation();
   if (floating.display === "none") return null;
+  const openCount = floating.items.filter((item) => !item.done).length;
   if (floating.display === "pill") return <Pill items={floating.items} onPress={floating.expand} />;
 
   return (
@@ -150,22 +149,24 @@ export function ActionItemsFloating({
             <Text style={styles.title} numberOfLines={1}>
               {t("actionItems.label")}
             </Text>
-            <ToolbarButton
-              label={t("actionItems.pin")}
+            <Text style={styles.count}>{t("actionItems.openCount", { count: openCount })}</Text>
+            <View style={styles.headerSpacer} />
+            <Button
+              variant="ghost"
+              size="xs"
+              leftIcon={Pin}
+              accessibilityLabel={t("actionItems.pin")}
               onPress={floating.pin}
-              compact
               testID="action-items-pin"
-            >
-              <ThemedPin size={14} uniProps={mutedMapping} />
-            </ToolbarButton>
-            <ToolbarButton
-              label={t("actionItems.collapse")}
+            />
+            <Button
+              variant="ghost"
+              size="xs"
+              leftIcon={ChevronsDownUp}
+              accessibilityLabel={t("actionItems.collapse")}
               onPress={floating.collapse}
-              compact
               testID="action-items-collapse"
-            >
-              <ThemedCollapse size={14} uniProps={mutedMapping} />
-            </ToolbarButton>
+            />
           </View>
           <ActionItemsContent
             serverId={floating.serverId}
@@ -212,7 +213,7 @@ function pillStyle({ hovered = false }: PressableStateCallbackType & { hovered?:
 }
 
 /** Width of the open card and the room the transcript leaves for it: card, its inset and a gap. */
-export const ACTION_ITEMS_CARD_WIDTH = 288;
+export const ACTION_ITEMS_CARD_WIDTH = 300;
 const CARD_WIDTH = ACTION_ITEMS_CARD_WIDTH;
 
 const styles = StyleSheet.create((theme) => ({
@@ -230,38 +231,43 @@ const styles = StyleSheet.create((theme) => ({
     width: CARD_WIDTH,
     flexShrink: 1,
     minHeight: 0,
-    borderRadius: theme.borderRadius.xl,
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: theme.colors.border,
     backgroundColor: theme.colors.surfaceRaised,
     overflow: "hidden",
-    ...theme.shadow.md,
+    ...theme.shadow.lg,
   },
   header: {
     flexDirection: "row",
     alignItems: "center",
-    gap: theme.spacing[1],
+    gap: 2,
+    height: 36,
     paddingLeft: theme.spacing[3],
-    paddingRight: theme.spacing[2],
-    paddingTop: theme.spacing[2],
+    paddingRight: 6,
   },
   title: {
-    flex: 1,
     color: theme.colors.foregroundMuted,
     fontSize: theme.fontSize.sm,
     fontWeight: theme.fontWeight.medium,
   },
+  count: {
+    marginLeft: theme.spacing[2],
+    color: theme.colors.foregroundExtraMuted,
+    fontSize: theme.fontSize.sm,
+    fontVariant: ["tabular-nums"],
+  },
+  headerSpacer: { flex: 1 },
   pill: {
     flexDirection: "row",
     alignItems: "center",
     gap: theme.spacing[1],
     paddingHorizontal: theme.spacing[2],
-    paddingVertical: theme.spacing[1],
-    borderRadius: theme.borderRadius.full,
+    height: 26,
+    borderRadius: 7,
     borderWidth: 1,
     borderColor: theme.colors.border,
     backgroundColor: theme.colors.surfaceRaised,
-    ...theme.shadow.sm,
   },
   pillHovered: { backgroundColor: theme.colors.surface2 },
   pillText: { color: theme.colors.foreground, fontSize: theme.fontSize.sm },
