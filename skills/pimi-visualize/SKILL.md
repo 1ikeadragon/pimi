@@ -13,7 +13,7 @@ Pimi chat renders these fenced code blocks inline in a reply. Pick the first blo
 4. mermaid only when none of the above can draw it.
 Pimi draws the first two in its own colors, fonts, and light and dark themes, at a readable size on a phone. Mermaid text comes out small.
 
-Hard rules: one idea per block. At most 12 boxes in a flow; split bigger ones into two blocks. At most 6 colors in a chart. Label both axes. Name boxes with the real names from the code. Give every flow edge a short label that says what moves along it. Never set colors, fonts, or sizes. Write plain text in every label.
+Hard rules: one idea per block. At most 12 boxes in a flow; split bigger ones into two blocks. At most 6 colors in a chart. Label both axes. Name boxes with the real names from the code. Give every flow edge a label of at most 3 words that says what moves along it; put longer notes in the box detail. Never set colors, fonts, or sizes. Write plain text in every label.
 
 Which view to use:
 - Flow (what happens, step by step): a flow with kind on each box. Use "user", "agent", "service", "data", "code" so the boxes get icons and colors.

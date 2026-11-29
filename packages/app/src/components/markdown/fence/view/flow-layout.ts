@@ -28,6 +28,8 @@ const WORD_OVERHANG = 3;
 const EDGE_LABEL_FONT_SIZE = 12;
 const EDGE_LABEL_CHARACTER_WIDTH = 6.8;
 const EDGE_LABEL_HEIGHT = 18;
+/** An edge label longer than about 28 characters is cut with an ellipsis so one label cannot widen the flow. */
+const MAX_EDGE_LABEL_WIDTH = 28 * EDGE_LABEL_CHARACTER_WIDTH;
 const EDGE_LABEL_PADDING = 8;
 const RANK_GAP: Record<FlowDirection, number> = { right: 40, down: 32 };
 /** Between two stages: both bands' padding, the next band's header when it sits on this axis. */
@@ -547,7 +549,10 @@ function layoutFlow(flow: FlowNode, direction: FlowDirection, textWidths: readon
   const edges = flow.edges.map(({ from, to, label }) => ({
     from: ids.get(from) ?? 0,
     to: ids.get(to) ?? 0,
-    label,
+    label:
+      label === undefined
+        ? undefined
+        : truncate(label, MAX_EDGE_LABEL_WIDTH, EDGE_LABEL_CHARACTER_WIDTH),
   }));
   const back = backEdges(flow.nodes.length, edges);
   const forward = edges.map(({ from, to }, index): [number, number] =>
