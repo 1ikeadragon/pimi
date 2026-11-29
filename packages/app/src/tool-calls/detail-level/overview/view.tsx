@@ -115,6 +115,7 @@ export const OverviewToolCallGroupView = memo(function OverviewToolCallGroupView
           icon={ListCollapse}
           verb={aggregateSummary}
           diffStat={header.diffStat}
+          failedText={header.failed}
           chevronLeading
           state={group.isLoading ? "running" : "idle"}
           isExpanded={false}
@@ -135,6 +136,7 @@ export const OverviewToolCallGroupView = memo(function OverviewToolCallGroupView
         icon={ListCollapse}
         verb={aggregateSummary}
         diffStat={header.diffStat}
+        failedText={header.failed}
         chevronLeading
         state={group.isLoading ? "running" : "idle"}
         isExpanded={expanded}
