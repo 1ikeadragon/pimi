@@ -28,6 +28,7 @@ import {
   PIMI_APPEARANCE_THEMES,
   REGISTERED_THEMES,
   THEME_TO_UNISTYLES,
+  themeDefaultSkin,
 } from "@/styles/theme";
 import { applyAppearance } from "./apply";
 import { PLUGIN_BACKDROP_APPEARANCE } from "./active-backdrop";
@@ -140,6 +141,8 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
           contentMaxWidth: settings.contentMaxWidth,
         }),
         syntaxTheme: settings.syntaxTheme,
+        skin: settings.skin,
+        themeSkin: themeDefaultSkin(UnistylesRuntime.themeName),
       });
       setHasAppliedAppearance(true);
     };
@@ -163,6 +166,7 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
     settings.codeFontSize,
     settings.contentMaxWidth,
     settings.syntaxTheme,
+    settings.skin,
   ]);
 
   const select = useCallback(
