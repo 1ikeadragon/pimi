@@ -335,12 +335,13 @@ function pickRelayPatch(
 }
 
 function pickMetadataGenerationPatch(metadata: MutableDaemonConfigPatch["metadataGeneration"]) {
-  const { providers, features, autoNaming, actionItems } = metadata ?? {};
+  const { providers, features, autoNaming, actionItems, promptSuggestions } = metadata ?? {};
   return providers !== undefined ||
     features !== undefined ||
     autoNaming !== undefined ||
-    actionItems !== undefined
-    ? { providers, features, autoNaming, actionItems }
+    actionItems !== undefined ||
+    promptSuggestions !== undefined
+    ? { providers, features, autoNaming, actionItems, promptSuggestions }
     : undefined;
 }
 

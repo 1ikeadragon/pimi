@@ -524,6 +524,10 @@ export const en = {
       fallback: "Message...",
       terminal: "Prompt",
     },
+    suggestion: {
+      tab: "Tab",
+      use: "Use suggested prompt: {{prompt}}",
+    },
     input: {
       accessibilityLabel: "Message agent...",
       terminalAccessibilityLabel: "Terminal prompt",
@@ -4318,6 +4322,9 @@ export const en = {
       actionItems: "Action items",
       actionItemsHint:
         "Keep a list of what each chat is checking. After each turn of a chat you are working in, the chat's own provider reads the new messages with its small model. A model you choose for Action items is used instead",
+      promptSuggestions: "Prompt suggestions",
+      promptSuggestionsHint:
+        "Suggest your next prompt in the empty composer, learned from what you usually ask in the project. Press Tab or tap it to use it. After each turn the chat's own provider reads your recent prompts and the end of the reply with its small model. A model you choose for Prompt suggestions is used instead",
       automatic: "Automatic",
       preferred: "Manual",
       automaticHint: "Pimi picks a fast available model",
@@ -4348,6 +4355,7 @@ export const en = {
         handoff: "Provider switch summary",
         actionItems: "Action items",
         recap: "Recap",
+        promptSuggestions: "Prompt suggestions",
       },
     },
     voice: {

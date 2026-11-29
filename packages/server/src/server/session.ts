@@ -806,6 +806,7 @@ export class Session {
   private readonly actionItemsService: ActionItemsService | undefined;
   private readonly actionItemsSession: ActionItemsSession | null;
   private unsubscribeActionItems: (() => void) | null = null;
+  private unsubscribeNextPrompt: (() => void) | null = null;
   private readonly automationService: AutomationService;
   private readonly eventSubscriptions = new Map<
     string,
@@ -838,6 +839,7 @@ export class Session {
   private unsubscribeVault: (() => void) | null = null;
   private readonly flowSession: FlowSession;
   private readonly promptSession: PromptSession;
+  private readonly nextPrompts: PromptService["nextPrompt"];
   private readonly attackSession: AttackSession;
   private readonly providerCatalogSession: ProviderCatalogSession;
   private readonly usageSession: UsageSession;
@@ -1067,6 +1069,7 @@ export class Session {
       promptService,
       logger: this.sessionLogger,
     });
+    this.nextPrompts = promptService.nextPrompt;
     this.taskService = options.taskService ?? null;
     this.taskSession = this.createTaskSession(options);
     this.actionItemsService = options.actionItemsService;
@@ -1867,6 +1870,7 @@ export class Session {
       this.unsubscribeActionItems?.();
       this.unsubscribeActionItems = null;
     }
+    this.syncNextPromptSubscription();
     this.syncVaultSubscription();
     if (this.wantsEvent("status.automation_drafts_changed"))
       this.unsubscribeAutomationDrafts ??= this.automationService.onDraftsChanged(() => {
@@ -1876,6 +1880,17 @@ export class Session {
       this.unsubscribeAutomationDrafts?.();
       this.unsubscribeAutomationDrafts = null;
     }
+  }
+
+  private syncNextPromptSubscription(): void {
+    if (this.wantsEvent("prompt.next.update")) {
+      this.unsubscribeNextPrompt ??= this.nextPrompts.onChanged((next) => {
+        this.emit({ type: "prompt.next.update", payload: next });
+      });
+      return;
+    }
+    this.unsubscribeNextPrompt?.();
+    this.unsubscribeNextPrompt = null;
   }
 
   private syncVaultSubscription(): void {
@@ -9476,6 +9491,8 @@ export class Session {
     this.unsubscribeTasks = null;
     this.unsubscribeActionItems?.();
     this.unsubscribeActionItems = null;
+    this.unsubscribeNextPrompt?.();
+    this.unsubscribeNextPrompt = null;
     this.unsubscribeWorkspaceMutations?.();
     this.unsubscribeWorkspaceMutations = null;
     this.agentUpdates.dispose();
@@ -9557,7 +9574,9 @@ function attackEventCategory(message: SessionOutboundMessage): SessionEventSubsc
 }
 
 function featureEventCategory(message: SessionOutboundMessage): SessionEventSubscription | null {
-  if (message.type === "agent.action_items.update") return message.type;
+  if (message.type === "agent.action_items.update" || message.type === "prompt.next.update") {
+    return message.type;
+  }
   return attackEventCategory(message);
 }
 

@@ -1,10 +1,10 @@
 import { useCallback, useSyncExternalStore } from "react";
 import { Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
-import type { PromptSuggestion } from "@pimi/protocol/prompt/types";
 import { Button } from "@/components/ui/button";
 import type { ComposerTextSource } from "@/composer/text-source";
 import { useTranslation } from "@/i18n/use-translation";
+import { usePromptSuggestionsEnabled } from "./use-next-prompt";
 import { usePromptSuggestions } from "./use-prompt-suggestions";
 
 // How many phrases sit under the composer. A layout choice: three outline pills fit one row at the
@@ -16,6 +16,10 @@ interface PromptSuggestionChipsProps {
   projectId: string | null;
   textSource: ComposerTextSource;
   hasAttachments: boolean;
+  /** What the host learned this project's chats open with. Shown in place of the exact repeats. */
+  starters: readonly string[];
+  /** False while the starters are still loading, so the two lists never swap on screen. */
+  startersSettled: boolean;
   /** A terminal launch has no chat to start, so there is nothing to suggest. */
   isTerminalLaunch: boolean;
   /** The composer covers the screen, leaving no room under it. */
@@ -31,6 +35,8 @@ interface PromptSuggestionChipsProps {
 export function PromptSuggestionChips({
   serverId,
   projectId,
+  starters,
+  startersSettled,
   textSource,
   hasAttachments,
   isTerminalLaunch,
@@ -43,18 +49,30 @@ export function PromptSuggestionChips({
     () => textSource.getSnapshot().trim().length === 0,
     () => textSource.getSnapshot().trim().length === 0,
   );
+  const settingOn = usePromptSuggestionsEnabled(serverId);
   const suggestions = usePromptSuggestions({
     serverId,
     projectId,
     position: "first",
     limit: MAX_SUGGESTION_CHIPS,
-    enabled: !isTerminalLaunch,
+    // Exact repeats fill in only until the host has learned the project's habits.
+    enabled: settingOn && !isTerminalLaunch && startersSettled && starters.length === 0,
   });
   const refetch = suggestions.refetch;
   const retry = useCallback(() => void refetch(), [refetch]);
 
-  const isHidden = !isEmpty || hasAttachments || isTerminalLaunch || isComposerFullscreen;
-  if (isHidden || !projectId) return null;
+  const isHidden =
+    !settingOn || !isEmpty || hasAttachments || isTerminalLaunch || isComposerFullscreen;
+  if (isHidden || !projectId || !startersSettled) return null;
+  if (starters.length > 0) {
+    return (
+      <View style={styles.row} testID="prompt-starter-chips">
+        {starters.slice(0, MAX_SUGGESTION_CHIPS).map((text) => (
+          <TextChip key={text} text={text} onPick={onPick} />
+        ))}
+      </View>
+    );
+  }
   if (suggestions.isError) {
     return (
       <View style={styles.row} testID="prompt-suggestion-error">
@@ -71,20 +89,14 @@ export function PromptSuggestionChips({
   return (
     <View style={styles.row} testID="prompt-suggestion-chips">
       {suggestions.data.map((suggestion) => (
-        <SuggestionChip key={suggestion.key} suggestion={suggestion} onPick={onPick} />
+        <TextChip key={suggestion.key} text={suggestion.text} onPick={onPick} />
       ))}
     </View>
   );
 }
 
-function SuggestionChip({
-  suggestion,
-  onPick,
-}: {
-  suggestion: PromptSuggestion;
-  onPick: (text: string) => void;
-}) {
-  const pick = useCallback(() => onPick(suggestion.text), [onPick, suggestion.text]);
+function TextChip({ text, onPick }: { text: string; onPick: (text: string) => void }) {
+  const pick = useCallback(() => onPick(text), [onPick, text]);
   return (
     <Button
       variant="secondary"
@@ -93,7 +105,7 @@ function SuggestionChip({
       style={styles.chip}
       testID="prompt-suggestion-chip"
     >
-      {suggestion.text}
+      {text}
     </Button>
   );
 }

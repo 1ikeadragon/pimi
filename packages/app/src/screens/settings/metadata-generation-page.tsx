@@ -30,6 +30,7 @@ const FEATURE_ROWS: readonly PimiModelFeature[] = [
   "handoff",
   "actionItems",
   "recap",
+  "promptSuggestions",
 ];
 
 export function MetadataGenerationPage({ serverId }: { serverId: string }) {
@@ -94,6 +95,11 @@ export function MetadataGenerationPage({ serverId }: { serverId: string }) {
   const handleAutoNaming = useCallback((autoNaming: boolean) => void save({ autoNaming }), [save]);
   const handleActionItems = useCallback(
     (actionItems: boolean) => void save({ actionItems }),
+    [save],
+  );
+
+  const handlePromptSuggestions = useCallback(
+    (promptSuggestions: boolean) => void save({ promptSuggestions }),
     [save],
   );
 
@@ -173,6 +179,19 @@ export function MetadataGenerationPage({ serverId }: { serverId: string }) {
               onValueChange={handleActionItems}
               accessibilityLabel={t("settings.metadataGeneration.actionItems")}
               testID="metadata-generation-action-items"
+            />
+          </SettingsRow>
+          <SettingsRow
+            settingId="metadata.promptSuggestions"
+            label={t("settings.metadataGeneration.promptSuggestions")}
+            hint={t("settings.metadataGeneration.promptSuggestionsHint")}
+          >
+            <Switch
+              value={config.metadataGeneration.promptSuggestions}
+              disabled={isSaving}
+              onValueChange={handlePromptSuggestions}
+              accessibilityLabel={t("settings.metadataGeneration.promptSuggestions")}
+              testID="metadata-generation-prompt-suggestions"
             />
           </SettingsRow>
         </SettingsCard>

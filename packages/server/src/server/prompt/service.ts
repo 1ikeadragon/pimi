@@ -17,6 +17,7 @@ import {
   suggestionDismissalId,
   type SuggestionDismissal,
 } from "./store.js";
+import type { NextPromptService } from "./next-prompt.js";
 import { computeSuggestions, type SuggestionSources } from "./suggestions.js";
 
 export class PromptNotFoundError extends Error {
@@ -55,6 +56,8 @@ export interface PromptServiceOptions {
   listFlowNames: () => Promise<string[]>;
   // The chat history suggestions are read from.
   suggestionSources: SuggestionSources;
+  /** The model-written suggestion of each chat and the habit list of each project. */
+  nextPrompt: NextPromptService;
 }
 
 function now(): string {
@@ -73,6 +76,7 @@ export class PromptService {
   private readonly store: SqlRecordStore<SavedPrompt>;
   private readonly dismissals: SqlRecordStore<SuggestionDismissal>;
   private readonly suggestionSources: SuggestionSources;
+  readonly nextPrompt: NextPromptService;
   private readonly listFlowNames: () => Promise<string[]>;
   // Name uniqueness spans records, so writes run one at a time.
   private readonly mutate = pLimit(1);
@@ -86,6 +90,7 @@ export class PromptService {
       database: options.database,
       logger: options.logger.child({ module: "prompt-service" }),
     });
+    this.nextPrompt = options.nextPrompt;
     this.suggestionSources = options.suggestionSources;
     this.listFlowNames = options.listFlowNames;
   }
