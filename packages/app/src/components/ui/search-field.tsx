@@ -98,14 +98,14 @@ const styles = StyleSheet.create((theme) => ({
     maxWidth: SEARCH_FIELD_MAX_WIDTH,
     paddingVertical: theme.spacing[1.5],
     paddingHorizontal: theme.spacing[3],
-    borderRadius: theme.borderRadius.md,
-    backgroundColor: theme.colors.surface1,
+    borderRadius: theme.borderRadius.md + 1,
+    backgroundColor: theme.colors.surface2,
     borderWidth: theme.borderWidth[1],
     borderColor: theme.colors.border,
   },
   fieldFocused: {
     borderColor: theme.colors.borderAccent,
-    backgroundColor: theme.colors.surface2,
+    backgroundColor: theme.colors.surface1,
   },
   input: {
     flex: 1,
