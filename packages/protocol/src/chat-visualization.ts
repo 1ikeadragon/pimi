@@ -1,7 +1,12 @@
 import { PIMI_ARTIFACT_FENCE } from "./chat-artifact.js";
 import { PIMI_HTML_FENCE, PIMI_HTML_VARIABLES } from "./chat-html.js";
 import { PIMI_VEGA_FENCE } from "./chat-vega.js";
-import { PIMI_VIEW_FENCE, VIEW_NODE_FIELDS, VIEW_TONES } from "./chat-view.js";
+import {
+  FLOW_EDGE_LABEL_MAX_CHARACTERS,
+  PIMI_VIEW_FENCE,
+  VIEW_NODE_FIELDS,
+  VIEW_TONES,
+} from "./chat-view.js";
 
 /**
  * Agents are not taught the chart node (a chart is a pimi-vega block) or the table node (a table
@@ -16,7 +21,7 @@ const TAUGHT_NODE_FIELDS = Object.entries(VIEW_NODE_FIELDS).filter(
 export const PIMI_VISUALIZATION_GUIDE_TOOL = "get_pimi_visualization_guide";
 
 function brief(formats: string): string {
-  return `Pimi chat renders ${PIMI_VEGA_FENCE}, ${PIMI_VIEW_FENCE}, ${PIMI_HTML_FENCE} and mermaid fenced blocks inline in a reply. To show a chart, diagram, or interactive visual, write one in the reply, not a project file unless the user asks for a file. For any diagram (flow, steps, decision tree, repo layout, what runs where, sequence) write a pimi-view block, not mermaid. For a chart of numbers write pimi-vega. Use pimi-html only for something to click, and mermaid only when pimi-view cannot draw it; ${formats} for the formats first.`;
+  return `Pimi chat renders ${PIMI_VEGA_FENCE}, ${PIMI_VIEW_FENCE}, ${PIMI_HTML_FENCE} and mermaid fenced blocks inline in a reply. To show a chart, diagram, or interactive visual, write one in the reply, not a project file unless the user asks for a file. For any diagram (flow, steps, decision tree, repo layout, what runs where, sequence) write a pimi-view block, not mermaid. For a chart of numbers write pimi-vega. Use pimi-html only for something to click, and mermaid only for a gantt, ER, or class diagram. Before you write the first block, ${formats} for the formats.`;
 }
 
 /** For providers that read the bundled pimi-visualize skill, whose SKILL.md holds the formats. */
@@ -78,7 +83,7 @@ const DECISION_EXAMPLE = example(PIMI_VIEW_FENCE, {
       { id: "f", label: "Keep as a plain argument", kind: "step" },
     ],
     edges: [
-      { from: "a", to: "b" },
+      { from: "a", to: "b", label: "check" },
       { from: "b", to: "c", label: "yes" },
       { from: "b", to: "f", label: "no" },
       { from: "c", to: "d", label: "yes" },
@@ -110,7 +115,7 @@ const INFRA_EXAMPLE = example(PIMI_VIEW_FENCE, {
     edges: [
       { from: "app", to: "daemon", label: "WebSocket" },
       { from: "daemon", to: "relay", label: "outbound TLS" },
-      { from: "relay", to: "queue" },
+      { from: "relay", to: "queue", label: "wake request" },
     ],
   },
 });
@@ -156,18 +161,22 @@ const VEGA_EXAMPLE = example(PIMI_VEGA_FENCE, {
 export const PIMI_VISUALIZATION_INSTRUCTIONS = [
   "Pimi chat renders these fenced code blocks inline in a reply. Pick the first block in this list that fits.",
   "",
-  `1. ${PIMI_VIEW_FENCE} for any diagram or layout: a flow, steps, a state machine, a decision tree, a sequence of calls, how a repo is organised, what runs where, metrics, progress.`,
+  `1. ${PIMI_VIEW_FENCE} for any diagram (flow, steps, state machine, decision tree, sequence of calls, repo tree, what runs where) and a row of numbers or progress bars.`,
   `2. ${PIMI_VEGA_FENCE} for charts of numbers: line, bar, area, scatter, pie.`,
   `3. ${PIMI_HTML_FENCE} only when the reader must click, type, or drag.`,
-  "4. mermaid only when none of the above can draw it.",
+  "4. mermaid only for a diagram pimi-view has no node for: a gantt chart, an ER diagram, a class diagram.",
   "Pimi draws the first two in its own colors, fonts, and light and dark themes, at a readable size on a phone. Mermaid text comes out small.",
   "",
-  `Hard rules: one idea per block. At most 12 boxes in a flow; split bigger ones into two blocks. At most 6 colors in a chart. Label both axes. Name boxes with the real names from the code. Give every flow edge a label of at most 3 words that says what moves along it; put longer notes in the box detail. Leave out direction on a flow, except "down" for a decision tree: Pimi picks the direction that fits the width. Never set colors, fonts, or sizes. Write plain text in every label.`,
+  "Hard rules:",
+  `- Flows: at most 12 boxes; split a bigger one into two blocks. Name boxes with the real names from the code. Give every edge a label of at most 3 words that says what moves along it. A label over ${FLOW_EDGE_LABEL_MAX_CHARACTERS} characters is cut off, and a phone cuts sooner, so put longer notes in the box detail.`,
+  "- Sequences: at most 5 participants. A phone gives each one about 60 px, room for one short word.",
+  "- Charts: at most 6 series. Label both axes.",
+  "- All blocks: One diagram or one chart per block. Never set colors, fonts, or sizes. Write plain text in every label.",
   "",
-  "Which view to use:",
+  "Which view to use (the full list of nodes is below):",
   `- Flow (what happens, step by step): a flow with kind on each box. Use "user", "agent", "service", "data", "code" so the boxes get icons and colors.`,
-  "- Decision tree or logic: a flow with direction down. Use kind decision for each question box, and label each edge from it yes or no.",
-  "- Repo explainer (files, modules, entry points): a tree. Put what each item is for in detail. Use a flow with edges only when the point is which package depends on which.",
+  '- Decision tree or logic: a flow with direction "down". Use kind decision for each question box, and label each edge from it yes or no.',
+  "- Repo explainer (files, modules, entry points): for a repo or folder layout use a tree. Put what each item is for in detail. Use a flow with edges only when the point is which package depends on which.",
   "- Infra or architecture (services, queues, databases, networks): a flow with lanes. One lane per place something runs (phone, your machine, cloud). Edges that cross lanes are the network calls.",
   "- Calls between things over time: a sequence.",
   "",
