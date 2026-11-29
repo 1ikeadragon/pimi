@@ -10,6 +10,7 @@ import {
   CodeXml,
   Database,
   FileText,
+  GitBranch,
   Globe,
   KeyRound,
   Layers,
@@ -56,7 +57,7 @@ const SIDE_ICON = 16;
 const TOP_ICON = 13;
 
 /** Each kind takes one of the identity hues, at the status band's lightness for the theme. */
-const KIND_HUE: Record<FlowKind, IdentityColorName | null> = {
+export const KIND_HUE: Record<FlowKind, IdentityColorName | null> = {
   step: null,
   user: "sky",
   agent: "violet",
@@ -68,9 +69,10 @@ const KIND_HUE: Record<FlowKind, IdentityColorName | null> = {
   code: "indigo",
   external: "pink",
   secret: "red",
+  decision: "amber",
 };
 
-const KIND_ICON: Record<FlowKind, LucideIcon> = {
+export const KIND_ICON: Record<FlowKind, LucideIcon> = {
   step: CircleDot,
   user: User,
   agent: Bot,
@@ -82,6 +84,7 @@ const KIND_ICON: Record<FlowKind, LucideIcon> = {
   code: CodeXml,
   external: Globe,
   secret: KeyRound,
+  decision: GitBranch,
 };
 
 /** A plain step that carries a tone shows the tone's icon. */

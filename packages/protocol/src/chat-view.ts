@@ -28,6 +28,7 @@ const flowKindSchema = z.enum([
   "code",
   "external",
   "secret",
+  "decision",
 ]);
 
 function hasDistinctNames(series: readonly { name: string }[]): boolean {
@@ -191,6 +192,27 @@ const badgeSchema = z.object({
 
 const flowTextSchema = text();
 
+interface TreeItem {
+  label: string;
+  detail?: string;
+  kind?: z.infer<typeof flowKindSchema>;
+  children?: TreeItem[];
+}
+
+const treeItemSchema: z.ZodType<TreeItem> = z.lazy(() =>
+  z.object({
+    label: flowTextSchema,
+    detail: text().optional(),
+    kind: flowKindSchema.optional(),
+    children: z.array(treeItemSchema).min(1).optional(),
+  }),
+);
+
+const treeSchema = z.object({
+  type: z.literal("tree"),
+  items: z.array(treeItemSchema).min(1),
+});
+
 interface FlowShape {
   lanes?: { id: string }[];
   nodes: { id: string; lane?: string }[];
@@ -330,6 +352,7 @@ const leafSchemas = [
   badgeSchema,
   flowSchema,
   sequenceSchema,
+  treeSchema,
 ] as const;
 
 type LeafNode = z.infer<(typeof leafSchemas)[number]>;
@@ -395,6 +418,8 @@ export type ChartNode = z.infer<typeof chartSchema>;
 export type ChartKind = ChartNode["kind"];
 export type FlowNode = z.infer<typeof flowSchema>;
 export type FlowKind = z.infer<typeof flowKindSchema>;
+export type TreeNode = z.infer<typeof treeSchema>;
+export type TreeItemNode = TreeItem;
 export type SequenceNode = z.infer<typeof sequenceSchema>;
 export type ChatView = z.infer<typeof viewSchema>;
 
@@ -414,6 +439,7 @@ export const VIEW_NODE_FIELDS: Record<ViewNodeType, string> = {
   text: 'content; optional tone, emphasis "normal", "strong" or "subtle"',
   badge: "label; optional tone",
   flow: `nodes [{id, label, optional detail, lane, kind, tone}], edges [{from, to, optional label}] naming node ids; optional direction "right" or "down" (kept as written; when omitted Pimi picks one from the shape of the graph), lanes [{id, label}]. A kind is one of ${flowKindSchema.options.join(", ")}. Cycles are allowed; an edge from a node to itself is not`,
+  tree: `items [{label, optional detail, kind, children}] nested as deep as needed: a folder or module tree. A kind is one of ${flowKindSchema.options.join(", ")}`,
   sequence: `participants [{id, label}] in column order, steps in time order. A step is a message {from, to, label, optional reply (true draws a dashed return arrow), tone}, a note {note}, or a group {group, steps}: a labelled frame around a loop, an optional part, or one branch of an alternative. from and to name participant ids and may be the same participant`,
 };
 export const VIEW_TONES = toneSchema.options;
