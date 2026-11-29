@@ -9,6 +9,8 @@ export interface AgentBackgroundWorkInput {
   canStop?: boolean;
   /** The provider can read this item's output through `readBackgroundWorkOutput`. */
   hasOutput?: boolean;
+  /** The job's real start time when the provider knows it; otherwise the first time it is listed. */
+  startedAt?: string;
 }
 
 export interface AgentBackgroundWorkItem extends AgentBackgroundWorkInput {
@@ -46,7 +48,7 @@ export class AgentBackgroundWorkStore {
         ...(input.canStop
           ? { canStop: true, stopToken: previousById.get(input.id)?.stopToken ?? randomUUID() }
           : {}),
-        startedAt: previousById.get(input.id)?.startedAt ?? timestamp,
+        startedAt: input.startedAt ?? previousById.get(input.id)?.startedAt ?? timestamp,
       });
     }
     if (known && sameItems(previous, next)) return null;

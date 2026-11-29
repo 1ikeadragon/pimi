@@ -1,5 +1,10 @@
 import { probeHarnessInstallation } from "../harness-updates.js";
-import { CodexBackgroundInventory } from "./codex/background-inventory.js";
+import {
+  CodexBackgroundInventory,
+  readCodexBackgroundProcessId,
+} from "./codex/background-inventory.js";
+import { CodexProcessOutputTails } from "./codex/process-output-tails.js";
+import { BackgroundWorkOutputUnavailableError } from "./claude/background-output.js";
 import { validateProviderOptions } from "../provider-options.js";
 import {
   getAgentStreamEventTurnId,
@@ -155,6 +160,8 @@ function isCodexAlreadyUnarchivedError(error: unknown, threadId: string): boolea
   return message.includes(`no archived rollout found for thread id ${threadId}`);
 }
 
+const OUTPUT_DELTA_COMPACT_CHUNKS = 512;
+const OUTPUT_DELTA_KEPT_CHARS = 1024 * 1024;
 const TURN_START_TIMEOUT_MS = 90 * 1000;
 const INTERRUPT_TIMEOUT_MS = 2_000;
 // `turn/interrupt` ends a turn but leaves the shell commands it started running.
@@ -3627,6 +3634,7 @@ export class CodexAppServerAgentSession implements AgentSession {
   private pendingAgentMessages = new Map<string, string>();
   private pendingReasoning = new Map<string, string[]>();
   private pendingCommandOutputDeltas = new Map<string, string[]>();
+  private readonly processOutputTails = new CodexProcessOutputTails();
   private pendingFileChangeOutputDeltas = new Map<string, string[]>();
   private readonly toolOutput = new ToolCallOutputStream((update) =>
     this.emitEvent({ type: "tool_call_output", provider: CODEX_PROVIDER, ...update }),
@@ -5400,6 +5408,12 @@ export class CodexAppServerAgentSession implements AgentSession {
     }
   }
 
+  async readBackgroundWorkOutput(id: string, cursor: number | null) {
+    const processId = readCodexBackgroundProcessId(id);
+    if (!processId) throw new BackgroundWorkOutputUnavailableError();
+    return this.processOutputTails.read(processId, cursor);
+  }
+
   stopBackgroundWork(id: string): Promise<void> {
     return this.background.stopItem(id);
   }
@@ -5442,6 +5456,24 @@ export class CodexAppServerAgentSession implements AgentSession {
     return !this.client.hasPendingRequests();
   }
 
+  private trackProcessOutput(
+    parsed: Extract<ParsedCodexNotification, { kind: "item_started" | "item_completed" }>,
+  ): void {
+    const processId = parsed.item.processId;
+    if (
+      parsed.source !== "item" ||
+      parsed.threadId !== this.currentThreadId ||
+      typeof processId !== "string" ||
+      !processId ||
+      typeof parsed.item.id !== "string"
+    ) {
+      return;
+    }
+    const type = typeof parsed.item.type === "string" ? parsed.item.type : undefined;
+    if (normalizeCodexThreadItemType(type) !== "commandExecution") return;
+    this.processOutputTails.track(parsed.item.id, processId, parsed.kind === "item_completed");
+  }
+
   // Remember which turn started a command, so an interrupt ends that turn's commands and
   // no other turn's. Only the root thread's: a subagent's commands live on its own thread.
   // A command that starts after its turn's interrupt was accepted is ended as soon as it
@@ -5450,6 +5482,7 @@ export class CodexAppServerAgentSession implements AgentSession {
     parsed: Extract<ParsedCodexNotification, { kind: "item_started" | "item_completed" }>,
   ): void {
     const processId = parsed.item.processId;
+    this.trackProcessOutput(parsed);
     if (
       parsed.source !== "item" ||
       !parsed.turnId ||
@@ -5575,7 +5608,8 @@ export class CodexAppServerAgentSession implements AgentSession {
 
   async close(): Promise<void> {
     this.closed = true;
-    this.toolOutput.stopAll();
+    this.toolOutput.close();
+    this.processOutputTails.clear();
     this.background.stop();
     this.clearPendingPermissions();
     this.pendingToolCallDetails.clear();
@@ -6653,7 +6687,10 @@ export class CodexAppServerAgentSession implements AgentSession {
     }
     if (!this.appendOutputDeltaChunk(outputDeltas, parsed.callId, parsed.chunk)) return;
     // A subagent's calls live in its own timeline, which a tool_call_output cannot address.
-    if (!routedSubAgentCallId) this.toolOutput.append(parsed.callId, parsed.chunk);
+    if (!routedSubAgentCallId) {
+      this.toolOutput.append(parsed.callId, parsed.chunk);
+      this.processOutputTails.append(parsed.callId, parsed.chunk);
+    }
   }
 
   private handleThreadStartedNotification(
@@ -7444,6 +7481,15 @@ export class CodexAppServerAgentSession implements AgentSession {
     }
     const prev = store.get(id) ?? [];
     prev.push(chunk);
+    // Only a fallback for a completion that carries no output, so it keeps the newest part of a
+    // command that prints without end instead of the whole of it.
+    if (prev.length >= OUTPUT_DELTA_COMPACT_CHUNKS) {
+      const joined = prev.join("");
+      prev.length = 0;
+      prev.push(
+        joined.length > OUTPUT_DELTA_KEPT_CHARS ? joined.slice(-OUTPUT_DELTA_KEPT_CHARS) : joined,
+      );
+    }
     store.set(id, prev);
     return true;
   }
