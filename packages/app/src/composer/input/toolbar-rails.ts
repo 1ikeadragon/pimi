@@ -65,7 +65,7 @@ const DISC_CORNER_NEST = COMPOSER_PADDING.touch.horizontal - DISC_EDGE_INSET;
 /** Touch-sized the composer's corner is concentric with the disc nested in it. */
 export const COMPOSER_CORNER_RADIUS = bySizing({
   touch: TOOLBAR_DISC_SIZES.touch / 2 + DISC_EDGE_INSET,
-  pointer: 16,
+  pointer: 14,
 });
 
 /** How far the composer toolbar hangs past the text column at one end. */
