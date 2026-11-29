@@ -7911,18 +7911,35 @@ export class DaemonClient {
     });
   }
 
-  /** The suggested next prompt of one chat; null text when there is none. */
-  promptNextGet(options: {
+  /**
+   * Tells the host this chat's composer is on screen and returns the chat's suggested next prompt.
+   * The host writes suggestions only for watched chats. Safe to send again after a reconnect.
+   */
+  promptNextWatch(options: {
     agentId: string;
     requestId?: string;
-  }): Promise<CorrelatedResponsePayload<"prompt.next.get.response">> {
+  }): Promise<CorrelatedResponsePayload<"prompt.next.watch.response">> {
     return this.sendNamespacedCorrelatedSessionRequest({
       requestId: options.requestId,
-      message: { type: "prompt.next.get.request", agentId: options.agentId },
+      message: { type: "prompt.next.watch.request", agentId: options.agentId },
     });
   }
 
-  /** Drops the chat's suggestion and stops the model call writing one. Sent when typing starts. */
+  /** The chat's composer left the screen. */
+  promptNextUnwatch(options: {
+    agentId: string;
+    requestId?: string;
+  }): Promise<CorrelatedResponsePayload<"prompt.next.unwatch.response">> {
+    return this.sendNamespacedCorrelatedSessionRequest({
+      requestId: options.requestId,
+      message: { type: "prompt.next.unwatch.request", agentId: options.agentId },
+    });
+  }
+
+  /**
+   * The user has text in the chat's composer: drops the chat's suggestion, stops the model call
+   * writing one, and none is written until the next turn starts.
+   */
   promptNextDismiss(options: {
     agentId: string;
     requestId?: string;
@@ -7933,21 +7950,36 @@ export class DaemonClient {
     });
   }
 
-  /** `prompt.next.update` pushes for every chat on this host. */
+  /** `prompt.next.update` pushes for the chats this client watches. */
   observePromptNext(
     options: { signal?: AbortSignal } = {},
   ): OwnedSubscription<CorrelatedResponsePayload<"session.events.set_subscription.response">> {
     return this.observeEvents(["prompt.next.update"], options);
   }
 
-  /** What the user usually opens a chat with in this project. */
+  /** Ready providers whose chats get no prompt suggestions because they have no small model. */
+  promptNextModels(
+    options: { requestId?: string } = {},
+  ): Promise<CorrelatedResponsePayload<"prompt.next.models.response">> {
+    return this.sendNamespacedCorrelatedSessionRequest({
+      requestId: options.requestId,
+      message: { type: "prompt.next.models.request" },
+    });
+  }
+
+  /** What the user usually opens a chat with on this provider in this project. */
   promptStartersList(options: {
     projectId: string;
+    provider: string;
     requestId?: string;
   }): Promise<CorrelatedResponsePayload<"prompt.starters.list.response">> {
     return this.sendNamespacedCorrelatedSessionRequest({
       requestId: options.requestId,
-      message: { type: "prompt.starters.list.request", projectId: options.projectId },
+      message: {
+        type: "prompt.starters.list.request",
+        projectId: options.projectId,
+        provider: options.provider,
+      },
     });
   }
 

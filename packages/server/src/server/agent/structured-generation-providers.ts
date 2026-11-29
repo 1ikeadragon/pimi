@@ -129,12 +129,7 @@ export async function resolveChatProviderPimiModel(
   });
   const entry = entries.find((item) => item.provider === options.provider && item.enabled);
   if (!entry) return null;
-  const entriesByProvider = new Map([[entry.provider, entry]]);
-  const configured = readConfiguredProviders(options.daemonConfig).flatMap((candidate) => {
-    if (candidate.provider.trim() !== options.provider) return [];
-    const resolved = resolveConfiguredCandidate(candidate, [entry], entriesByProvider);
-    return resolved ? [resolved] : [];
-  });
+  const configured = configuredForProvider(options.daemonConfig, entry);
   if (configured.length > 0) return { providers: dedupeProviders(configured), pinned: true };
   const small = resolveSmallModel(entry)?.candidate;
   const chatModel = FALLS_BACK_TO_CHAT_MODEL.has(entry.provider) ? options.chatModel?.trim() : "";
@@ -142,6 +137,41 @@ export async function resolveChatProviderPimiModel(
   return candidate
     ? { providers: await withLowestEffort(options, [candidate]), pinned: false }
     : null;
+}
+
+function configuredForProvider(
+  daemonConfig: ResolveStructuredGenerationProvidersOptions["daemonConfig"],
+  entry: ProviderSnapshotEntry,
+): StructuredGenerationProvider[] {
+  const entriesByProvider = new Map([[entry.provider, entry]]);
+  return readConfiguredProviders(daemonConfig).flatMap((candidate) => {
+    if (candidate.provider.trim() !== entry.provider) return [];
+    const resolved = resolveConfiguredCandidate(candidate, [entry], entriesByProvider);
+    return resolved ? [resolved] : [];
+  });
+}
+
+/**
+ * The ready providers whose chats get no model from resolveChatProviderPimiModel when no chat model
+ * is passed: no per-feature override, none of their models in the Manual list, no small model.
+ */
+export async function listProvidersWithoutSmallModel(
+  options: Pick<
+    ResolveStructuredGenerationProvidersOptions,
+    "feature" | "providerSnapshotManager" | "daemonConfig"
+  >,
+): Promise<AgentProvider[]> {
+  if (options.daemonConfig?.metadataGeneration?.features?.[options.feature]) return [];
+  const entries = await options.providerSnapshotManager.listProviders({ wait: true });
+  return entries
+    .filter(
+      (entry) =>
+        entry.enabled &&
+        entry.status === "ready" &&
+        configuredForProvider(options.daemonConfig, entry).length === 0 &&
+        !resolveSmallModel(entry),
+    )
+    .map((entry) => entry.provider);
 }
 
 const LOWEST_EFFORT_IDS = ["none", "off", "minimal", "low"];

@@ -53,6 +53,7 @@ import {
 import { COMPOSER_TOOLBAR_SHAPES } from "@/composer/input/toolbar-rails";
 import { usePanelStore } from "@/stores/panel-store";
 import { usePointerCapabilities } from "@/hooks/pointer-capabilities";
+import { useSuggestedPromptIsGhost } from "@/prompts/use-next-prompt";
 import { useShallow } from "zustand/shallow";
 import {
   ArrowUp,
@@ -1262,7 +1263,7 @@ interface ComposerProps {
   suggestedPrompt?: string | null;
   /** The suggestion opens a prompt the person finishes: accepting it adds a space to type after. */
   suggestedPromptIsOpening?: boolean;
-  /** Called once each time the composer goes from empty to holding text. */
+  /** Called while the composer holds text: when typing starts and when a turn starts or ends. */
   onStartTyping?: () => void;
   /**
    * The host that also lays out the dock and chrome shares this session so its
@@ -1622,6 +1623,7 @@ function ComposerContentImpl({
   const discGlyphSize = TOOLBAR_DISC_GLYPH_SIZES[controlSizing];
   const isDesktopWebBreakpoint = resolveIsDesktopWebBreakpoint(isCompactFormFactor);
   const { finePointer: hasFinePointer } = usePointerCapabilities();
+  const showsGhostPrompt = useSuggestedPromptIsGhost(isCompactLayoutOverride);
   const isDesktopLayout = resolveIsDesktopWebBreakpoint(isCompactLayout);
   const hasText = useSyncExternalStore(
     textSource.subscribe,
@@ -1634,13 +1636,10 @@ function ComposerContentImpl({
       ? suggestedPrompt
       : null;
   // A keyboard gets ghost text and Tab; a touch screen gets a chip to tap.
-  const ghostPrompt = isDesktopLayout && hasFinePointer ? offeredPrompt : null;
+  const ghostPrompt = showsGhostPrompt ? offeredPrompt : null;
   const chipPrompt = ghostPrompt ? null : offeredPrompt;
   const messagePlaceholder =
     ghostPrompt ?? resolveMessagePlaceholder(inputMode, isDesktopLayout, t, placeholder);
-  useEffect(() => {
-    if (hasText) onStartTyping?.();
-  }, [hasText, onStartTyping]);
   const setUserInput = onChangeText;
   const workspaceAttachments = useWorkspaceAttachmentsForScopes(attachmentScopeKeys);
   const {
@@ -2027,6 +2026,10 @@ function ComposerContentImpl({
     (state) => selectAgentTurnPresentation(state.sessions[serverId], agentId).isCancelling,
   );
   const isAgentRunning = hasActiveTurn;
+  // Told again when a turn starts or ends over a draft: the host forgets it at each turn start.
+  useEffect(() => {
+    if (hasText) onStartTyping?.();
+  }, [hasText, isAgentRunning, onStartTyping]);
   // An idle chat can still stop: Stop reaches its working subagents.
   const hasWorkingSubagents = useHasWorkingSubagents(serverId, agentId);
   const showPimiQueueControls = Boolean(getDesktopHost()?.showPimiWorkspace);
@@ -2660,7 +2663,13 @@ function ComposerContentImpl({
   const handleCommandKeyPress = useCallback(
     (event: ComposerKeyPressEvent) => {
       if (autocompleteRef.current?.onKeyPress(event)) return true;
-      if (ghostPrompt && event.key === "Tab" && !event.hasModifier && event.input.text === "") {
+      if (
+        ghostPrompt &&
+        !isFullscreen &&
+        event.key === "Tab" &&
+        !event.hasModifier &&
+        event.input.text === ""
+      ) {
         event.preventDefault();
         acceptSuggestedPrompt();
         return true;
@@ -2684,6 +2693,7 @@ function ComposerContentImpl({
     [
       acceptSuggestedPrompt,
       ghostPrompt,
+      isFullscreen,
       pluginComposer,
       readLoadedSentMessages,
       recall,

@@ -18,11 +18,32 @@ export class PromptSession {
   private readonly host: PromptSessionOptions["host"];
   private readonly prompts: PromptService;
   private readonly logger: pino.Logger;
+  // Chats whose composer this client is showing, each with the function that ends the watch.
+  private readonly watchedChats = new Map<string, () => void>();
 
   constructor(options: PromptSessionOptions) {
     this.host = options.host;
     this.prompts = options.promptService;
     this.logger = options.logger;
+  }
+
+  /** The client is gone: it shows no composer any more. */
+  dispose(): void {
+    for (const unwatch of this.watchedChats.values()) unwatch();
+    this.watchedChats.clear();
+  }
+
+  private watchNextPrompt(agentId: string): { agentId: string; text: string | null } {
+    const nextPrompt = this.prompts.nextPrompt;
+    if (!this.watchedChats.has(agentId)) {
+      this.watchedChats.set(
+        agentId,
+        nextPrompt.watch(agentId, (next) => {
+          this.host.emit({ type: "prompt.next.update", payload: next });
+        }),
+      );
+    }
+    return nextPrompt.get(agentId);
   }
 
   dispatch(msg: SessionInboundMessage): Promise<void> | undefined {
@@ -60,11 +81,20 @@ export class PromptSession {
         return this.listSuggestions(msg);
       case "prompt.suggestions.dismiss.request":
         return this.dismissSuggestion(msg);
-      case "prompt.next.get.request":
+      case "prompt.next.watch.request":
         return this.handle(msg, async () => ({
-          type: "prompt.next.get.response",
-          payload: { requestId: msg.requestId, ...this.prompts.nextPrompt.get(msg.agentId) },
+          type: "prompt.next.watch.response",
+          payload: { requestId: msg.requestId, ...this.watchNextPrompt(msg.agentId) },
         }));
+      case "prompt.next.unwatch.request":
+        return this.handle(msg, async () => {
+          this.watchedChats.get(msg.agentId)?.();
+          this.watchedChats.delete(msg.agentId);
+          return {
+            type: "prompt.next.unwatch.response",
+            payload: { requestId: msg.requestId },
+          };
+        });
       case "prompt.next.dismiss.request":
         return this.handle(msg, async () => {
           this.prompts.nextPrompt.dismiss(msg.agentId);
@@ -73,12 +103,20 @@ export class PromptSession {
             payload: { requestId: msg.requestId },
           };
         });
+      case "prompt.next.models.request":
+        return this.handle(msg, async () => ({
+          type: "prompt.next.models.response",
+          payload: {
+            requestId: msg.requestId,
+            providersWithoutModel: await this.prompts.nextPrompt.providersWithoutModel(),
+          },
+        }));
       case "prompt.starters.list.request":
         return this.handle(msg, async () => ({
           type: "prompt.starters.list.response",
           payload: {
             requestId: msg.requestId,
-            starters: await this.prompts.nextPrompt.starters(msg.projectId),
+            starters: await this.prompts.nextPrompt.starters(msg.projectId, msg.provider),
           },
         }));
       default:
