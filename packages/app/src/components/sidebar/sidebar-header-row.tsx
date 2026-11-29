@@ -95,7 +95,7 @@ export function SidebarHeaderRow({
           ) : (
             <View style={variant === "header" ? styles.iconSpacer : styles.iconSpacerCompact} />
           )}
-          <Text style={[styles.label, isHighlighted && styles.labelHighlighted]}>{label}</Text>
+          <Text style={styles.label}>{label}</Text>
         </Pressable>
         {right === null ? null : (
           <Pressable
@@ -171,9 +171,6 @@ const styles = StyleSheet.create((theme) => ({
     flexShrink: 1,
     fontSize: theme.fontSize.base,
     fontWeight: theme.fontWeight.normal,
-    color: theme.colors.foregroundMuted,
-  },
-  labelHighlighted: {
     color: theme.colors.foreground,
   },
   trailing: {

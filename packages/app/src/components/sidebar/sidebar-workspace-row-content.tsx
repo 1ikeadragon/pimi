@@ -1,8 +1,8 @@
 import { memo, useMemo, useCallback, useState, type ReactNode } from "react";
 import { overridable } from "@/extension-points";
 import { Text, View, type ViewStyle } from "react-native";
-import { StyleSheet, withUnistyles } from "react-native-unistyles";
-import { CircleAlert, Folder, FolderGit2, Monitor } from "lucide-react-native";
+import { StyleSheet } from "react-native-unistyles";
+import { Folder, FolderGit2, Monitor } from "lucide-react-native";
 import { ProjectStatusIndicator } from "@/components/sidebar/project-leading-visual";
 import type { SidebarSurfaceBackdrop } from "@/styles/surface-backdrop";
 import {
@@ -16,8 +16,6 @@ import {
   hasSidebarWorkspaceTrailing,
   type SidebarWorkspaceTrailing,
 } from "@/components/sidebar/workspace-trailing";
-import { densityIconBox } from "@/styles/density";
-import type { Theme } from "@/styles/theme";
 import type { SidebarStateBucket } from "@/utils/sidebar-agent-state";
 import { getStatusDotColor } from "@/utils/status-dot-color";
 import {
@@ -40,12 +38,13 @@ import { openPimiReview, pullRequestUrlToSource } from "@/navigation/pimi-review
 import { navigateToWorkspace } from "@/stores/navigation-active-workspace-store";
 import { SidebarAgentLineage } from "@/components/sidebar/sidebar-agent-lineage";
 
-const needsInputColorMapping = (theme: Theme) => ({
-  color: theme.colors.surface0,
-  fill: getStatusDotColor({ theme, bucket: "needs_input" }) ?? undefined,
-});
-
-const ThemedCircleAlert = withUnistyles(CircleAlert);
+/**
+ * Chat rows show their branch only when it is not the default one. The sidebar entry carries no
+ * default-branch fact, so this is a name heuristic: main and master.
+ */
+function isDefaultBranchName(branch: string | null): boolean {
+  return branch === "main" || branch === "master";
+}
 
 export function SidebarWorkspaceRowFrame({
   workspace,
@@ -112,8 +111,9 @@ const SidebarWorkspaceRowContentBase = memo(function SidebarWorkspaceRowContent(
   leadingProjectIconDataUri = null,
   serviceSummary = null,
   backdrop,
-  isHovered,
   isLoading,
+  isHovered,
+  selected = false,
   isCreating = false,
   shortcutNumber = null,
   showShortcutBadge = false,
@@ -129,6 +129,7 @@ const SidebarWorkspaceRowContentBase = memo(function SidebarWorkspaceRowContent(
   /** The row's current background, so the project status badge can knock out of it. */
   backdrop: SidebarSurfaceBackdrop;
   isHovered: boolean;
+  selected?: boolean;
   isLoading: boolean;
   isCreating?: boolean;
   shortcutNumber?: number | null;
@@ -143,10 +144,11 @@ const SidebarWorkspaceRowContentBase = memo(function SidebarWorkspaceRowContent(
   const workspaceBranchTextStyle = useMemo(
     () => [
       styles.workspaceBranchText,
-      isHovered && styles.workspaceBranchTextHovered,
       isCreating && styles.workspaceBranchTextCreating,
+      workspace.statusBucket === "attention" && styles.workspaceBranchTextUnread,
+      (isHovered || selected) && styles.workspaceBranchTextActive,
     ],
-    [isHovered, isCreating],
+    [isCreating, isHovered, selected, workspace.statusBucket],
   );
 
   return (
@@ -170,19 +172,18 @@ const SidebarWorkspaceRowContentBase = memo(function SidebarWorkspaceRowContent(
             reserveIdleSpace={reserveIdleStatusIndicatorSpace}
           />
         )}
-        <View style={styles.workspaceContentColumn}>
-          <View style={styles.workspaceTitleRow}>
-            <Text
-              style={workspaceBranchTextStyle}
-              numberOfLines={1}
-              testID={`sidebar-workspace-title-${workspace.workspaceKey}`}
-            >
-              {workspaceLabel}
-            </Text>
-            <View style={sidebarWorkspaceRowStyles.rowRight}>{children}</View>
-          </View>
+        <Text
+          style={workspaceBranchTextStyle}
+          numberOfLines={1}
+          testID={`sidebar-workspace-title-${workspace.workspaceKey}`}
+        >
+          {workspaceLabel}
+        </Text>
+        <View style={styles.workspaceMeta}>
           <WorkspaceMetaRow
-            currentBranch={workspace.currentBranch}
+            currentBranch={
+              isDefaultBranchName(workspace.currentBranch) ? null : workspace.currentBranch
+            }
             projectName={leadingProjectName}
             hostBadge={hostBadge ?? null}
             prHint={workspace.prHint}
@@ -191,6 +192,7 @@ const SidebarWorkspaceRowContentBase = memo(function SidebarWorkspaceRowContent(
             labels={labels}
           />
         </View>
+        <View style={sidebarWorkspaceRowStyles.rowRight}>{children}</View>
       </View>
       {showShortcutBadge && shortcutNumber !== null ? (
         <View style={styles.shortcutBadgeOverlay} pointerEvents="none">
@@ -270,7 +272,7 @@ function WorkspaceStatusIndicator({
   if (bucket === "needs_input") {
     return (
       <View style={styles.workspaceStatusDot} testID="workspace-status-indicator-needs_input">
-        <ThemedCircleAlert size={STATUS_INDICATOR_ALERT_SIZE} uniProps={needsInputColorMapping} />
+        <View style={styles.needsInputRing} />
       </View>
     );
   }
@@ -439,7 +441,8 @@ export function resolveTrailingActionVisibility({
   // conceal content while retaining its width, so desktop rows do not shift.
   const hasContent = hasTrailing && !(hasArchiveAction && isTouchPlatform);
   let trailingPresentation: SidebarWorkspaceTrailingPresentation = "absent";
-  if (hasContent) trailingPresentation = showShortcut ? "hidden" : "visible";
+  // Hover swaps the stat for the row actions, the way Linear does; the slot keeps its width.
+  if (hasContent) trailingPresentation = showShortcut || showKebab ? "hidden" : "visible";
   return {
     trailingPresentation,
     showKebab,
@@ -547,7 +550,7 @@ const styles = StyleSheet.create((theme) => ({
   },
   workspaceRowMain: {
     flexDirection: "row",
-    alignItems: "flex-start",
+    alignItems: "center",
     gap: theme.spacing[2],
     width: "100%",
   },
@@ -557,9 +560,21 @@ const styles = StyleSheet.create((theme) => ({
   },
   workspaceTitleRow: {
     flexDirection: "row",
-    alignItems: "flex-start",
+    alignItems: "center",
     justifyContent: "space-between",
     gap: theme.spacing[2],
+  },
+  workspaceMeta: {
+    flexShrink: 1,
+    minWidth: 0,
+    maxWidth: "46%",
+  },
+  needsInputRing: {
+    width: STATUS_INDICATOR_ALERT_SIZE,
+    height: STATUS_INDICATOR_ALERT_SIZE,
+    borderRadius: theme.borderRadius.full,
+    borderWidth: 1.75,
+    borderColor: getStatusDotColor({ theme, bucket: "needs_input" }) ?? undefined,
   },
   shortcutBadgeOverlay: {
     position: "absolute",
@@ -568,7 +583,7 @@ const styles = StyleSheet.create((theme) => ({
   },
   workspaceStatusDot: {
     position: "relative",
-    width: densityIconBox("md"),
+    width: 14,
     height: TITLE_LINE_HEIGHT,
     borderRadius: theme.borderRadius.full,
     flexShrink: 0,
@@ -590,29 +605,33 @@ const styles = StyleSheet.create((theme) => ({
     borderRadius: theme.borderRadius.full,
     backgroundColor: getStatusDotColor({ theme, bucket: "attention" }) ?? undefined,
   },
+  // Idle is a hollow ring: shape carries the state, so it needs no opacity to stay quiet.
   idleStatusDot: {
-    width: STATUS_INDICATOR_FILLED_DOT_SIZE,
-    height: STATUS_INDICATOR_FILLED_DOT_SIZE,
+    width: 8,
+    height: 8,
     borderRadius: theme.borderRadius.full,
-    backgroundColor: theme.colors.foregroundExtraMuted,
-    opacity: 0.3,
+    borderWidth: 1.5,
+    borderColor: theme.colors.foregroundExtraMuted,
   },
   // The title owns the first line outright now that the host, change request and CI moved
   // to the meta row, so it takes the full width the trailing slot leaves behind.
   workspaceBranchText: {
-    color: theme.colors.foreground,
-    fontSize: theme.fontSize.base,
+    color: theme.colors.foregroundMuted,
+    fontSize: theme.fontSize.base - 1,
     fontWeight: "400",
     lineHeight: TITLE_LINE_HEIGHT,
-    opacity: 0.76,
     flex: 1,
     minWidth: 0,
   },
   workspaceBranchTextCreating: {
-    opacity: 0.92,
+    color: theme.colors.foregroundExtraMuted,
   },
-  workspaceBranchTextHovered: {
-    opacity: 1,
+  workspaceBranchTextUnread: {
+    color: theme.colors.foreground,
+    fontWeight: "500",
+  },
+  workspaceBranchTextActive: {
+    color: theme.colors.foreground,
   },
   statusDotNeedsInput: {
     backgroundColor: getStatusDotColor({ theme, bucket: "needs_input" }) ?? undefined,

@@ -10,7 +10,11 @@ import {
 } from "lucide-react-native";
 import { memo, useCallback, useMemo, useRef, type ComponentType, type ReactNode } from "react";
 import { useTranslation } from "@/i18n/use-translation";
-import { View, type StyleProp, type ViewStyle } from "react-native";
+import { Text, View, type StyleProp, type ViewStyle } from "react-native";
+import { PressHighlight } from "@/components/ui/press-highlight";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { Shortcut } from "@/components/ui/shortcut";
+import { bySizing } from "@/components/ui/control-geometry";
 import { StyleSheet } from "react-native-unistyles";
 import { HeaderToggleButton } from "@/components/headers/header-toggle-button";
 import { DensityIcon } from "@/components/ui/density-icon";
@@ -108,22 +112,137 @@ export function SidebarNavRows({
     );
   }
 
-  const [firstRow, ...restRows] = visibleItems.map(renderItem);
-
+  // One search field with the new-chat button beside it, then a single line of destination icons.
+  // Plugin items keep their labelled rows underneath, so nothing a plugin adds becomes unreachable.
+  const has = (key: string) => visibleItems.some((item) => item.key === key);
+  const quickKeys = QUICK_ICON_KEYS.filter(has);
+  const pluginRows = visibleItems.filter((item) => item.kind === "plugin").map(renderItem);
   return (
     <View ref={groupRef} collapsable={false} style={style}>
-      {firstRowTrailing ? (
-        <View style={styles.firstRow}>
-          <View style={styles.firstRowItem}>{firstRow}</View>
-          {firstRowTrailing}
+      <View style={styles.searchLine}>
+        {has("search") ? <SidebarSearchField /> : <View style={styles.firstRowItem} />}
+        {has("new-workspace") ? (
+          <SidebarNewWorkspaceRow iconOnly onBeforeNavigate={onBeforeNavigate} />
+        ) : null}
+        {firstRowTrailing}
+      </View>
+      {quickKeys.length > 0 ? (
+        <View style={styles.quickLine}>
+          {quickKeys.map((key) => (
+            <SidebarQuickIcon key={key} id={key} onBeforeNavigate={onBeforeNavigate} />
+          ))}
         </View>
-      ) : (
-        firstRow
-      )}
-      {restRows}
+      ) : null}
+      {pluginRows}
     </View>
   );
 }
+
+function quickIconStyle({ hovered }: { hovered?: boolean }) {
+  return hovered ? [styles.quickIcon, styles.quickIconActive] : styles.quickIcon;
+}
+function quickIconActiveStyle() {
+  return [styles.quickIcon, styles.quickIconActive];
+}
+
+const SELECTED_STATE = { selected: true } as const;
+
+const QUICK_ICON_KEYS = ["history", "automations", "flows", "prompts"] as const;
+
+const SidebarSearchField = memo(function SidebarSearchField() {
+  const { t } = useTranslation();
+  const shortcutKeys = useShortcutKeys(builtinSidebarNavShortcutAction("search"));
+  const setCommandCenterOpen = useKeyboardShortcutsStore((state) => state.setCommandCenterOpen);
+  const handlePress = useCallback(() => setCommandCenterOpen(true), [setCommandCenterOpen]);
+  const label = t(builtinSidebarNavLabelKey("search"));
+  return (
+    <PressHighlight
+      onPress={handlePress}
+      testID="sidebar-search"
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={styles.searchField}
+    >
+      <DensityIcon icon={Search} size="xs" color="foregroundExtraMuted" />
+      <Text style={styles.searchText} numberOfLines={1}>
+        {label}
+      </Text>
+      {shortcutKeys ? <Shortcut chord={shortcutKeys} /> : null}
+    </PressHighlight>
+  );
+});
+
+/** A destination as an icon in the quick line; the active one takes the container fill. */
+function SidebarQuickIcon({
+  id,
+  onBeforeNavigate,
+}: SidebarNavRowProps & { id: (typeof QUICK_ICON_KEYS)[number] }) {
+  const { t } = useTranslation();
+  const pathname = usePathname();
+  const { section } = useGlobalSearchParams<{ section?: string }>();
+  const inLibrary = pathname === PIMI_LIBRARY_ROUTE;
+  const spec = QUICK_ICONS[id];
+  const active = spec.isActive({ pathname, inLibrary, section });
+  const handlePress = useCallback(() => {
+    onBeforeNavigate?.();
+    spec.open({ inLibrary });
+  }, [onBeforeNavigate, spec, inLibrary]);
+  const label = t(builtinSidebarNavLabelKey(id));
+  return (
+    <Tooltip delayDuration={300}>
+      <TooltipTrigger asChild>
+        <PressHighlight
+          onPress={handlePress}
+          testID={spec.testID}
+          accessibilityRole="button"
+          accessibilityLabel={label}
+          accessibilityState={active ? SELECTED_STATE : undefined}
+          style={active ? quickIconActiveStyle : quickIconStyle}
+        >
+          {({ hovered }) => (
+            <DensityIcon
+              icon={spec.icon}
+              size="md"
+              color={hovered || active ? "foreground" : "foregroundMuted"}
+            />
+          )}
+        </PressHighlight>
+      </TooltipTrigger>
+      <TooltipContent side="bottom" align="center" offset={6}>
+        <Text style={styles.tooltipText}>{label}</Text>
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+const QUICK_ICONS = {
+  history: {
+    icon: History,
+    testID: "sidebar-sessions",
+    isActive: ({ pathname }: { pathname: string }) => pathname.includes("/sessions"),
+    open: () => router.push(buildSessionsRoute()),
+  },
+  automations: {
+    icon: Rocket,
+    testID: "sidebar-automations",
+    isActive: ({ pathname }: { pathname: string }) => pathname.includes("/automations"),
+    open: () => router.push(buildAutomationsRoute()),
+  },
+  flows: {
+    icon: Workflow,
+    testID: "sidebar-flows",
+    isActive: ({ inLibrary, section }: { inLibrary: boolean; section?: string }) =>
+      inLibrary && section === "flows",
+    open: ({ inLibrary }: { inLibrary: boolean }) => openPimiLibrary("flows", inLibrary),
+  },
+  prompts: {
+    icon: MessageSquareText,
+    testID: "sidebar-prompts",
+    isActive: ({ inLibrary, section }: { inLibrary: boolean; section?: string }) =>
+      inLibrary && section === "prompts",
+    open: ({ inLibrary }: { inLibrary: boolean }) => openPimiLibrary("prompts", inLibrary),
+  },
+} as const;
 
 const SidebarNewWorkspaceRow = memo(function SidebarNewWorkspaceRow({
   onBeforeNavigate,
@@ -335,9 +454,51 @@ const BUILTIN_ROWS: Record<BuiltinSidebarNavId, ComponentType<SidebarNavRowProps
 const styles = StyleSheet.create((theme) => ({
   pimiActionSelected: { backgroundColor: theme.colors.surfaceSidebarSelected },
   pimiActions: { flexDirection: "row", alignItems: "center" },
-  firstRow: {
+  searchLine: {
     flexDirection: "row",
     alignItems: "center",
+    gap: theme.spacing[1],
+    paddingHorizontal: theme.spacing[2],
+    paddingBottom: theme.spacing[1.5],
+  },
+  searchField: {
+    flex: 1,
+    minWidth: 0,
+    height: bySizing({ touch: 38, pointer: 28 }),
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[2],
+    paddingHorizontal: theme.spacing[2],
+    borderRadius: theme.borderRadius.md + 1,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.surface2,
+  },
+  searchText: {
+    flex: 1,
+    minWidth: 0,
+    color: theme.colors.foregroundExtraMuted,
+    fontSize: theme.fontSize.base - 1,
+  },
+  quickLine: {
+    flexDirection: "row",
+    gap: 2,
+    paddingHorizontal: theme.spacing[1.5],
+    paddingBottom: theme.spacing[1],
+  },
+  quickIcon: {
+    flex: 1,
+    height: bySizing({ touch: 40, pointer: 28 }),
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: theme.borderRadius.md + 1,
+  },
+  quickIconActive: {
+    backgroundColor: theme.colors.surface3,
+  },
+  tooltipText: {
+    fontSize: theme.fontSize.base,
+    color: theme.colors.popoverForeground,
   },
   firstRowItem: {
     flex: 1,

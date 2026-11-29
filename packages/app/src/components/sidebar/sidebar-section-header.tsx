@@ -81,7 +81,7 @@ function CollapsibleTitle({
 
 const styles = StyleSheet.create((theme) => ({
   header: {
-    minHeight: density.rowHeight,
+    minHeight: density.sidebarGroupHeight,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",

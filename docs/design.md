@@ -36,13 +36,13 @@ The authored interface ramp uses a 14px base. New native installs default to 15p
 
 Weight has three tiers, applied by role:
 
-- **Screen titles** — the title in app chrome — use `<ScreenTitle>` (`packages/app/src/components/headers/screen-title.tsx`), which renders `fontSize.base` at weight `400` on compact and `300` on desktop. The New workspace hero is the only larger product title; it uses `fontSize["2xl"]` (`packages/app/src/screens/new-workspace-screen.tsx`).
+- **Screen titles** — the title in app chrome — use `<ScreenTitle>` (`packages/app/src/components/headers/screen-title.tsx`), which renders `fontSize.base` at weight `500`. The New workspace hero is the only larger product title; it uses `fontSize["2xl"]` (`packages/app/src/screens/new-workspace-screen.tsx`).
 - **Structural labels** use `fontWeight.medium`. This applies to section labels above a stack of rows (`packages/app/src/components/agent-list.tsx:519-523`, `packages/app/src/components/keyboard-shortcuts-dialog.tsx:63-67`), form field labels above an input inside a modal (`packages/app/src/hosts/add-host/internal/add-host-modal.tsx:19-23`, `packages/app/src/hosts/add-host/internal/pair-link-modal.tsx:24-28`), the title at the top of a modal/sheet/dialog (`packages/app/src/components/adaptive-modal-sheet.tsx:90-94`, `packages/app/src/components/ui/combobox.tsx:1607-1611`, `packages/app/src/components/welcome-screen.tsx:48-53`), action button labels in tight components such as the sidebar callout actions (`packages/app/src/components/sidebar-callout.tsx:218-221`), and inline data emphasis on dense metadata rows (`packages/app/src/components/git-diff-pane.tsx:2322-2327`, `packages/app/src/components/file-explorer-pane.tsx:1115-1122`).
-- **Content** uses `fontWeight.normal`. This applies to settings rows (`packages/app/src/styles/settings.ts`), sidebar primary list-item titles (`packages/app/src/components/sidebar-workspace-list.tsx:2680-2686`, `packages/app/src/components/agent-list.tsx:572-578`), `<StatusBadge>` text (`packages/app/src/components/ui/status-badge.tsx:56-60`), and `<SidebarCallout>` titles (`packages/app/src/components/sidebar-callout.tsx:175-180`).
+- **Content** uses `fontWeight.normal`. This applies to settings rows (`packages/app/src/styles/settings.ts`), sidebar chat titles (`packages/app/src/components/sidebar/sidebar-workspace-row-content.tsx`, `packages/app/src/components/agent-list.tsx:572-578`), `<StatusBadge>` text (`packages/app/src/components/ui/status-badge.tsx:56-60`), and `<SidebarCallout>` titles (`packages/app/src/components/sidebar-callout.tsx:175-180`).
 
-The rule, condensed: text that _names_ a surface or a group is `medium`. Text that lives _inside_ a surface or a group is `normal`. Top-of-screen titles are `<ScreenTitle>`, which is lighter still.
+The rule, condensed: text that _names_ a surface or a group is `medium`. Text that lives _inside_ a surface or a group is `normal`. Top-of-screen titles are `<ScreenTitle>`. Sidebar project headers name a group, so they are `medium` in `foreground`.
 
-Foreground is for the thing being acted on: row titles, section headings, the selected sidebar item. `foregroundMuted` is for context: hints, descriptions, secondary metadata, idle sidebar items, placeholders, status text.
+Foreground is for the thing being acted on: row titles, nav labels, section headings, the selected sidebar item. `foregroundMuted` is for context: hints, descriptions, secondary metadata, nav icons, placeholders, status text. Hierarchy never comes from text opacity.
 
 `foregroundExtraMuted` is reserved for passive chrome that must sit behind muted text, such as an always-visible window control. Use the solid token instead of lowering SVG opacity; per-path opacity makes overlapping icon strokes render unevenly. Interactive hover and pressed states return to `foreground`.
 
@@ -98,7 +98,9 @@ Pane chrome — the workspace pane header, the file-explorer header, the diff pa
 
 Window structure has its own tokens. A screen root, pane, or header that fills a region of the window uses `surfaceWindow`; the sidebar, titlebar and docked side panels use `surfaceChrome`; a divider between two regions uses `borderWindow`. They equal `surface0`, `surfaceSidebar` and `border` in most themes. Themes with a window backdrop (Day, Dusk, Night, Dawn, Cirrus, Mist, Golden hour, Aurora, Storm, Tide, and plugin themes that declare a `backdrop`) make the two surfaces clear and the divider a hairline, so one backdrop shows through the whole window (`packages/app/src/styles/theme.ts`, `overWindowBackdrop`; declarations in `packages/app/src/appearance/builtin-backdrops.ts`). A region painted with `surface0` shows as an opaque band on those themes. Anything that floats over content (popover, sheet, overlay panel, card) keeps a solid surface.
 
-`borderAccent` is reserved for the outline button. Inputs use `border`. Single-thing borders are wrong; a single bordered element is either a card with one row (use the card) or it does not need a border.
+Exactly one surface is raised: the composer, with the pills above it and timeline cards, uses `surfaceRaised` (`surface0` in light themes, `surface2` in dark themes). Floating menus keep `popover`. The place the user types is the brightest and roundest thing on the page. Shadows belong to the composer and to floating surfaces only; never to a list row, a bubble, or anything inside the timeline.
+
+`borderAccent` is the outline button and the focused composer outline. Other inputs use `border`. Single-thing borders are wrong; a single bordered element is either a card with one row (use the card) or it does not need a border.
 
 ---
 
@@ -255,7 +257,7 @@ A row may carry both a chevron and a kebab when both navigation and row-level ac
 
 Switches and segmented controls also sit in the trailing slot. A row that both navigates and toggles is a `<Pressable>` with a `<Switch>` in the trailing slot — the switch calls `event.stopPropagation()` so the row press does not fire (`packages/app/src/screens/settings/providers-section.tsx:92-132`). Sidebar items that hold a status dot, a count, and a kebab follow the same rule (`packages/app/src/components/sidebar-workspace-list.tsx`).
 
-Selected state on rows in a desktop list+detail uses `surfaceSidebarHover` as the background (`packages/app/src/screens/projects-screen.tsx`). Selected state on rows in the sidebar list uses `surface2` (`packages/app/src/components/agent-list.tsx:563-571`).
+Selected state on rows in a desktop list+detail uses `surfaceSidebarHover` as the background (`packages/app/src/screens/projects-screen.tsx`). Selected state on rows in the sidebar list uses `surfaceSidebarSelected`, hover uses `surfaceSidebarHover`: one light step apart in light themes (`surface2` / `surface3`). The sidebar has no inner hairlines; spacing separates the nav, the project list and the footer.
 
 ---
 
