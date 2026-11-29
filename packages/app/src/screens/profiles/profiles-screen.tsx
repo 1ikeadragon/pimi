@@ -201,31 +201,31 @@ function ProfileCard({
       accessibilityLabel={profile.name}
       testID={`profile-card-${profile.id}`}
     >
-      <View style={styles.cardHeader}>
-        <AgentProfileGlyph icon={profile.icon} color={profile.color} />
-        <Text style={styles.cardTitle} numberOfLines={1}>
-          {profile.name}
+      <AgentProfileGlyph icon={profile.icon} color={profile.color} />
+      <Text style={styles.cardTitle} numberOfLines={1}>
+        {profile.name}
+      </Text>
+      {profile.notes ? (
+        <Text style={styles.cardNotes} numberOfLines={1}>
+          {profile.notes}
         </Text>
-        {profile.builtin ? (
-          <View style={styles.tag}>
-            <Text style={styles.tagText}>{t("profiles.builtIn")}</Text>
-          </View>
-        ) : null}
-      </View>
+      ) : (
+        <View style={styles.cardFill} />
+      )}
       <Text style={styles.cardSummary} numberOfLines={1}>
         {summary}
       </Text>
-      {profile.notes ? (
-        <Text style={styles.cardNotes} numberOfLines={3}>
-          {profile.notes}
-        </Text>
-      ) : null}
       {usedBy > 0 ? (
         <Text style={styles.cardUsage}>
           {usedBy === 1
             ? t("profiles.usedByOne", { count: usedBy })
             : t("profiles.usedBy", { count: usedBy })}
         </Text>
+      ) : null}
+      {profile.builtin ? (
+        <View style={styles.tag}>
+          <Text style={styles.tagText}>{t("profiles.builtIn")}</Text>
+        </View>
       ) : null}
     </PressHighlight>
   );
@@ -274,53 +274,55 @@ const styles = StyleSheet.create((theme) => ({
     fontWeight: theme.fontWeight.medium,
   },
   grid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: theme.spacing[3],
+    gap: 0,
   },
+  // A list row, not a card: 44px, icon, name, one line of what it is for, provider and chip.
   card: {
-    width: { xs: "100%", md: 300 },
-    gap: theme.spacing[2],
-    padding: theme.spacing[4],
-    borderRadius: theme.borderRadius.lg,
-    borderWidth: theme.borderWidth[1],
-    borderColor: theme.colors.border,
-    backgroundColor: theme.colors.surface1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[3],
+    height: 44,
+    paddingHorizontal: theme.spacing[3],
+    borderRadius: 7,
   },
   cardHovered: {
     backgroundColor: theme.colors.surface2,
   },
-  cardHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: theme.spacing[2],
-  },
   cardTitle: {
-    flex: 1,
+    width: { xs: "auto", md: 200 },
+    flex: { xs: 1, md: 0 },
+    flexShrink: { xs: 1, md: 0 },
     color: theme.colors.foreground,
-    fontSize: theme.fontSize.base,
+    fontSize: theme.fontSize.base - 1,
     fontWeight: theme.fontWeight.medium,
   },
+  cardFill: { flex: 1 },
   tag: {
-    paddingHorizontal: theme.spacing[2],
-    paddingVertical: 2,
-    borderRadius: theme.borderRadius.full,
-    backgroundColor: theme.colors.surface2,
+    paddingHorizontal: 6,
+    height: 20,
+    justifyContent: "center",
+    borderRadius: 5,
+    backgroundColor: theme.colors.surface3,
   },
   tagText: {
     color: theme.colors.foregroundMuted,
-    fontSize: theme.fontSize.sm,
+    fontSize: theme.fontSize.sm - 1,
   },
   cardSummary: {
-    color: theme.colors.foregroundMuted,
+    flexShrink: 0,
+    color: theme.colors.foregroundExtraMuted,
     fontSize: theme.fontSize.sm,
   },
   cardNotes: {
-    color: theme.colors.foreground,
+    display: { xs: "none", md: "flex" },
+    flex: 1,
+    minWidth: 0,
+    color: theme.colors.foregroundMuted,
     fontSize: theme.fontSize.sm,
   },
   cardUsage: {
-    color: theme.colors.foregroundMuted,
+    flexShrink: 0,
+    color: theme.colors.foregroundExtraMuted,
     fontSize: theme.fontSize.sm,
   },
   muted: {
