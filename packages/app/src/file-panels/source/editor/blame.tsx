@@ -20,8 +20,6 @@ interface FileBlameCache {
   scope: string;
   content: string;
   lines: Map<number, CheckoutBlameResult>;
-  /** The newest result of this file, kept across edits and saves so the label never blanks. */
-  last: CheckoutBlameResult | null;
 }
 
 // Outlives the panel, so switching back to a file shows its results at once instead of an empty
@@ -33,7 +31,7 @@ function fileCache(file: string, scope: string, content: string): FileBlameCache
   const cache =
     existing && existing.scope === scope && existing.content === content
       ? existing
-      : { scope, content, lines: new Map(), last: existing?.last ?? null };
+      : { scope, content, lines: new Map() };
   fileCaches.delete(file);
   fileCaches.set(file, cache);
   if (fileCaches.size > MAX_CACHED_FILES) {
@@ -79,7 +77,9 @@ export function FileLineBlame({
   );
   const [retry, setRetry] = useState(0);
   const enabled = mode === "editor" && visible && isWorkspaceFocused && status === "clean";
-  const result = useLineBlame({ enabled, client, cwd, path, content, line, head, retry });
+  const fetched = useLineBlame({ enabled, client, cwd, path, content, line, head, retry });
+  // An edited buffer has moved its lines, so a saved line's author would be someone else's.
+  const result = status === "clean" ? fetched : null;
   const actions = useBlameActions(path, result);
   const handleRetry = useCallback(() => setRetry((value) => value + 1), []);
   if (mode !== "editor") return null;
@@ -115,7 +115,7 @@ interface LineBlameInput {
 /**
  * Per-line results for the current file content and HEAD. Cursor moves read the cache
  * synchronously, so a revisited line renders instantly and nothing refetches until the content
- * or HEAD changes. Until a line's own fetch lands, the bar shows the file's last result.
+ * or HEAD changes. Null until this line's own fetch lands: another line's author is never shown.
  */
 function useLineBlame(input: LineBlameInput): CheckoutBlameResult | null {
   // The cache is mutated in place and re-read on each render (tick); memoizing the reads would
@@ -129,12 +129,6 @@ function useLineBlame(input: LineBlameInput): CheckoutBlameResult | null {
   const file = `${cwd}\0${path}`;
   const cache = fileCache(file, scope, content);
   const cached = cache.lines.get(line) ?? null;
-  // The bar keeps the last result rather than going blank or switching text while a new line's
-  // result is in flight, while the buffer is edited or saved, and while the saved text is
-  // re-blamed after a save. Each of those read as a flash. It is held per file only, never across
-  // files, and the new result replaces it as soon as it lands.
-  if (cached) cache.last = cached;
-  const held = cache.last;
   const needsFetch = enabled && Boolean(client && cwd) && cached === null;
 
   useEffect(() => {
@@ -164,7 +158,7 @@ function useLineBlame(input: LineBlameInput): CheckoutBlameResult | null {
   }, [needsFetch, cache, client, cwd, path, content, line, scope, refresh]);
 
   void tick;
-  return cached ?? held;
+  return cached;
 }
 
 const styles = StyleSheet.create((theme) => ({
@@ -191,7 +185,7 @@ async function hashContent(content: string): Promise<string> {
 
 function blameLabel(connected: boolean, result: CheckoutBlameResult | null): string {
   if (!connected) return "Git blame unavailable";
-  // Nothing (but a line-height placeholder) before the first result for this file.
+  // Nothing (but a line-height placeholder) until this line has a result of its own.
   if (!result) return "\u00A0";
   if (result.status !== "committed") return labels[result.status];
   return `${result.author} · ${new Date(
