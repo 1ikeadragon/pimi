@@ -199,18 +199,47 @@ interface TreeItem {
   children?: TreeItem[];
 }
 
-const treeItemSchema: z.ZodType<TreeItem> = z.lazy(() =>
-  z.object({
-    label: flowTextSchema,
-    detail: text().optional(),
-    kind: flowKindSchema.optional(),
-    children: z.array(treeItemSchema).min(1).optional(),
-  }),
-);
+const treeItemSchema: z.ZodType<TreeItem> = z.object({
+  label: flowTextSchema,
+  detail: text().optional(),
+  kind: flowKindSchema.optional(),
+  children: z.array(z.custom<TreeItem>()).min(1).optional(),
+});
+
+/** Validates each item once, children first, without recursive calls: a tree nests without limit. */
+function parseTreeItems(value: unknown): TreeItem[] | null {
+  if (!Array.isArray(value) || !value.length) return null;
+  const parsed = new Map<object, TreeItem>();
+  const pending = value.map((node) => ({ node: node as unknown, visited: false }));
+  while (pending.length) {
+    const { node, visited } = pending.pop()!;
+    if (!isRecord(node)) return null;
+    const nested = node.children !== undefined;
+    if (nested && !visited) {
+      if (!Array.isArray(node.children)) return null;
+      pending.push({ node, visited: true });
+      for (const child of node.children) pending.push({ node: child, visited: false });
+      continue;
+    }
+    const result = treeItemSchema.safeParse(
+      nested
+        ? { ...node, children: (node.children as object[]).map((child) => parsed.get(child)) }
+        : node,
+    );
+    if (!result.success) return null;
+    parsed.set(node, result.data);
+  }
+  return value.map((node: object) => parsed.get(node)!);
+}
 
 const treeSchema = z.object({
   type: z.literal("tree"),
-  items: z.array(treeItemSchema).min(1),
+  items: z.unknown().transform((value, context) => {
+    const items = parseTreeItems(value);
+    if (items) return items;
+    context.addIssue({ code: "custom", message: "Invalid tree items" });
+    return z.NEVER;
+  }),
 });
 
 interface FlowShape {
