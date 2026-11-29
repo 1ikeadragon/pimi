@@ -30,6 +30,7 @@ import type { FileConflictAlertState } from "./conflict-alert";
 import { FileEditorModel, getFileConflictCallout } from "./editor/model";
 import { FileEditorView } from "./editor/view";
 import { useHeadBase } from "./editor/head-base";
+import { Breadcrumbs } from "./breadcrumbs";
 import { FileLineBlame } from "./editor/blame";
 import { selectSourcePresentation } from "./readonly/presentation";
 import { FileSourceView } from "./readonly/view";
@@ -299,6 +300,7 @@ function EditableTextFile({
         blame={footer ? blame : undefined}
         inlineDiff={inlineDiff.toggle}
       >
+        {footer ? <Breadcrumbs path={params.path} /> : null}
         {showPreview ? (
           <Preview text={snapshot.content} params={params} workspaceId={workspaceId} host={host} />
         ) : (

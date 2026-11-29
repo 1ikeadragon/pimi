@@ -14,8 +14,20 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { usePaneContext } from "@/panels/pane-context";
 import type { Theme } from "@/styles/theme";
 import { formatFileSize } from "@/utils/format-file-size";
+import { languageLabel } from "./language-label";
 import { FileConflictAlert, type FileConflictAlertState } from "./conflict-alert";
 import type { FileEditorStatus } from "./editor/model";
+
+/** The file's language, as VS Code's status bar names it. */
+function FileLanguage({ path }: { path: string }) {
+  const language = languageLabel(path);
+  if (!language) return null;
+  return (
+    <Text style={styles.whisper} numberOfLines={1} testID="file-language">
+      {language}
+    </Text>
+  );
+}
 
 const ThemedSpinner = withUnistyles(LoadingSpinner);
 const ThemedFileDiff = withUnistyles(FileDiff);
@@ -137,6 +149,7 @@ export function TextFileToolbar({
                 Ln {cursor.line}, Col {cursor.column}
               </Text>
             ) : null}
+            {blame && target.kind === "file" ? <FileLanguage path={target.path} /> : null}
           </View>
           {view && onViewChange ? (
             <SegmentedControl
