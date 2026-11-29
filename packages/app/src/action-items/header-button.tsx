@@ -16,7 +16,8 @@ const mutedMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted })
 
 /**
  * Opens the Explorer on the Action items tab; in IDE Mode, which keeps the sidebar for files, it
- * opens the card over the chat instead. Hidden while the feature is off for the host. */
+ * opens the card over the chat instead, where an item can be added even when there are none.
+ * Hidden while the feature is off for the host. */
 export function ActionItemsHeaderButton({
   serverId,
   workspaceKey,
@@ -31,7 +32,7 @@ export function ActionItemsHeaderButton({
   const ide = usePimiWorkbenchMode(workspaceKey) === "editor";
   const handlePress = useCallback(() => {
     if (ide) {
-      useActionItemsPreferences.getState().setCollapsed(false);
+      if (workspaceKey) useActionItemsPreferences.getState().openCard(workspaceKey);
       return;
     }
     openExplorerSidebarView({ isCompact: false, workspaceKey, view: "actionItems" });

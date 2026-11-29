@@ -11,8 +11,14 @@ interface ActionItemsPreferences {
   docked: boolean;
   /** The floating note shrunk to its pill. */
   collapsed: boolean;
+  /**
+   * The workspace whose note was opened by hand. It shows as a card even with no items or in a
+   * narrow pane, until collapsed. Not remembered.
+   */
+  openFor: string | null;
   setDocked: (docked: boolean) => void;
-  setCollapsed: (collapsed: boolean) => void;
+  collapseCard: () => void;
+  openCard: (workspaceKey: string | null) => void;
 }
 
 /** Where the action items note lives and whether it is collapsed, remembered per device. */
@@ -21,8 +27,10 @@ export const useActionItemsPreferences = create<ActionItemsPreferences>()(
     (set) => ({
       docked: false,
       collapsed: false,
+      openFor: null,
       setDocked: (docked) => set({ docked }),
-      setCollapsed: (collapsed) => set({ collapsed }),
+      collapseCard: () => set({ collapsed: true, openFor: null }),
+      openCard: (workspaceKey) => set({ collapsed: false, openFor: workspaceKey }),
     }),
     {
       name: "action-items-preferences",
