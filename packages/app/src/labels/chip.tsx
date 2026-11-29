@@ -2,7 +2,7 @@ import type { ReactElement } from "react";
 import { Text, View, type ViewStyle } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { LABEL_COLORS, type Label, type LabelColor } from "@pimi/protocol/labels";
-import { identityForeground, identityTint } from "@/styles/identity-colors";
+import { identityColor } from "@/styles/identity-colors";
 import { SPACING } from "@/styles/theme";
 
 /**
@@ -29,19 +29,18 @@ export const LABEL_CHIP_INSET = SPACING[1.5];
  */
 export function LabelChip({ label }: { label: Label }): ReactElement {
   return (
-    <View style={[styles.chip, CHIP_GROUNDS[label.color]]} testID={`label-chip-${label.name}`}>
-      <Text style={[styles.name, nameColorStyle(label.color)]} numberOfLines={1}>
+    <View style={styles.chip} testID={`label-chip-${label.name}`}>
+      <View style={[styles.dot, DOTS[label.color]]} />
+      <Text style={styles.name} numberOfLines={1}>
         {label.name}
       </Text>
     </View>
   );
 }
 
-// `identityTint` is theme-independent — one hex per name at 10% alpha — so unlike the text color
-// these can be built once at module load. There is no Unistyles proxy here to freeze against
-// whichever theme happened to be active first.
-const CHIP_GROUNDS: Record<LabelColor, ViewStyle> = Object.fromEntries(
-  LABEL_COLORS.map((color) => [color, { backgroundColor: identityTint(color) }]),
+// A chip is a read-only chip: a colour dot and the name on the neutral fill, never a tinted pill.
+const DOTS: Record<LabelColor, ViewStyle> = Object.fromEntries(
+  LABEL_COLORS.map((color) => [color, { backgroundColor: identityColor(color) }]),
 ) as Record<LabelColor, ViewStyle>;
 
 const styles = StyleSheet.create((theme) => ({
@@ -61,57 +60,26 @@ const styles = StyleSheet.create((theme) => ({
   chip: {
     // Yields space the way the host badge does, so a long label truncates instead of pushing
     // the change request and its checks off the line.
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
     flexShrink: 1,
     minWidth: 0,
     paddingHorizontal: LABEL_CHIP_INSET,
-    borderRadius: theme.borderRadius.full,
+    borderRadius: 5,
+    backgroundColor: theme.colors.surface3,
   },
+  dot: { width: 6, height: 6, borderRadius: 3, flexShrink: 0 },
   // No optical nudge: the ground is the text's own line box, so the chip's ink sits on the same
   // baseline as the bare text beside it and centring is whatever the line already does.
   name: {
-    fontSize: theme.fontSize.sm,
+    fontSize: theme.fontSize.sm - 1,
     lineHeight: 16,
     flexShrink: 1,
     minWidth: 0,
+    color: theme.colors.foregroundMuted,
   },
-  // Text has no `color` prop to hand a mapping to, so the name's color has to come from a
-  // registered style — one per color, picked at render time. See docs/unistyles.md.
-  nameViolet: { color: identityForeground("violet", theme.colorScheme) },
-  nameSky: { color: identityForeground("sky", theme.colorScheme) },
-  nameEmerald: { color: identityForeground("emerald", theme.colorScheme) },
-  nameOrange: { color: identityForeground("orange", theme.colorScheme) },
-  namePink: { color: identityForeground("pink", theme.colorScheme) },
-  nameIndigo: { color: identityForeground("indigo", theme.colorScheme) },
-  nameTeal: { color: identityForeground("teal", theme.colorScheme) },
-  nameRed: { color: identityForeground("red", theme.colorScheme) },
-  nameAmber: { color: identityForeground("amber", theme.colorScheme) },
-  nameBlue: { color: identityForeground("blue", theme.colorScheme) },
 }));
-
-function nameColorStyle(color: LabelColor) {
-  switch (color) {
-    case "violet":
-      return styles.nameViolet;
-    case "sky":
-      return styles.nameSky;
-    case "emerald":
-      return styles.nameEmerald;
-    case "orange":
-      return styles.nameOrange;
-    case "pink":
-      return styles.namePink;
-    case "indigo":
-      return styles.nameIndigo;
-    case "teal":
-      return styles.nameTeal;
-    case "red":
-      return styles.nameRed;
-    case "amber":
-      return styles.nameAmber;
-    case "blue":
-      return styles.nameBlue;
-  }
-}
 
 /**
  * A row of label chips for labels already in hand. Renders nothing for an empty list, so a caller can place
