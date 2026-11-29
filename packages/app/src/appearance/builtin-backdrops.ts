@@ -1,3 +1,4 @@
+import { ASCII_PALETTES } from "@/styles/ascii-palettes";
 import type { BackdropSpec } from "./backdrop-spec";
 
 const TEXTURES = "/pimi-textures";
@@ -28,4 +29,15 @@ export const BUILTIN_BACKDROPS: Record<string, BackdropSpec> = {
     poster: `${TEXTURES}/tide-poster.webp`,
     veil: `${TEXTURES}/tide-veil.webp`,
   },
+  ...Object.fromEntries(
+    ASCII_PALETTES.map((palette): [string, BackdropSpec] => [
+      `ascii-${palette.id}`,
+      {
+        kind: "image",
+        image: `${TEXTURES}/ascii/${palette.id}.avif`,
+        veil: null,
+        scrim: { window: palette.scrimWindow, content: palette.scrimContent },
+      },
+    ]),
+  ),
 };
