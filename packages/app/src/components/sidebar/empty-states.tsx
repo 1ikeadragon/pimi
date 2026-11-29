@@ -93,7 +93,7 @@ export function SidebarProjectEmptyState({
         {t("sidebar.actions.addProject")}
       </Button>
       <Button
-        variant="secondary"
+        variant="ghost"
         size="sm"
         leftIcon={Import}
         style={styles.action}
@@ -112,16 +112,16 @@ const styles = StyleSheet.create((theme) => ({
     padding: theme.spacing[4],
     borderWidth: 1,
     borderColor: theme.colors.border,
-    borderRadius: theme.borderRadius.lg,
+    borderRadius: 9,
   },
   copy: {
     gap: theme.spacing[1],
   },
   actions: {
     flexDirection: "row",
-    flexWrap: "wrap",
-    gap: theme.spacing[2],
-    marginTop: theme.spacing[4],
+    alignItems: "center",
+    gap: theme.spacing[1],
+    marginTop: theme.spacing[3],
   },
   action: {
     maxWidth: "100%",

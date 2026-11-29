@@ -18,6 +18,8 @@ const appearances = new Set([
   "system",
   "light",
   "dark",
+  "blush",
+  "plum",
   "paper",
   "sakura",
   "cel-night",

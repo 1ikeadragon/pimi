@@ -140,6 +140,7 @@ function HostProfilesSection({
         <Text style={styles.sectionTitle}>{showHostName ? serverName : ""}</Text>
         <Button
           variant="secondary"
+          size="sm"
           leftIcon={Plus}
           onPress={openNew}
           disabled={!isConnected || profiles === null}

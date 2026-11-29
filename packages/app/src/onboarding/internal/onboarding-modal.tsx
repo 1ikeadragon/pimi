@@ -163,14 +163,14 @@ export function OnboardingModal({ model, state }: { model: OnboardingModel; stat
     <>
       <View>
         {isLast ? null : (
-          <Button variant={isWelcome ? "ghost" : "secondary"} onPress={handleComplete}>
+          <Button variant="ghost" onPress={handleComplete}>
             {t("onboarding.setup.skip")}
           </Button>
         )}
       </View>
       <View style={styles.footerActions}>
         {isFirst ? null : (
-          <Button variant="secondary" onPress={handleBack}>
+          <Button variant="ghost" onPress={handleBack}>
             {t("common.actions.back")}
           </Button>
         )}
