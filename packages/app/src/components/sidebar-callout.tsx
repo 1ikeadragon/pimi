@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { useTranslation } from "@/i18n/use-translation";
 
+import { skinRadius } from "@/styles/skin";
 export type SidebarCalloutActionVariant = "primary" | "secondary";
 
 export interface SidebarCalloutAction {
@@ -138,7 +139,7 @@ const styles = StyleSheet.create((theme) => ({
     marginBottom: theme.spacing[2],
     paddingVertical: theme.spacing[2],
     paddingHorizontal: theme.spacing[3],
-    borderRadius: 9,
+    borderRadius: skinRadius(theme, 9),
     backgroundColor: theme.colors.surface2,
     gap: theme.spacing[1],
   },

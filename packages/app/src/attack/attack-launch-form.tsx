@@ -44,6 +44,7 @@ import {
   useDesktopPermissions,
 } from "./use-desktop-target";
 
+import { skinRadius } from "@/styles/skin";
 const SIZE = "md" as const;
 const ROLE_LABEL_KEYS: Record<AttackRoleId, string> = {
   recon: "attack.roster.recon",
@@ -932,7 +933,7 @@ const styles = StyleSheet.create((theme) => ({
   checkbox: {
     width: 16,
     height: 16,
-    borderRadius: 4,
+    borderRadius: skinRadius(theme, 4),
     borderWidth: 1,
     borderColor: theme.colors.border,
     alignItems: "center",

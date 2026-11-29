@@ -66,10 +66,10 @@ const styles = StyleSheet.create((theme) => ({
     flexShrink: 1,
     minWidth: 0,
     paddingHorizontal: LABEL_CHIP_INSET,
-    borderRadius: 5,
+    borderRadius: theme.borderRadius.full,
     backgroundColor: theme.colors.surface3,
   },
-  dot: { width: 6, height: 6, borderRadius: 3, flexShrink: 0 },
+  dot: { width: 6, height: 6, borderRadius: theme.borderRadius.full, flexShrink: 0 },
   // No optical nudge: the ground is the text's own line box, so the chip's ink sits on the same
   // baseline as the bare text beside it and centring is whatever the line already does.
   name: {

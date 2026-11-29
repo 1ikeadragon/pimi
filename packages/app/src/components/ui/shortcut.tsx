@@ -5,18 +5,37 @@ import { useHardwareKeyboardPresent } from "@/keyboard";
 import { normalizeDisplayChord } from "@/components/ui/normalize-display-chord";
 import { formatShortcut, type ShortcutKey } from "@/utils/format-shortcut";
 import { getShortcutOs } from "@/utils/shortcut-platform";
+import { useShortcutKeys } from "@/hooks/use-shortcut-keys";
 
-export function Shortcut({
-  keys,
-  chord,
-  style,
-  textStyle,
-}: {
+interface ShortcutBadgeProps {
   keys?: ShortcutKey[];
   chord?: ShortcutKey[][];
   style?: StyleProp<ViewStyle>;
   textStyle?: StyleProp<TextStyle>;
-}): ReactElement | null {
+}
+
+/**
+ * A key badge. Pass `action` (a shortcut help id such as "toggle-left-sidebar")
+ * and the badge shows whatever key that action has now, rebinds included.
+ * `keys` and `chord` are for keys that are not in the shortcut table.
+ */
+export function Shortcut({
+  action,
+  ...badge
+}: ShortcutBadgeProps & { action?: string }): ReactElement | null {
+  return action ? <ActionShortcut action={action} {...badge} /> : <ShortcutBadge {...badge} />;
+}
+
+function ActionShortcut({
+  action,
+  chord,
+  ...badge
+}: ShortcutBadgeProps & { action: string }): ReactElement | null {
+  const actionChord = useShortcutKeys(action);
+  return <ShortcutBadge {...badge} chord={actionChord ?? chord} />;
+}
+
+function ShortcutBadge({ keys, chord, style, textStyle }: ShortcutBadgeProps): ReactElement | null {
   const shortcutsAvailable = useHardwareKeyboardPresent();
   const displayChord = normalizeDisplayChord(chord, keys);
   const shortcutOs = getShortcutOs();
@@ -47,9 +66,9 @@ export function Shortcut({
 
   return (
     <View style={sequenceStyle}>
-      {displayChord.map(function (combo) {
+      {chordSteps(displayChord).map(function ({ key, combo }) {
         return (
-          <View key={combo.join("+")} style={styles.badge}>
+          <View key={key} style={styles.badge}>
             <View style={styles.badgeBackground} />
             <Text style={textCombinedStyle}>{formatShortcut(combo, shortcutOs)}</Text>
           </View>
@@ -85,3 +104,15 @@ const styles = StyleSheet.create((theme) => ({
     color: theme.colors.foregroundMuted,
   },
 }));
+
+// A chord can press the same key twice (G G), so each step is keyed by its
+// keys and how many times they came before.
+function chordSteps<T extends readonly string[]>(chord: readonly T[]): { key: string; combo: T }[] {
+  const seen = new Map<string, number>();
+  return chord.map((combo) => {
+    const id = combo.join("+");
+    const count = seen.get(id) ?? 0;
+    seen.set(id, count + 1);
+    return { key: `${id}#${count}`, combo };
+  });
+}

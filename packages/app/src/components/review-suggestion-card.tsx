@@ -28,6 +28,7 @@ import { normalizeWorkspacePath } from "@/utils/workspace-identity";
 import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
 import { openWorkspaceChanges } from "@/workspace-tabs/open-supporting-view";
 
+import { skinRadius } from "@/styles/skin";
 export function readPimiReviewSuggestion(output: unknown): PimiReviewSuggestion | null {
   return readPimiToolOutput(output, PimiReviewSuggestionResult)?.pimiReviewSuggestion ?? null;
 }
@@ -279,11 +280,11 @@ const styles = StyleSheet.create((theme) => ({
     marginVertical: theme.spacing[2],
     height: mapLayout(CONTROL_HEIGHTS.sm, (height) => height + 10),
     borderWidth: theme.borderWidth[1],
-    borderRadius: 9,
+    borderRadius: skinRadius(theme, 9),
     borderColor: theme.colors.border,
     backgroundColor: theme.colors.surfaceRaised,
   },
-  cardTarget: { ...StyleSheet.absoluteFillObject, borderRadius: 8 },
+  cardTarget: { ...StyleSheet.absoluteFillObject, borderRadius: skinRadius(theme, 8) },
   cardPressed: { backgroundColor: theme.colors.surface1 },
   cardContent: {
     flex: 1,

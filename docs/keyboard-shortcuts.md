@@ -2,6 +2,58 @@
 
 Define shortcuts in [the shared binding table](../packages/app/src/keyboard/keyboard-shortcuts.ts). Platforms contribute key sources, not separate action maps, so matching and user rebinds stay consistent across runtimes. Add a shortcut through a binding; add platform support through a key source.
 
+## The keymap and the shortcuts sheet
+
+Cmd+/ (Ctrl+/ on Windows and Linux) opens the shortcuts sheet from anywhere except the code
+editor, where it stays "toggle comment". `?` opens it too when no field has focus. The sheet
+has a search field and a Customize button that opens Settings > Shortcuts. It lists the table,
+grouped by the `help.section` of each row: Search, Chats and tabs, Panes, Panels, Composer,
+Agent, Lists, Go to, Editor. A group with no rows on this platform is hidden. Each help id
+shows once, with the first binding that matches the platform, so put the key you want shown
+first.
+
+Tooltips and menu rows take a shortcut action and read its key from the table. Do not write
+a key into a label.
+
+Keys added with the sheet:
+
+| Key (Mac / Windows)                             | Does                                                                                                         |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Ctrl+Tab, Ctrl+Shift+Tab, Cmd+Shift+] / [ (Mac) | Next / previous tab                                                                                          |
+| Cmd+Shift+J / Ctrl+Shift+J, or `g n`            | Next chat that needs you: waiting on you, then failed, then finished and unread, then running. Repeats cycle |
+| Cmd+0 / Ctrl+0, or `g c`                        | Focus the chat list (opens the sidebar if closed)                                                            |
+| F2                                              | Rename the open chat                                                                                         |
+| F6 / Shift+F6                                   | Focus the next / previous region: chat list, pane, composer, right panel                                     |
+| Cmd+Shift+. / Ctrl+Shift+.                      | Focus mode                                                                                                   |
+| Cmd+I / Ctrl+I, or `g i`                        | Open action items                                                                                            |
+| `/` outside a field                             | Focus the composer and type the slash                                                                        |
+| Cmd+Up / Down (Ctrl+Home / End)                 | Top of the chat / latest message                                                                             |
+| Alt+Up / Down                                   | Previous / next message from you                                                                             |
+| Cmd+Shift+C / Ctrl+Shift+C                      | Copy the last reply                                                                                          |
+| `g r`, `g f`, `g h`, `g a`, `g s`               | Changes, Files, History, Automations, Settings                                                               |
+
+The desktop menu's Actual Size moved to Cmd/Ctrl+Alt+0 so Cmd/Ctrl+0 reaches the table.
+
+## List keys
+
+A focused row in the sidebar chat list puts the keyboard in the `list` scope: `j` / `k` or
+Down / Up move, Enter or `o` opens, `g g` and Shift+G jump to the first and last row, `/`
+opens search, Escape goes back to the composer. The scope is resolved from the DOM in
+`focus-scope.ts`: an element inside a sidebar chat row or any element marked `data-list-row`.
+Mark the rows of another list with `data-list-row` to give it the same keys. Moving is real
+DOM focus, so there is no cursor state to keep in React. Each press reads the rows on screen
+once. Web and desktop only; native has no list keys yet.
+
+Plain-letter and chord bindings must name a `focusScope` (`list`, or `["other", "list"]`
+for the go-to chords) so they never fire while typing.
+
+## Actions without a registered handler
+
+Focus, scroll and go-to keys do not need a component to register a handler. They are listed
+in `shortcut-effect-actions.ts` and performed by `shortcut-effects.ts`, with the DOM work in
+`focus-regions.web.ts` (`focus-regions.ts` is the native stub and returns false, which
+leaves the key unhandled). An effect returns false when it has nothing to act on.
+
 ## Badges and routing
 
 Routing runs whenever the app mounts its key sources, independently of layout.
@@ -98,8 +150,8 @@ bindings now declare `editor: false`, and the editor's own bindings
 
 The bindings follow VS Code and Cursor: Cmd on macOS, Ctrl elsewhere. Cmd/Ctrl+Shift+F
 is search in files, Cmd/Ctrl+Shift+P and F1 the command palette, Cmd/Ctrl+K the same
-palette. Focus mode moved to Cmd/Ctrl+Shift+M and Pin chat to Cmd+Alt+P / Ctrl+Alt+P to
-free those keys; the binding ids kept their old names so saved overrides survive.
+palette. Focus mode is Cmd/Ctrl+Shift+. and Pin chat Cmd+Alt+P / Ctrl+Alt+P; the binding
+ids kept their old names so saved overrides survive.
 
 Find keys are table actions (`pane.find`, `pane.find.next`, `pane.find.previous`,
 `pane.replace`, `pane.find.toggle-*`). A pane's content registers one handler with

@@ -1,17 +1,25 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "@/i18n/use-translation";
-import { Text, View, type PressableStateCallbackType } from "react-native";
+import {
+  Image,
+  Text,
+  View,
+  type ImageSourcePropType,
+  type PressableStateCallbackType,
+} from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { PressHighlight } from "@/components/ui/press-highlight";
 import { getDesktopHost, type DesktopHostBridge, type PimiAppearance } from "@/desktop/host";
 import { DEFAULT_THEME_PREFERENCE, useAppSettings, type AppSettings } from "@/hooks/use-settings";
 import type { PluginThemeOption } from "@/plugins/themes";
 import {
+  ASCII_THEME_OPTIONS,
   COMMUNITY_THEME_OPTIONS,
   THEME_OPTIONS,
   PLUGIN_THEME_PREFERENCE,
   PIMI_APPEARANCE_THEMES,
   REGISTERED_THEMES,
+  RETRO_THEME_OPTIONS,
   SKY_THEME_OPTIONS,
   darkTheme,
   lightTheme,
@@ -19,14 +27,20 @@ import {
 } from "@/styles/theme";
 import { useContributedThemes } from "./provider";
 import { isPimiAndroid } from "@/utils/pimi-mobile";
+import { openExternalUrl } from "@/utils/open-external-url";
+import { ASCII_THUMBNAILS } from "./ascii-thumbnails";
 
+import { skinRadius } from "@/styles/skin";
+import { labelCase } from "@/styles/label";
 type BuiltInThemePreference = Exclude<AppSettings["theme"], typeof PLUGIN_THEME_PREFERENCE>;
 
 // System leads the grid because it is the default.
 const PICKER_THEME_OPTIONS = [
   ...THEME_OPTIONS.filter((option) => option.name === "auto"),
-  ...THEME_OPTIONS.filter((option) => option.name !== "auto"),
+  ...THEME_OPTIONS.filter((option) => option.name !== "auto" && option.group !== "ascii"),
 ];
+const ASCII_THEME_NAMES = ASCII_THEME_OPTIONS.map((option) => option.name);
+const ASCII_ARTIST_URL = "https://x.com/alimdesigner_";
 
 const PREVIEW_ASPECT_RATIO = 16 / 9;
 
@@ -86,6 +100,10 @@ const pimiOptions = [
     mode: name,
     preview: theme,
   })),
+  ...RETRO_THEME_OPTIONS.map(({ name, theme }) => ({
+    mode: name,
+    preview: theme,
+  })),
 ] as const;
 
 /** Steps one tile left or right in picker order (built-ins, then plugin themes), wrapping. */
@@ -96,8 +114,8 @@ export function useThemeStep(): (delta: 1 | -1) => void {
     (delta: 1 | -1) => {
       const bridge = getDesktopHost()?.pimiAppearance;
       const builtIns: string[] = bridge
-        ? pimiOptions.map((option) => option.mode)
-        : PICKER_THEME_OPTIONS.map((option) => option.name);
+        ? [...pimiOptions.map((option) => option.mode), ...ASCII_THEME_NAMES]
+        : [...PICKER_THEME_OPTIONS.map((option) => option.name), ...ASCII_THEME_NAMES];
       const builtInCurrent =
         settings.theme === PLUGIN_THEME_PREFERENCE ? DEFAULT_THEME_PREFERENCE : settings.theme;
       const current = selectedPluginTheme
@@ -173,6 +191,17 @@ function PimiThemePicker({ bridge }: { bridge: NonNullable<DesktopHostBridge["pi
           />
         ))}
       </View>
+      <AsciiGroup>
+        {ASCII_THEME_NAMES.map((name) => (
+          <AsciiThemeTile
+            key={name}
+            name={name}
+            selected={selectedPluginTheme === null && mode === name}
+            disabled={saving}
+            onSelect={selectMode}
+          />
+        ))}
+      </AsciiGroup>
       <Text style={styles.hint}>Applies to all Pimi windows.</Text>
       {error && (
         <Text style={styles.error} accessibilityRole="alert">
@@ -225,28 +254,93 @@ function BuiltInThemePicker() {
   );
 
   return (
-    <View
-      style={styles.grid}
-      accessibilityRole="radiogroup"
-      accessibilityLabel={t("settings.appearance.theme.title")}
-    >
-      {PICKER_THEME_OPTIONS.map((option) => (
-        <BuiltInThemeTile
-          key={option.name}
-          value={option.name}
-          selected={selectedPluginTheme === null && builtInValue === option.name}
-          onSelect={selectBuiltIn}
-        />
-      ))}
-      {pluginThemes.map((option) => (
-        <PluginThemeTile
-          key={option.id}
-          option={option}
-          selected={selectedPluginTheme?.id === option.id}
-          onSelect={select}
-        />
-      ))}
+    <View style={styles.pimiSettings}>
+      <View
+        style={styles.grid}
+        accessibilityRole="radiogroup"
+        accessibilityLabel={t("settings.appearance.theme.title")}
+      >
+        {PICKER_THEME_OPTIONS.map((option) => (
+          <BuiltInThemeTile
+            key={option.name}
+            value={option.name}
+            selected={selectedPluginTheme === null && builtInValue === option.name}
+            onSelect={selectBuiltIn}
+          />
+        ))}
+        {pluginThemes.map((option) => (
+          <PluginThemeTile
+            key={option.id}
+            option={option}
+            selected={selectedPluginTheme?.id === option.id}
+            onSelect={select}
+          />
+        ))}
+      </View>
+      <AsciiGroup>
+        {ASCII_THEME_NAMES.map((name) => (
+          <AsciiThemeTile
+            key={name}
+            name={name}
+            selected={selectedPluginTheme === null && builtInValue === name}
+            onSelect={selectBuiltIn}
+          />
+        ))}
+      </AsciiGroup>
     </View>
+  );
+}
+
+/** The ASCII background themes: their own group, picture tiles, and the artist's credit. */
+function AsciiGroup({ children }: { children: ReactNode }) {
+  const { t } = useTranslation();
+  const label = t("settings.appearance.theme.asciiGroup");
+  return (
+    <View style={styles.group}>
+      <Text style={styles.groupLabel}>{label}</Text>
+      <View style={styles.grid} accessibilityRole="radiogroup" accessibilityLabel={label}>
+        {children}
+      </View>
+      <AsciiCredit />
+    </View>
+  );
+}
+
+function openAsciiArtist() {
+  void openExternalUrl(ASCII_ARTIST_URL);
+}
+
+/** Credit for the ASCII backgrounds; opens the artist's page. Also shown in Settings > About. */
+export function AsciiCredit() {
+  const { t } = useTranslation();
+  return (
+    <Text style={styles.credit} accessibilityRole="link" onPress={openAsciiArtist}>
+      {t("settings.appearance.theme.asciiCredit")}
+    </Text>
+  );
+}
+
+function AsciiThemeTile<Name extends (typeof ASCII_THEME_NAMES)[number]>({
+  name,
+  selected,
+  disabled,
+  onSelect,
+}: {
+  name: Name;
+  selected: boolean;
+  disabled?: boolean;
+  onSelect: (name: Name) => void;
+}) {
+  const { t } = useTranslation();
+  const press = useCallback(() => onSelect(name), [name, onSelect]);
+  return (
+    <ThemeTile
+      label={t(`settings.appearance.theme.options.${name}`)}
+      selected={selected}
+      disabled={disabled}
+      onPress={press}
+      thumbnail={ASCII_THUMBNAILS[name]}
+    />
   );
 }
 
@@ -308,13 +402,16 @@ function ThemeTile({
   disabled,
   onPress,
   previewTheme,
+  thumbnail,
 }: {
   label: string;
   selected: boolean;
   disabled?: boolean;
   onPress: () => void;
   /** "system" follows the OS, so its preview shows both halves. */
-  previewTheme: Theme | "system" | "pimi-system";
+  previewTheme?: Theme | "system" | "pimi-system";
+  /** A picture shown instead of the token preview. */
+  thumbnail?: ImageSourcePropType;
 }) {
   const accessibilityState = useMemo(() => ({ checked: selected, disabled }), [disabled, selected]);
   const tileStyle = useCallback(
@@ -337,7 +434,12 @@ function ThemeTile({
         aria-checked={selected}
       >
         <View style={styles.previewFrame}>
-          <ThemeTilePreview theme={previewTheme} />
+          {thumbnail ? (
+            <View style={styles.preview}>
+              <Image source={thumbnail} style={styles.thumbnail} resizeMode="cover" />
+            </View>
+          ) : null}
+          {previewTheme ? <ThemeTilePreview theme={previewTheme} /> : null}
         </View>
         <Text style={styles.label} numberOfLines={1}>
           {label}
@@ -413,6 +515,14 @@ function SystemThemePreview({
 const styles = StyleSheet.create((theme) => ({
   pimiSettings: { gap: theme.spacing[3] },
   hint: { color: theme.colors.foregroundMuted, fontSize: theme.fontSize.sm },
+  group: { gap: theme.spacing[3] },
+  groupLabel: {
+    color: theme.colors.foregroundMuted,
+    fontSize: theme.fontSize.sm,
+    fontWeight: theme.fontWeight.medium,
+    ...labelCase(theme),
+  },
+  credit: { color: theme.colors.foregroundMuted, fontSize: theme.fontSize.sm },
   error: { color: theme.colors.destructive, fontSize: theme.fontSize.sm },
   // Columns fill the row: each cell is a fixed fraction of it, and the half-gap padding on every
   // cell plus the negative margin here leaves exactly one gap between neighbors.
@@ -456,6 +566,7 @@ const styles = StyleSheet.create((theme) => ({
     flexDirection: "row",
     overflow: "hidden",
   },
+  thumbnail: { position: "absolute", top: 0, left: 0, width: "100%", height: "100%" },
   previewSidebar: {
     width: 36,
     paddingHorizontal: 6,
@@ -469,13 +580,13 @@ const styles = StyleSheet.create((theme) => ({
   },
   previewLine: {
     height: 4,
-    borderRadius: 2,
+    borderRadius: theme.borderRadius.full,
     opacity: 0.6,
   },
   previewTitle: {
     width: "55%",
     height: 5,
-    borderRadius: 2,
+    borderRadius: skinRadius(theme, 2),
   },
   sidebarLineWide: { width: "100%" },
   sidebarLineNarrow: { width: "60%" },
@@ -487,7 +598,7 @@ const styles = StyleSheet.create((theme) => ({
     alignSelf: "flex-end",
     width: "45%",
     height: 10,
-    borderRadius: 5,
+    borderRadius: theme.borderRadius.full,
   },
   systemDarkHalf: {
     position: "absolute",

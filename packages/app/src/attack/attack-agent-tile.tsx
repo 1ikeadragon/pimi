@@ -185,7 +185,7 @@ const styles = StyleSheet.create((theme) => ({
     borderBottomWidth: 1,
     borderColor: theme.colors.border,
   },
-  dot: { width: 8, height: 8, borderRadius: 4 },
+  dot: { width: 8, height: 8, borderRadius: theme.borderRadius.full },
   titles: { flex: 1, minWidth: 0 },
   role: {
     color: theme.colors.foreground,

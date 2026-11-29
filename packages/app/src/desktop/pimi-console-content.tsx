@@ -283,7 +283,11 @@ export function PimiConsoleContent({
 
   const slot = covered ? null : titlebarSlot;
   const console = (
-    <View style={fill} nativeID={publishBounds ? PIMI_CONSOLE_CONTENT_ID : undefined}>
+    <View
+      style={fill}
+      nativeID={publishBounds ? PIMI_CONSOLE_CONTENT_ID : undefined}
+      dataSet={PIMI_CONTENT}
+    >
       <PimiInlineChrome.Provider value={inlineChromeValue}>
         <PimiTitlebarSlot.Provider value={hasHistoryBar ? slot : undefined}>
           {children}
@@ -323,6 +327,9 @@ export function PimiConsoleContent({
     </PimiDraftEditorAction.Provider>
   );
 }
+
+// appearance.css washes this one element under an ASCII theme, so nested screens cannot stack it.
+const PIMI_CONTENT = { "pimi-content": "" };
 
 const styles = StyleSheet.create((theme) => ({
   projectsButton: {

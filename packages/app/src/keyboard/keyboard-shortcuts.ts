@@ -51,12 +51,15 @@ export interface KeyboardShortcutHelpRow {
 }
 
 export type ShortcutSectionId =
-  | "general"
-  | "workspaces"
-  | "tabs-panes"
-  | "layout"
-  | "editor"
-  | "agent-input";
+  | "search"
+  | "chats-tabs"
+  | "panes"
+  | "panels"
+  | "composer"
+  | "agent"
+  | "lists"
+  | "go-to"
+  | "editor";
 
 export interface KeyboardShortcutHelpSection {
   id: ShortcutSectionId;
@@ -138,37 +141,45 @@ export interface ChordState {
 
 // Sections are listed in this order, most-reached-for first.
 const SHORTCUT_HELP_SECTION_ORDER: readonly ShortcutSectionId[] = [
-  "general",
-  "workspaces",
-  "tabs-panes",
-  "layout",
+  "search",
+  "chats-tabs",
+  "panes",
+  "panels",
+  "composer",
+  "agent",
+  "lists",
+  "go-to",
   "editor",
-  "agent-input",
 ];
 
 const SHORTCUT_HELP_SECTION_TITLES: Record<ShortcutSectionId, string> = {
-  general: "General",
-  workspaces: "Projects & Chats",
-  "tabs-panes": "Tabs & Panes",
-  layout: "Layout",
+  search: "Search",
+  "chats-tabs": "Chats and tabs",
+  panes: "Panes",
+  panels: "Panels",
+  composer: "Composer",
+  agent: "Agent",
+  lists: "Lists",
+  "go-to": "Go to",
   editor: "Editor",
-  "agent-input": "Agent Input",
 };
 
 const SHORTCUT_HELP_SECTION_LABEL_KEYS: Record<ShortcutSectionId, string> = {
-  general: "settings.shortcuts.sections.general",
-  workspaces: "settings.shortcuts.sections.workspaces",
-  "tabs-panes": "settings.shortcuts.sections.tabsPanes",
-  layout: "settings.shortcuts.sections.layout",
+  search: "settings.shortcuts.sections.search",
+  "chats-tabs": "settings.shortcuts.sections.chatsTabs",
+  panes: "settings.shortcuts.sections.panes",
+  panels: "settings.shortcuts.sections.panels",
+  composer: "settings.shortcuts.sections.composer",
+  agent: "settings.shortcuts.sections.agent",
+  lists: "settings.shortcuts.sections.lists",
+  "go-to": "settings.shortcuts.sections.goTo",
   editor: "settings.shortcuts.sections.editor",
-  "agent-input": "settings.shortcuts.sections.agentInput",
 };
 
 // Rows render in this order rather than in binding-definition order, so the shortcut someone opens
-// this sheet to find sits at the top of its section. Every help id must appear here; the unit test
-// fails when a new shortcut is added without a place, instead of silently sinking to the bottom.
+// this sheet to find sits at the top of its section. A help id missing here sinks to the bottom.
 export const SHORTCUT_HELP_ROW_ORDER: Record<ShortcutSectionId, readonly string[]> = {
-  general: [
+  search: [
     "toggle-command-center",
     "command-palette",
     "search-files",
@@ -178,22 +189,19 @@ export const SHORTCUT_HELP_ROW_ORDER: Record<ShortcutSectionId, readonly string[
     "find-next",
     "find-previous",
     "replace-in-pane",
-    "show-shortcuts",
-    "toggle-settings",
-    "theme-prev",
-    "theme-next",
   ],
-  workspaces: [
+  "chats-tabs": [
     "new-agent",
     "new-workspace",
     "workspace-jump-index",
     "workspace-prev",
     "workspace-next",
+    "attention-next",
+    "focus-chat-list",
+    "rename-workspace",
     "pin-workspace",
     "archive-workspace",
     "undo-archive-workspace",
-  ],
-  "tabs-panes": [
     "workspace-tab-new",
     "workspace-tab-target-agent",
     "workspace-terminal-new",
@@ -204,6 +212,8 @@ export const SHORTCUT_HELP_ROW_ORDER: Record<ShortcutSectionId, readonly string[
     "workspace-tab-jump-index",
     "workspace-tab-prev",
     "workspace-tab-next",
+  ],
+  panes: [
     "workspace-pane-split-right",
     "workspace-pane-split-down",
     "workspace-pane-focus-left",
@@ -215,8 +225,70 @@ export const SHORTCUT_HELP_ROW_ORDER: Record<ShortcutSectionId, readonly string[
     "workspace-pane-move-tab-up",
     "workspace-pane-move-tab-down",
     "workspace-pane-close",
+    "focus-cycle-next",
+    "focus-cycle-prev",
   ],
-  layout: ["toggle-left-sidebar", "toggle-right-sidebar", "toggle-both-sidebars", "toggle-focus"],
+  panels: [
+    "toggle-left-sidebar",
+    "toggle-right-sidebar",
+    "toggle-both-sidebars",
+    "toggle-focus",
+    "toggle-action-items",
+    "toggle-terminal",
+    "window-mode",
+    "show-shortcuts",
+    "toggle-settings",
+    "theme-prev",
+    "theme-next",
+  ],
+  composer: [
+    "focus-message-input",
+    "composer-model-picker",
+    "composer-attach",
+    "composer-slash",
+    "composer-mention",
+    "cycle-agent-mode",
+    "voice-toggle",
+    "dictation-toggle",
+    "voice-mute-toggle",
+  ],
+  agent: [
+    "agent-interrupt",
+    "permission-allow",
+    "permission-allow-always",
+    "permission-deny",
+    "agent-retry",
+    "agent-copy-last-reply",
+    "chat-scroll-top",
+    "chat-scroll-bottom",
+    "chat-scroll-prev-user",
+    "chat-scroll-next-user",
+  ],
+  lists: [
+    "list-down",
+    "list-up",
+    "list-open",
+    "list-first",
+    "list-last",
+    "list-filter",
+    "list-archive",
+    "list-pin",
+    "list-rename",
+    "list-select",
+    "list-exit",
+  ],
+  "go-to": [
+    "go-chats",
+    "go-action-items",
+    "go-review",
+    "go-terminal",
+    "go-files",
+    "go-history",
+    "go-automations",
+    "go-usage",
+    "go-settings",
+    "go-new-chat",
+  ],
   editor: [
     "editor-add-next-occurrence",
     "editor-select-all-occurrences",
@@ -225,17 +297,36 @@ export const SHORTCUT_HELP_ROW_ORDER: Record<ShortcutSectionId, readonly string[
     "find-toggle-word",
     "find-toggle-regex",
   ],
-  "agent-input": [
-    "focus-message-input",
-    "cycle-agent-mode",
-    "voice-toggle",
-    "dictation-toggle",
-    "agent-interrupt",
-    "voice-mute-toggle",
-  ],
 };
 
 const SHORTCUT_HELP_LABEL_KEYS: Record<string, string> = {
+  "agent-copy-last-reply": "settings.shortcuts.help.copyLastReply",
+  "chat-scroll-top": "settings.shortcuts.help.chatScrollTop",
+  "chat-scroll-bottom": "settings.shortcuts.help.chatScrollBottom",
+  "chat-scroll-prev-user": "settings.shortcuts.help.chatScrollPrevUser",
+  "chat-scroll-next-user": "settings.shortcuts.help.chatScrollNextUser",
+  "toggle-action-items": "settings.shortcuts.help.actionItems",
+  "composer-slash": "settings.shortcuts.help.composerSlash",
+  "go-chats": "settings.shortcuts.help.goChats",
+  "go-action-items": "settings.shortcuts.help.goActionItems",
+  "go-review": "settings.shortcuts.help.goReview",
+  "go-files": "settings.shortcuts.help.goFiles",
+  "go-history": "settings.shortcuts.help.goHistory",
+  "go-automations": "settings.shortcuts.help.goAutomations",
+  "go-settings": "settings.shortcuts.help.goSettings",
+  "go-new-chat": "settings.shortcuts.help.goNewChat",
+  "list-down": "settings.shortcuts.help.listDown",
+  "list-up": "settings.shortcuts.help.listUp",
+  "list-open": "settings.shortcuts.help.listOpen",
+  "list-first": "settings.shortcuts.help.listFirst",
+  "list-last": "settings.shortcuts.help.listLast",
+  "list-filter": "settings.shortcuts.help.listFilter",
+  "list-exit": "settings.shortcuts.help.listExit",
+  "attention-next": "settings.shortcuts.help.attentionNext",
+  "focus-chat-list": "settings.shortcuts.help.focusChatList",
+  "rename-workspace": "settings.shortcuts.help.renameChat",
+  "focus-cycle-next": "settings.shortcuts.help.focusCycleNext",
+  "focus-cycle-prev": "settings.shortcuts.help.focusCyclePrev",
   "new-agent": "settings.shortcuts.help.openProject",
   "new-workspace": "settings.shortcuts.help.newWorkspace",
   "switch-project": "settings.shortcuts.help.switchProject",
@@ -314,7 +405,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: true },
     help: {
       id: "new-agent",
-      section: "workspaces",
+      section: "chats-tabs",
       label: "Open project",
     },
   },
@@ -325,7 +416,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: false, terminal: false },
     help: {
       id: "new-agent",
-      section: "workspaces",
+      section: "chats-tabs",
       label: "Open project",
     },
   },
@@ -338,7 +429,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: true, commandCenter: false },
     help: {
       id: "new-workspace",
-      section: "workspaces",
+      section: "chats-tabs",
       label: "New workspace",
     },
   },
@@ -349,7 +440,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: false, commandCenter: false, terminal: false },
     help: {
       id: "new-workspace",
-      section: "workspaces",
+      section: "chats-tabs",
       label: "New workspace",
     },
   },
@@ -362,7 +453,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: true, commandCenter: false },
     help: {
       id: "search-files",
-      section: "general",
+      section: "search",
       label: "Search files",
     },
   },
@@ -373,7 +464,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: false, commandCenter: false, terminal: false },
     help: {
       id: "search-files",
-      section: "general",
+      section: "search",
       label: "Search files",
     },
   },
@@ -388,7 +479,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: true, commandCenter: false },
     help: {
       id: "archive-workspace",
-      section: "workspaces",
+      section: "chats-tabs",
       label: "Archive workspace",
     },
   },
@@ -401,7 +492,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: false, commandCenter: false, terminal: false },
     help: {
       id: "archive-workspace",
-      section: "workspaces",
+      section: "chats-tabs",
       label: "Archive workspace",
     },
   },
@@ -415,7 +506,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: true, commandCenter: false, editable: false, terminal: false },
     help: {
       id: "undo-archive-workspace",
-      section: "workspaces",
+      section: "chats-tabs",
       label: "Undo archive workspace",
     },
   },
@@ -431,7 +522,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     },
     help: {
       id: "undo-archive-workspace",
-      section: "workspaces",
+      section: "chats-tabs",
       label: "Undo archive workspace",
     },
   },
@@ -446,7 +537,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: true, commandCenter: false },
     help: {
       id: "pin-workspace",
-      section: "workspaces",
+      section: "chats-tabs",
       label: "Pin chat",
     },
   },
@@ -457,7 +548,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: false, commandCenter: false, terminal: false },
     help: {
       id: "pin-workspace",
-      section: "workspaces",
+      section: "chats-tabs",
       label: "Pin chat",
     },
   },
@@ -470,7 +561,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: true, commandCenter: false },
     help: {
       id: "workspace-tab-new",
-      section: "tabs-panes",
+      section: "chats-tabs",
       label: "New tab",
     },
   },
@@ -481,7 +572,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: false, commandCenter: false, terminal: false },
     help: {
       id: "workspace-tab-new",
-      section: "tabs-panes",
+      section: "chats-tabs",
       label: "New tab",
     },
   },
@@ -492,7 +583,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: true, commandCenter: false },
     help: {
       id: "workspace-tab-target-agent",
-      section: "tabs-panes",
+      section: "chats-tabs",
       label: "New agent",
     },
   },
@@ -503,7 +594,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: false, commandCenter: false, terminal: false },
     help: {
       id: "workspace-tab-target-agent",
-      section: "tabs-panes",
+      section: "chats-tabs",
       label: "New agent",
     },
   },
@@ -514,7 +605,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: true, commandCenter: false },
     help: {
       id: "workspace-tab-target-browser",
-      section: "tabs-panes",
+      section: "chats-tabs",
       label: "New browser",
     },
   },
@@ -525,7 +616,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: false, commandCenter: false, terminal: false },
     help: {
       id: "workspace-tab-target-browser",
-      section: "tabs-panes",
+      section: "chats-tabs",
       label: "New browser",
     },
   },
@@ -545,7 +636,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: true, commandCenter: false, editor: false },
     help: {
       id: "workspace-tab-target-changes",
-      section: "tabs-panes",
+      section: "chats-tabs",
       label: "Changes",
     },
   },
@@ -557,7 +648,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: false, commandCenter: false, terminal: false, editor: false },
     help: {
       id: "workspace-tab-target-changes",
-      section: "tabs-panes",
+      section: "chats-tabs",
       label: "Changes",
     },
   },
@@ -568,7 +659,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: true, commandCenter: false },
     help: {
       id: "workspace-tab-target-files",
-      section: "tabs-panes",
+      section: "chats-tabs",
       label: "Files",
     },
   },
@@ -579,7 +670,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: false, commandCenter: false, terminal: false },
     help: {
       id: "workspace-tab-target-files",
-      section: "tabs-panes",
+      section: "chats-tabs",
       label: "Files",
     },
   },
@@ -590,7 +681,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: true, desktopBindings: true, commandCenter: false },
     help: {
       id: "workspace-tab-close-current",
-      section: "tabs-panes",
+      section: "chats-tabs",
       label: "Close current tab",
     },
   },
@@ -606,7 +697,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     },
     help: {
       id: "workspace-tab-close-current",
-      section: "tabs-panes",
+      section: "chats-tabs",
       label: "Close current tab",
     },
   },
@@ -617,7 +708,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { desktopBindings: false, commandCenter: false },
     help: {
       id: "workspace-tab-close-current",
-      section: "tabs-panes",
+      section: "chats-tabs",
       label: "Close current tab",
     },
   },
@@ -631,7 +722,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     payload: { type: "index" },
     help: {
       id: "workspace-jump-index",
-      section: "workspaces",
+      section: "chats-tabs",
       label: "Jump to workspace",
       defaultDisplayKeys: ["mod", "1-9"],
     },
@@ -649,7 +740,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     payload: { type: "index" },
     help: {
       id: "workspace-jump-index",
-      section: "workspaces",
+      section: "chats-tabs",
       label: "Jump to workspace",
       defaultDisplayKeys: ["mod", "1-9"],
     },
@@ -662,7 +753,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     payload: { type: "index" },
     help: {
       id: "workspace-jump-index",
-      section: "workspaces",
+      section: "chats-tabs",
       label: "Jump to workspace",
       defaultDisplayKeys: ["alt", "1-9"],
     },
@@ -677,7 +768,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     payload: { type: "index" },
     help: {
       id: "workspace-tab-jump-index",
-      section: "tabs-panes",
+      section: "chats-tabs",
       label: "Jump to tab",
       defaultDisplayKeys: ["mod", "alt", "1-9"],
     },
@@ -690,7 +781,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     payload: { type: "index" },
     help: {
       id: "workspace-tab-jump-index",
-      section: "tabs-panes",
+      section: "chats-tabs",
       label: "Jump to tab",
       defaultDisplayKeys: ["alt", "1-9"],
     },
@@ -703,7 +794,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     payload: { type: "index" },
     help: {
       id: "workspace-tab-jump-index",
-      section: "tabs-panes",
+      section: "chats-tabs",
       label: "Jump to tab",
       defaultDisplayKeys: ["alt", "shift", "1-9"],
     },
@@ -714,11 +805,11 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     id: "workspace-navigate-relative-cmd-left-mac",
     action: "workspace.navigate.relative",
     combo: "Cmd+[",
-    when: { mac: true, desktopBindings: true, commandCenter: false },
+    when: { mac: true, desktopBindings: true, commandCenter: false, editor: false },
     payload: { type: "delta", delta: -1 },
     help: {
       id: "workspace-prev",
-      section: "workspaces",
+      section: "chats-tabs",
       label: "Previous workspace",
     },
   },
@@ -731,11 +822,12 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
       desktopBindings: true,
       commandCenter: false,
       terminal: false,
+      editor: false,
     },
     payload: { type: "delta", delta: -1 },
     help: {
       id: "workspace-prev",
-      section: "workspaces",
+      section: "chats-tabs",
       label: "Previous workspace",
     },
   },
@@ -743,11 +835,11 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     id: "workspace-navigate-relative-cmd-right-mac",
     action: "workspace.navigate.relative",
     combo: "Cmd+]",
-    when: { mac: true, desktopBindings: true, commandCenter: false },
+    when: { mac: true, desktopBindings: true, commandCenter: false, editor: false },
     payload: { type: "delta", delta: 1 },
     help: {
       id: "workspace-next",
-      section: "workspaces",
+      section: "chats-tabs",
       label: "Next workspace",
     },
   },
@@ -760,11 +852,12 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
       desktopBindings: true,
       commandCenter: false,
       terminal: false,
+      editor: false,
     },
     payload: { type: "delta", delta: 1 },
     help: {
       id: "workspace-next",
-      section: "workspaces",
+      section: "chats-tabs",
       label: "Next workspace",
     },
   },
@@ -776,7 +869,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     payload: { type: "delta", delta: -1 },
     help: {
       id: "workspace-prev",
-      section: "workspaces",
+      section: "chats-tabs",
       label: "Previous workspace",
     },
   },
@@ -788,12 +881,314 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     payload: { type: "delta", delta: 1 },
     help: {
       id: "workspace-next",
-      section: "workspaces",
+      section: "chats-tabs",
       label: "Next workspace",
     },
   },
 
   // --- Tab relative navigation ---
+  {
+    id: "workspace-tab-prev-ctrl-shift-tab",
+    action: "workspace.tab.navigate.relative",
+    combo: "Ctrl+Shift+Tab",
+    when: { commandCenter: false },
+    payload: { type: "delta", delta: -1 },
+    help: { id: "workspace-tab-prev", section: "chats-tabs", label: "Previous tab" },
+  },
+  {
+    id: "workspace-tab-next-ctrl-tab",
+    action: "workspace.tab.navigate.relative",
+    combo: "Ctrl+Tab",
+    when: { commandCenter: false },
+    payload: { type: "delta", delta: 1 },
+    help: { id: "workspace-tab-next", section: "chats-tabs", label: "Next tab" },
+  },
+  {
+    id: "workspace-tab-prev-cmd-shift-bracket-mac",
+    action: "workspace.tab.navigate.relative",
+    combo: "Cmd+Shift+[",
+    when: { mac: true, commandCenter: false },
+    payload: { type: "delta", delta: -1 },
+    help: { id: "workspace-tab-prev", section: "chats-tabs", label: "Previous tab" },
+  },
+  {
+    id: "workspace-tab-next-cmd-shift-bracket-mac",
+    action: "workspace.tab.navigate.relative",
+    combo: "Cmd+Shift+]",
+    when: { mac: true, commandCenter: false },
+    payload: { type: "delta", delta: 1 },
+    help: { id: "workspace-tab-next", section: "chats-tabs", label: "Next tab" },
+  },
+  {
+    id: "attention-next",
+    action: "workspace.navigate.attention",
+    combo: "Mod+Shift+J",
+    when: { commandCenter: false },
+    help: { id: "attention-next", section: "chats-tabs", label: "Next chat that needs you" },
+  },
+  {
+    id: "sidebar-focus-cmd-0-mac",
+    action: "sidebar.focus",
+    combo: "Cmd+0",
+    when: { mac: true, commandCenter: false },
+    help: { id: "focus-chat-list", section: "chats-tabs", label: "Focus the chat list" },
+  },
+  {
+    id: "sidebar-focus-ctrl-0-non-mac",
+    action: "sidebar.focus",
+    combo: "Ctrl+0",
+    when: { mac: false, commandCenter: false, terminal: false },
+    help: { id: "focus-chat-list", section: "chats-tabs", label: "Focus the chat list" },
+  },
+  {
+    id: "workspace-rename-f2",
+    action: "workspace.rename",
+    combo: "F2",
+    repeat: false,
+    when: { commandCenter: false, terminal: false },
+    help: { id: "rename-workspace", section: "chats-tabs", label: "Rename chat" },
+  },
+  {
+    id: "focus-cycle-next-f6",
+    action: "focus.cycle",
+    combo: "F6",
+    when: { commandCenter: false },
+    payload: { type: "delta", delta: 1 },
+    help: { id: "focus-cycle-next", section: "panes", label: "Focus next region" },
+  },
+  {
+    id: "focus-cycle-prev-shift-f6",
+    action: "focus.cycle",
+    combo: "Shift+F6",
+    when: { commandCenter: false },
+    payload: { type: "delta", delta: -1 },
+    help: { id: "focus-cycle-prev", section: "panes", label: "Focus previous region" },
+  },
+
+  {
+    id: "list-down-j",
+    action: "list.move",
+    combo: "J",
+    when: { commandCenter: false, focusScope: "list" },
+    payload: { type: "delta", delta: 1 },
+    help: { id: "list-down", section: "lists", label: "Move down" },
+  },
+  {
+    id: "list-down-arrow",
+    action: "list.move",
+    combo: "ArrowDown",
+    when: { commandCenter: false, focusScope: "list" },
+    payload: { type: "delta", delta: 1 },
+    help: { id: "list-down", section: "lists", label: "Move down" },
+  },
+  {
+    id: "list-up-k",
+    action: "list.move",
+    combo: "K",
+    when: { commandCenter: false, focusScope: "list" },
+    payload: { type: "delta", delta: -1 },
+    help: { id: "list-up", section: "lists", label: "Move up" },
+  },
+  {
+    id: "list-up-arrow",
+    action: "list.move",
+    combo: "ArrowUp",
+    when: { commandCenter: false, focusScope: "list" },
+    payload: { type: "delta", delta: -1 },
+    help: { id: "list-up", section: "lists", label: "Move up" },
+  },
+  {
+    id: "list-open-o",
+    action: "list.open",
+    combo: "O",
+    repeat: false,
+    when: { commandCenter: false, focusScope: "list" },
+    help: { id: "list-open", section: "lists", label: "Open" },
+  },
+  {
+    id: "list-first-g-g",
+    action: "list.edge",
+    combo: "G G",
+    when: { commandCenter: false, focusScope: "list" },
+    payload: { type: "delta", delta: -1 },
+    help: { id: "list-first", section: "lists", label: "First row" },
+  },
+  {
+    id: "list-last-shift-g",
+    action: "list.edge",
+    combo: "Shift+G",
+    when: { commandCenter: false, focusScope: "list" },
+    payload: { type: "delta", delta: 1 },
+    help: { id: "list-last", section: "lists", label: "Last row" },
+  },
+  {
+    id: "list-filter-slash",
+    action: "command-center.toggle",
+    combo: "/",
+    repeat: false,
+    when: { commandCenter: false, focusScope: "list" },
+    help: { id: "list-filter", section: "lists", label: "Search" },
+  },
+  {
+    id: "list-exit-escape",
+    action: "list.exit",
+    combo: "Escape",
+    repeat: false,
+    when: { commandCenter: false, focusScope: "list" },
+    help: { id: "list-exit", section: "lists", label: "Back to the composer" },
+  },
+
+  {
+    id: "go-chats-g-c",
+    action: "sidebar.focus",
+    combo: "G C",
+    when: { commandCenter: false, focusScope: ["other", "list"] },
+    help: { id: "go-chats", section: "go-to", label: "Chat list" },
+  },
+  {
+    id: "go-action-items-g-i",
+    action: "panel.action-items",
+    combo: "G I",
+    when: { commandCenter: false, focusScope: ["other", "list"] },
+    help: { id: "go-action-items", section: "go-to", label: "Action items" },
+  },
+  {
+    id: "go-review-g-r",
+    action: "workspace.tab.target.changes",
+    combo: "G R",
+    when: { commandCenter: false, focusScope: ["other", "list"] },
+    help: { id: "go-review", section: "go-to", label: "Changes" },
+  },
+  {
+    id: "go-files-g-f",
+    action: "workspace.tab.target.files",
+    combo: "G F",
+    when: { commandCenter: false, focusScope: ["other", "list"] },
+    help: { id: "go-files", section: "go-to", label: "Files" },
+  },
+  {
+    id: "go-history-g-h",
+    action: "go.history",
+    combo: "G H",
+    when: { commandCenter: false, focusScope: ["other", "list"] },
+    help: { id: "go-history", section: "go-to", label: "History" },
+  },
+  {
+    id: "go-automations-g-a",
+    action: "go.automations",
+    combo: "G A",
+    when: { commandCenter: false, focusScope: ["other", "list"] },
+    help: { id: "go-automations", section: "go-to", label: "Automations" },
+  },
+  {
+    id: "go-settings-g-s",
+    action: "go.settings",
+    combo: "G S",
+    when: { commandCenter: false, focusScope: ["other", "list"] },
+    help: { id: "go-settings", section: "go-to", label: "Settings" },
+  },
+  {
+    id: "go-new-chat-g-n",
+    action: "workspace.navigate.attention",
+    combo: "G N",
+    when: { commandCenter: false, focusScope: ["other", "list"] },
+    help: { id: "go-new-chat", section: "go-to", label: "Next chat that needs you" },
+  },
+
+  {
+    id: "action-items-cmd-i-mac",
+    action: "panel.action-items",
+    combo: "Cmd+I",
+    repeat: false,
+    when: { mac: true, commandCenter: false, editor: false },
+    help: { id: "toggle-action-items", section: "panels", label: "Action items" },
+  },
+  {
+    id: "action-items-ctrl-i-non-mac",
+    action: "panel.action-items",
+    combo: "Ctrl+I",
+    repeat: false,
+    when: { mac: false, commandCenter: false, editor: false, terminal: false },
+    help: { id: "toggle-action-items", section: "panels", label: "Action items" },
+  },
+  {
+    id: "composer-slash-from-anywhere",
+    action: "message-input.action",
+    combo: "/",
+    repeat: false,
+    when: { commandCenter: false, focusScope: "other" },
+    payload: { type: "message-input", kind: "focus" },
+    // Not consumed: the composer takes focus and the slash is typed into it.
+    preventDefault: false,
+    help: { id: "composer-slash", section: "composer", label: "Slash command" },
+  },
+
+  {
+    id: "chat-scroll-top-cmd-up-mac",
+    action: "chat.scroll.edge",
+    combo: "Cmd+ArrowUp",
+    when: { mac: true, commandCenter: false, editable: false, terminal: false },
+    payload: { type: "delta", delta: -1 },
+    help: { id: "chat-scroll-top", section: "agent", label: "Jump to the top of the chat" },
+  },
+  {
+    id: "chat-scroll-top-ctrl-home-non-mac",
+    action: "chat.scroll.edge",
+    combo: "Ctrl+Home",
+    when: { mac: false, commandCenter: false, editable: false, terminal: false },
+    payload: { type: "delta", delta: -1 },
+    help: { id: "chat-scroll-top", section: "agent", label: "Jump to the top of the chat" },
+  },
+  {
+    id: "chat-scroll-bottom-cmd-down-mac",
+    action: "chat.scroll.edge",
+    combo: "Cmd+ArrowDown",
+    when: { mac: true, commandCenter: false, editable: false, terminal: false },
+    payload: { type: "delta", delta: 1 },
+    help: { id: "chat-scroll-bottom", section: "agent", label: "Jump to the latest message" },
+  },
+  {
+    id: "chat-scroll-bottom-ctrl-end-non-mac",
+    action: "chat.scroll.edge",
+    combo: "Ctrl+End",
+    when: { mac: false, commandCenter: false, editable: false, terminal: false },
+    payload: { type: "delta", delta: 1 },
+    help: { id: "chat-scroll-bottom", section: "agent", label: "Jump to the latest message" },
+  },
+  {
+    id: "chat-scroll-prev-user-alt-up",
+    action: "chat.scroll.user",
+    combo: "Alt+ArrowUp",
+    when: { commandCenter: false, editable: false, terminal: false },
+    payload: { type: "delta", delta: -1 },
+    help: { id: "chat-scroll-prev-user", section: "agent", label: "Previous message from you" },
+  },
+  {
+    id: "chat-scroll-next-user-alt-down",
+    action: "chat.scroll.user",
+    combo: "Alt+ArrowDown",
+    when: { commandCenter: false, editable: false, terminal: false },
+    payload: { type: "delta", delta: 1 },
+    help: { id: "chat-scroll-next-user", section: "agent", label: "Next message from you" },
+  },
+
+  {
+    id: "agent-copy-last-reply-cmd-shift-c-mac",
+    action: "agent.copy-last-reply",
+    combo: "Cmd+Shift+C",
+    repeat: false,
+    when: { mac: true, commandCenter: false, terminal: false, editor: false },
+    help: { id: "agent-copy-last-reply", section: "agent", label: "Copy last reply" },
+  },
+  {
+    id: "agent-copy-last-reply-ctrl-shift-c-non-mac",
+    action: "agent.copy-last-reply",
+    combo: "Ctrl+Shift+C",
+    repeat: false,
+    when: { mac: false, commandCenter: false, terminal: false, editor: false },
+    help: { id: "agent-copy-last-reply", section: "agent", label: "Copy last reply" },
+  },
+
   {
     id: "workspace-tab-navigate-relative-alt-shift-left",
     action: "workspace.tab.navigate.relative",
@@ -802,7 +1197,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     payload: { type: "delta", delta: -1 },
     help: {
       id: "workspace-tab-prev",
-      section: "tabs-panes",
+      section: "chats-tabs",
       label: "Previous tab",
     },
   },
@@ -814,12 +1209,12 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     payload: { type: "delta", delta: 1 },
     help: {
       id: "workspace-tab-next",
-      section: "tabs-panes",
+      section: "chats-tabs",
       label: "Next tab",
     },
   },
 
-  // --- Pane management (mac only) ---
+  // --- Pane management ---
   {
     id: "workspace-pane-split-right-cmd-backslash",
     action: "workspace.pane.split.right",
@@ -827,7 +1222,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: true, commandCenter: false },
     help: {
       id: "workspace-pane-split-right",
-      section: "tabs-panes",
+      section: "panes",
       label: "Split pane right",
     },
   },
@@ -838,7 +1233,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: true, commandCenter: false },
     help: {
       id: "workspace-pane-split-down",
-      section: "tabs-panes",
+      section: "panes",
       label: "Split pane down",
     },
   },
@@ -849,7 +1244,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: true, commandCenter: false, editable: false },
     help: {
       id: "workspace-pane-focus-left",
-      section: "tabs-panes",
+      section: "panes",
       label: "Focus pane left",
     },
   },
@@ -860,7 +1255,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: true, commandCenter: false, editable: false },
     help: {
       id: "workspace-pane-focus-right",
-      section: "tabs-panes",
+      section: "panes",
       label: "Focus pane right",
     },
   },
@@ -871,7 +1266,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: true, commandCenter: false, editable: false },
     help: {
       id: "workspace-pane-focus-up",
-      section: "tabs-panes",
+      section: "panes",
       label: "Focus pane up",
     },
   },
@@ -882,7 +1277,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: true, commandCenter: false, editable: false },
     help: {
       id: "workspace-pane-focus-down",
-      section: "tabs-panes",
+      section: "panes",
       label: "Focus pane down",
     },
   },
@@ -893,7 +1288,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: true, commandCenter: false },
     help: {
       id: "workspace-pane-move-tab-left",
-      section: "tabs-panes",
+      section: "panes",
       label: "Move tab left",
     },
   },
@@ -904,7 +1299,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: true, commandCenter: false },
     help: {
       id: "workspace-pane-move-tab-right",
-      section: "tabs-panes",
+      section: "panes",
       label: "Move tab right",
     },
   },
@@ -915,7 +1310,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: true, commandCenter: false },
     help: {
       id: "workspace-pane-move-tab-up",
-      section: "tabs-panes",
+      section: "panes",
       label: "Move tab up",
     },
   },
@@ -926,7 +1321,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: true, commandCenter: false },
     help: {
       id: "workspace-pane-move-tab-down",
-      section: "tabs-panes",
+      section: "panes",
       label: "Move tab down",
     },
   },
@@ -937,7 +1332,131 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: true, commandCenter: false },
     help: {
       id: "workspace-pane-close",
-      section: "tabs-panes",
+      section: "panes",
+      label: "Close pane",
+    },
+  },
+  // Windows and Linux. Ctrl+Shift+Arrow selects words there, so pane focus uses
+  // Ctrl+Alt+Arrow. The arrow rows also work inside the terminal: they are the
+  // keyboard way out of it.
+  {
+    id: "workspace-pane-split-right-ctrl-backslash",
+    action: "workspace.pane.split.right",
+    combo: "Ctrl+\\",
+    when: { mac: false, commandCenter: false, terminal: false },
+    help: {
+      id: "workspace-pane-split-right",
+      section: "panes",
+      label: "Split pane right",
+    },
+  },
+  {
+    id: "workspace-pane-split-down-ctrl-shift-backslash",
+    action: "workspace.pane.split.down",
+    combo: "Ctrl+Shift+\\",
+    when: { mac: false, commandCenter: false, terminal: false },
+    help: {
+      id: "workspace-pane-split-down",
+      section: "panes",
+      label: "Split pane down",
+    },
+  },
+  {
+    id: "workspace-pane-focus-left-ctrl-alt-left",
+    action: "workspace.pane.focus.left",
+    combo: "Ctrl+Alt+ArrowLeft",
+    when: { mac: false, commandCenter: false },
+    help: {
+      id: "workspace-pane-focus-left",
+      section: "panes",
+      label: "Focus pane left",
+    },
+  },
+  {
+    id: "workspace-pane-focus-right-ctrl-alt-right",
+    action: "workspace.pane.focus.right",
+    combo: "Ctrl+Alt+ArrowRight",
+    when: { mac: false, commandCenter: false },
+    help: {
+      id: "workspace-pane-focus-right",
+      section: "panes",
+      label: "Focus pane right",
+    },
+  },
+  {
+    id: "workspace-pane-focus-up-ctrl-alt-up",
+    action: "workspace.pane.focus.up",
+    combo: "Ctrl+Alt+ArrowUp",
+    when: { mac: false, commandCenter: false },
+    help: {
+      id: "workspace-pane-focus-up",
+      section: "panes",
+      label: "Focus pane up",
+    },
+  },
+  {
+    id: "workspace-pane-focus-down-ctrl-alt-down",
+    action: "workspace.pane.focus.down",
+    combo: "Ctrl+Alt+ArrowDown",
+    when: { mac: false, commandCenter: false },
+    help: {
+      id: "workspace-pane-focus-down",
+      section: "panes",
+      label: "Focus pane down",
+    },
+  },
+  {
+    id: "workspace-pane-move-tab-left-ctrl-alt-shift-left",
+    action: "workspace.pane.move-tab.left",
+    combo: "Ctrl+Alt+Shift+ArrowLeft",
+    when: { mac: false, commandCenter: false },
+    help: {
+      id: "workspace-pane-move-tab-left",
+      section: "panes",
+      label: "Move tab left",
+    },
+  },
+  {
+    id: "workspace-pane-move-tab-right-ctrl-alt-shift-right",
+    action: "workspace.pane.move-tab.right",
+    combo: "Ctrl+Alt+Shift+ArrowRight",
+    when: { mac: false, commandCenter: false },
+    help: {
+      id: "workspace-pane-move-tab-right",
+      section: "panes",
+      label: "Move tab right",
+    },
+  },
+  {
+    id: "workspace-pane-move-tab-up-ctrl-alt-shift-up",
+    action: "workspace.pane.move-tab.up",
+    combo: "Ctrl+Alt+Shift+ArrowUp",
+    when: { mac: false, commandCenter: false },
+    help: {
+      id: "workspace-pane-move-tab-up",
+      section: "panes",
+      label: "Move tab up",
+    },
+  },
+  {
+    id: "workspace-pane-move-tab-down-ctrl-alt-shift-down",
+    action: "workspace.pane.move-tab.down",
+    combo: "Ctrl+Alt+Shift+ArrowDown",
+    when: { mac: false, commandCenter: false },
+    help: {
+      id: "workspace-pane-move-tab-down",
+      section: "panes",
+      label: "Move tab down",
+    },
+  },
+  {
+    id: "workspace-pane-close-ctrl-shift-w",
+    action: "workspace.pane.close",
+    combo: "Ctrl+Shift+W",
+    when: { mac: false, commandCenter: false },
+    help: {
+      id: "workspace-pane-close",
+      section: "panes",
       label: "Close pane",
     },
   },
@@ -949,7 +1468,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: true, commandCenter: false },
     help: {
       id: "workspace-terminal-new",
-      section: "tabs-panes",
+      section: "chats-tabs",
       label: "New terminal",
     },
   },
@@ -960,7 +1479,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: false, commandCenter: false, terminal: false },
     help: {
       id: "workspace-terminal-new",
-      section: "tabs-panes",
+      section: "chats-tabs",
       label: "New terminal",
     },
   },
@@ -973,7 +1492,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: true },
     help: {
       id: "toggle-command-center",
-      section: "general",
+      section: "search",
       label: "Toggle command center",
     },
   },
@@ -984,7 +1503,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: false, terminal: false },
     help: {
       id: "toggle-command-center",
-      section: "general",
+      section: "search",
       label: "Toggle command center",
     },
   },
@@ -997,7 +1516,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: true },
     help: {
       id: "command-palette",
-      section: "general",
+      section: "search",
       label: "Command palette",
     },
   },
@@ -1008,7 +1527,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: false },
     help: {
       id: "command-palette",
-      section: "general",
+      section: "search",
       label: "Command palette",
     },
   },
@@ -1019,7 +1538,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: {},
     help: {
       id: "command-palette",
-      section: "general",
+      section: "search",
       label: "Command palette",
     },
   },
@@ -1030,7 +1549,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: true, commandCenter: false },
     help: {
       id: "search-workspace",
-      section: "general",
+      section: "search",
       label: "Search in files",
     },
   },
@@ -1041,7 +1560,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: false, commandCenter: false, terminal: false },
     help: {
       id: "search-workspace",
-      section: "general",
+      section: "search",
       label: "Search in files",
     },
   },
@@ -1052,7 +1571,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: true, commandCenter: false },
     help: {
       id: "replace-in-files",
-      section: "general",
+      section: "search",
       label: "Replace in files",
     },
   },
@@ -1063,7 +1582,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: false, commandCenter: false, terminal: false },
     help: {
       id: "replace-in-files",
-      section: "general",
+      section: "search",
       label: "Replace in files",
     },
   },
@@ -1074,7 +1593,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: true, commandCenter: false },
     help: {
       id: "find-in-pane",
-      section: "general",
+      section: "search",
       label: "Find",
     },
   },
@@ -1085,7 +1604,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: false, commandCenter: false },
     help: {
       id: "find-in-pane",
-      section: "general",
+      section: "search",
       label: "Find",
     },
   },
@@ -1096,7 +1615,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: true, commandCenter: false },
     help: {
       id: "find-next",
-      section: "general",
+      section: "search",
       label: "Find next",
     },
   },
@@ -1107,7 +1626,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: false, commandCenter: false },
     help: {
       id: "find-next",
-      section: "general",
+      section: "search",
       label: "Find next",
     },
   },
@@ -1124,7 +1643,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: true, commandCenter: false, focusScope: "editor" },
     help: {
       id: "find-previous",
-      section: "general",
+      section: "search",
       label: "Find previous",
     },
   },
@@ -1135,7 +1654,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: false, commandCenter: false },
     help: {
       id: "find-previous",
-      section: "general",
+      section: "search",
       label: "Find previous",
     },
   },
@@ -1152,7 +1671,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: true, commandCenter: false },
     help: {
       id: "replace-in-pane",
-      section: "general",
+      section: "search",
       label: "Replace in file",
     },
   },
@@ -1163,7 +1682,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: false, commandCenter: false, terminal: false },
     help: {
       id: "replace-in-pane",
-      section: "general",
+      section: "search",
       label: "Replace in file",
     },
   },
@@ -1288,29 +1807,34 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
       label: "Go to line",
     },
   },
-  {
-    id: "editor-go-to-symbol-mac",
-    action: "editor.go-to-symbol",
-    combo: "Cmd+Shift+O",
-    when: { mac: true, commandCenter: false, focusScope: "editor" },
-  },
-  {
-    id: "editor-go-to-symbol-non-mac",
-    action: "editor.go-to-symbol",
-    combo: "Ctrl+Shift+O",
-    when: { mac: false, commandCenter: false, focusScope: "editor" },
-  },
 
   // --- Keyboard shortcuts dialog ---
+  // Cmd+/ toggles a comment inside the code editor, so the sheet stays out of it there.
+  {
+    id: "shortcuts-dialog-toggle-cmd-slash-mac",
+    action: "shortcuts.dialog.toggle",
+    combo: "Cmd+/",
+    repeat: false,
+    when: { mac: true, editor: false },
+    help: { id: "show-shortcuts", section: "panels", label: "Show keyboard shortcuts" },
+  },
+  {
+    id: "shortcuts-dialog-toggle-ctrl-slash-non-mac",
+    action: "shortcuts.dialog.toggle",
+    combo: "Ctrl+/",
+    repeat: false,
+    when: { mac: false, editor: false, terminal: false },
+    help: { id: "show-shortcuts", section: "panels", label: "Show keyboard shortcuts" },
+  },
   {
     id: "shortcuts-dialog-toggle-question-mark",
     action: "shortcuts.dialog.toggle",
     combo: "Shift+?",
     repeat: false,
-    when: { focusScope: "other" },
+    when: { focusScope: ["other", "list"] },
     help: {
       id: "show-shortcuts",
-      section: "general",
+      section: "panels",
       label: "Show keyboard shortcuts",
       defaultDisplayKeys: ["?"],
       note: "Available when focus is not in a text field or terminal.",
@@ -1325,7 +1849,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: true },
     help: {
       id: "toggle-left-sidebar",
-      section: "layout",
+      section: "panels",
       label: "Toggle left sidebar",
     },
   },
@@ -1336,7 +1860,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: false, commandCenter: false, terminal: false },
     help: {
       id: "toggle-left-sidebar",
-      section: "layout",
+      section: "panels",
       label: "Toggle left sidebar",
     },
   },
@@ -1347,7 +1871,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: true, commandCenter: false },
     help: {
       id: "toggle-right-sidebar",
-      section: "layout",
+      section: "panels",
       label: "Toggle Explorer sidebar",
     },
   },
@@ -1358,7 +1882,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: false, commandCenter: false, terminal: false },
     help: {
       id: "toggle-right-sidebar",
-      section: "layout",
+      section: "panels",
       label: "Toggle Explorer sidebar",
     },
   },
@@ -1377,7 +1901,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: true, commandCenter: false },
     help: {
       id: "toggle-both-sidebars",
-      section: "layout",
+      section: "panels",
       label: "Toggle both sidebars",
     },
   },
@@ -1388,7 +1912,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: false, commandCenter: false, terminal: false },
     help: {
       id: "toggle-both-sidebars",
-      section: "layout",
+      section: "panels",
       label: "Toggle both sidebars",
     },
   },
@@ -1401,7 +1925,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: true, commandCenter: false },
     help: {
       id: "toggle-settings",
-      section: "general",
+      section: "panels",
       label: "Toggle settings",
     },
   },
@@ -1412,7 +1936,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { mac: false, commandCenter: false, terminal: false },
     help: {
       id: "toggle-settings",
-      section: "general",
+      section: "panels",
       label: "Toggle settings",
     },
   },
@@ -1423,72 +1947,73 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     // names so saved overrides survive.
     id: "view-toggle-focus-cmd-shift-f-mac",
     action: "view.toggle.focus",
-    combo: "Cmd+Shift+M",
+    combo: "Cmd+Shift+.",
     when: { mac: true, commandCenter: false },
     help: {
       id: "toggle-focus",
-      section: "layout",
+      section: "panels",
       label: "Toggle focus mode",
     },
   },
   {
     id: "view-toggle-focus-ctrl-shift-f-non-mac",
     action: "view.toggle.focus",
-    combo: "Ctrl+Shift+M",
+    combo: "Ctrl+Shift+.",
     when: { mac: false, commandCenter: false, terminal: false },
     help: {
       id: "toggle-focus",
-      section: "layout",
+      section: "panels",
       label: "Toggle focus mode",
     },
   },
 
-  // --- Theme stepping, in Settings → Appearance order ---
+  // --- Theme stepping, in Settings → Appearance order. No default key: the
+  // arrows belong to panes. Still in the palette, and bindable in Settings. ---
   {
     id: "theme-prev-cmd-alt-left-mac",
     action: "theme.step",
-    combo: "Cmd+Alt+ArrowLeft",
+    combo: "",
     when: { mac: true, commandCenter: false },
     payload: { type: "delta", delta: -1 },
     help: {
       id: "theme-prev",
-      section: "general",
+      section: "panels",
       label: "Previous theme",
     },
   },
   {
     id: "theme-prev-ctrl-alt-left-non-mac",
     action: "theme.step",
-    combo: "Ctrl+Alt+ArrowLeft",
+    combo: "",
     when: { mac: false, commandCenter: false, terminal: false },
     payload: { type: "delta", delta: -1 },
     help: {
       id: "theme-prev",
-      section: "general",
+      section: "panels",
       label: "Previous theme",
     },
   },
   {
     id: "theme-next-cmd-alt-right-mac",
     action: "theme.step",
-    combo: "Cmd+Alt+ArrowRight",
+    combo: "",
     when: { mac: true, commandCenter: false },
     payload: { type: "delta", delta: 1 },
     help: {
       id: "theme-next",
-      section: "general",
+      section: "panels",
       label: "Next theme",
     },
   },
   {
     id: "theme-next-ctrl-alt-right-non-mac",
     action: "theme.step",
-    combo: "Ctrl+Alt+ArrowRight",
+    combo: "",
     when: { mac: false, commandCenter: false, terminal: false },
     payload: { type: "delta", delta: 1 },
     help: {
       id: "theme-next",
-      section: "general",
+      section: "panels",
       label: "Next theme",
     },
   },
@@ -1502,7 +2027,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     payload: { type: "message-input", kind: "focus" },
     help: {
       id: "focus-message-input",
-      section: "agent-input",
+      section: "composer",
       label: "Focus message input",
     },
   },
@@ -1514,7 +2039,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     payload: { type: "message-input", kind: "focus" },
     help: {
       id: "focus-message-input",
-      section: "agent-input",
+      section: "composer",
       label: "Focus message input",
     },
   },
@@ -1527,7 +2052,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     payload: { type: "message-input", kind: "mode-cycle" },
     help: {
       id: "cycle-agent-mode",
-      section: "agent-input",
+      section: "composer",
       label: "Cycle agent mode",
     },
   },
@@ -1540,7 +2065,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     payload: { type: "message-input", kind: "voice-toggle" },
     help: {
       id: "voice-toggle",
-      section: "agent-input",
+      section: "composer",
       label: "Toggle voice mode",
     },
   },
@@ -1553,7 +2078,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     payload: { type: "message-input", kind: "voice-toggle" },
     help: {
       id: "voice-toggle",
-      section: "agent-input",
+      section: "composer",
       label: "Toggle voice mode",
     },
   },
@@ -1565,7 +2090,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     payload: { type: "message-input", kind: "dictation-toggle" },
     help: {
       id: "dictation-toggle",
-      section: "agent-input",
+      section: "composer",
       label: "Start/stop dictation",
     },
   },
@@ -1577,7 +2102,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     payload: { type: "message-input", kind: "dictation-toggle" },
     help: {
       id: "dictation-toggle",
-      section: "agent-input",
+      section: "composer",
       label: "Start/stop dictation",
     },
   },
@@ -1590,7 +2115,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     stopPropagation: false,
     help: {
       id: "agent-interrupt",
-      section: "agent-input",
+      section: "agent",
       label: "Interrupt agent",
     },
   },
@@ -1611,7 +2136,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     payload: { type: "message-input", kind: "voice-mute-toggle" },
     help: {
       id: "voice-mute-toggle",
-      section: "agent-input",
+      section: "composer",
       label: "Mute/unmute voice mode",
     },
   },
@@ -1717,11 +2242,26 @@ export function subscribePluginShortcutBindings(listener: () => void): () => voi
   };
 }
 
-export function setPluginShortcutBindings(inputs: readonly PluginShortcutInput[]): void {
+/** A chord with `Mod` written as the key it means on this platform, so `Mod+K` equals `Cmd+K`. */
+function platformChordKey(chord: readonly KeyCombo[], isMac: boolean): string {
+  return JSON.stringify(
+    chord.map(({ mod, ...combo }) => {
+      if (!mod) return combo;
+      return isMac ? { ...combo, meta: true } : { ...combo, ctrl: true };
+    }),
+  );
+}
+
+export function setPluginShortcutBindings(
+  inputs: readonly PluginShortcutInput[],
+  platform: { isMac: boolean },
+): void {
   const builtIn = new Set(
-    DEFAULT_BINDINGS.filter((binding) => binding.parsedChord.length > 0).map((binding) =>
-      JSON.stringify(binding.parsedChord),
-    ),
+    DEFAULT_BINDINGS.filter(
+      (binding) =>
+        binding.parsedChord.length > 0 &&
+        (binding.when?.mac === undefined || binding.when.mac === platform.isMac),
+    ).map((binding) => platformChordKey(binding.parsedChord, platform.isMac)),
   );
   const next: ParsedShortcutBinding[] = [];
   for (const input of inputs) {
@@ -1737,11 +2277,11 @@ export function setPluginShortcutBindings(inputs: readonly PluginShortcutInput[]
         when: { commandCenter: false },
         help: {
           id: `${PLUGIN_BINDING_PREFIX}${input.key}`,
-          section: "general",
+          section: "panels",
           label: input.label,
         },
       });
-      if (builtIn.has(JSON.stringify(binding.parsedChord))) {
+      if (builtIn.has(platformChordKey(binding.parsedChord, platform.isMac))) {
         binding.help = {
           ...(binding.help as ShortcutHelp),
           noteKey: "settings.shortcuts.pluginConflict",

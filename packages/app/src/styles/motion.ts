@@ -54,3 +54,8 @@ export const CHECK_POP_START_SCALE = 0.6;
  * style by `PRESS_SCALE`. The rules live in `install-web-motion-styles.web.ts`.
  */
 export const PRESS_CLASS_NAME = "pimi-press";
+
+/** Web classes the skin stylesheet draws on: a button's bevel, brackets and stepped corners, and a selected row's inverted fill. */
+export const BUTTON_CLASS_NAME = "pimi-btn";
+export const SOLID_BUTTON_CLASS_NAME = "pimi-solid";
+export const SELECTED_CLASS_NAME = "pimi-selected";

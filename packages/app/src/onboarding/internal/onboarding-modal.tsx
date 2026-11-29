@@ -34,6 +34,7 @@ import type { OnboardingModel, OnboardingState, OnboardingStepId } from "./model
 import { useOrchestrationSetup, type OrchestrationSetupController } from "./orchestration-setup";
 import { OnboardingStepContent } from "./steps";
 
+import { skinRadius } from "@/styles/skin";
 type OpenState = Extract<OnboardingState, { status: "open" }>;
 
 const ThemedCheck = withUnistyles(Check);
@@ -460,7 +461,7 @@ const styles = StyleSheet.create((theme) => ({
     height: LOGO_SIZE + 6,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 8,
+    borderRadius: skinRadius(theme, 8),
     backgroundColor: theme.colors.accent,
   },
   content: {

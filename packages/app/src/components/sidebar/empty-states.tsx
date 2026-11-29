@@ -6,6 +6,7 @@ import { StyleSheet } from "react-native-unistyles";
 import { Button } from "@/components/ui/button";
 import { useSidebarViewStore } from "@/stores/sidebar-view-store";
 
+import { skinRadius } from "@/styles/skin";
 function SidebarEmptyStateCard({
   testID,
   title,
@@ -112,7 +113,7 @@ const styles = StyleSheet.create((theme) => ({
     padding: theme.spacing[4],
     borderWidth: 1,
     borderColor: theme.colors.border,
-    borderRadius: 9,
+    borderRadius: skinRadius(theme, 9),
   },
   copy: {
     gap: theme.spacing[1],

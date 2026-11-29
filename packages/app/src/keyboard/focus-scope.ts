@@ -1,5 +1,9 @@
 import type { KeyboardFocusScope } from "@/keyboard/actions";
 
+// Rows the list keys (j, k, Enter) move between. Checked after text fields, so
+// an input inside a row still types.
+const LIST_ROW = "[data-testid^='sidebar-workspace-row-'], [data-list-row]";
+
 function isElement(value: unknown): value is Element {
   return typeof Element !== "undefined" && value instanceof Element;
 }
@@ -86,6 +90,10 @@ export function resolveKeyboardFocusScope(input: {
     })
   ) {
     return commandCenterOpen ? "command-center" : "editable";
+  }
+
+  if (!commandCenterOpen && candidates.some((element) => Boolean(element.closest(LIST_ROW)))) {
+    return "list";
   }
 
   return commandCenterOpen ? "command-center" : "other";

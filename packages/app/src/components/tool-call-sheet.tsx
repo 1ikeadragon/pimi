@@ -83,7 +83,7 @@ const ThemedToolCallHeaderIcon = withUnistyles(ToolCallHeaderIcon, (theme) => ({
 export const ToolCallSheetModal = withUnistyles(IsolatedBottomSheetModal, (theme) => ({
   backgroundStyle: {
     backgroundColor: theme.colors.surface0,
-    borderRadius: 16,
+    borderRadius: Math.min(16, theme.skin.radiusMax),
   },
   handleIndicatorStyle: {
     backgroundColor: theme.colors.palette.zinc[600],

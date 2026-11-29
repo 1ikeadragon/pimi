@@ -1,3 +1,17 @@
+/* The 8-bit skin's chrome font. Pixelify Sans, SIL Open Font License 1.1 (pimi-fonts/PIXELIFY-SANS-OFL.txt). */
+@font-face {
+  font-family: "Pixelify Sans";
+  font-weight: 400;
+  font-display: swap;
+  src: url("/pimi-fonts/pixelify-sans-400.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Pixelify Sans";
+  font-weight: 500 700;
+  font-display: swap;
+  src: url("/pimi-fonts/pixelify-sans-700.woff2") format("woff2");
+}
+
 /* Shared by Pimi's desktop shell and its loopback workspace. */
 :root[data-appearance] {
   --pimi-ink: url("/pimi-textures/blush.svg");
@@ -33,6 +47,17 @@
   --pimi-material: url("/pimi-textures/graphite.svg");
 }
 
+/* Flat: a pixel or terminal screen has no paper grain. */
+:root:is(
+  [data-appearance="pixel-8bit"],
+  [data-appearance="game-boy"],
+  [data-appearance="terminal-green"],
+  [data-appearance="terminal-amber"]
+) {
+  --pimi-ink: none;
+  --pimi-material: none;
+}
+
 :root[data-appearance="sakura"] {
   --pimi-ink:
     url("/pimi-textures/sakura.svg"), radial-gradient(ellipse at 95% 9%, #e7b9e66b, transparent 70%);
@@ -57,21 +82,12 @@
    by apply-backdrop.ts from the theme's backdrop declaration (builtin-backdrops.ts for Pimi's own
    themes). The veil is a wash of the theme's surface colour, drawn over the art with the same
    sizing: just strong enough, pixel by pixel, to hold body text at AA anywhere in the window. A
-   video theme's still layer is its poster; its video and veil are drawn by WindowBackdrop. */
+   video theme's still layer is its poster; its video and veil are drawn by WindowBackdrop.
+   apply-backdrop.ts sets data-backdrop on the root for every backdrop theme. An ASCII theme
+   ("scrim") centres its picture under a flat wash, and the reading column gets a second wash on
+   the one data-pimi-content element. */
 
-:root:is(
-  [data-appearance="sky-day"],
-  [data-appearance="sky-dawn"],
-  [data-appearance="sky-cirrus"],
-  [data-appearance="sky-mist"],
-  [data-appearance="sky-gold"],
-  [data-appearance="sky-aurora"],
-  [data-appearance="sky-storm"],
-  [data-appearance="sky-dusk"],
-  [data-appearance="sky-night"],
-  [data-appearance="tide"],
-  [data-appearance="plugin-backdrop"]
-) {
+:root[data-backdrop] {
   --pimi-ink: none;
   --pimi-material: none;
 }
@@ -81,6 +97,14 @@
   background-position: right top;
   background-size: cover;
   background-repeat: no-repeat;
+}
+
+:root[data-backdrop="scrim"] [data-pimi-backdrop] {
+  background-position: center;
+}
+
+:root[data-backdrop="scrim"] [data-pimi-content] {
+  background-color: var(--pimi-content-wash, transparent);
 }
 
 :root:is([data-appearance="sakura"], [data-appearance="cel-night"]) [data-pimi-background] {
@@ -113,20 +137,7 @@
 
 /* Memory and Spaces render in a clear view above the window. What they cover has to disappear,
    or it would show through; the backdrop stays. */
-:root:is(
-    [data-appearance="sky-day"],
-    [data-appearance="sky-dawn"],
-    [data-appearance="sky-cirrus"],
-    [data-appearance="sky-mist"],
-    [data-appearance="sky-gold"],
-    [data-appearance="sky-aurora"],
-    [data-appearance="sky-storm"],
-    [data-appearance="sky-dusk"],
-    [data-appearance="sky-night"],
-    [data-appearance="tide"],
-    [data-appearance="plugin-backdrop"]
-  )
-  #pimi-console-content[inert] {
+:root[data-backdrop] #pimi-console-content[inert] {
   visibility: hidden;
 }
 

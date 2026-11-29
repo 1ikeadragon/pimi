@@ -32,6 +32,7 @@ import { STATUS_INDICATOR_FILLED_DOT_SIZE } from "@/utils/status-indicator-geome
 import type { SidebarStateBucket } from "@/utils/sidebar-agent-state";
 import { COMPOSER_PILL_CLEARANCE, composerPillStyles } from "./pill-styles";
 
+import { skinRadius } from "@/styles/skin";
 /**
  * The strip of pills where a pane's ambient trackers and plugin actions live.
  *
@@ -434,8 +435,8 @@ const styles = StyleSheet.create((theme) => {
       borderWidth: 1,
       borderBottomWidth: 0,
       borderColor: theme.colors.border,
-      borderTopLeftRadius: 10,
-      borderTopRightRadius: 10,
+      borderTopLeftRadius: skinRadius(theme, 10),
+      borderTopRightRadius: skinRadius(theme, 10),
       marginBottom: -1,
     },
     track: {

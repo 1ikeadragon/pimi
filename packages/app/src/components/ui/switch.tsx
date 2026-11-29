@@ -43,6 +43,7 @@ interface SwitchTrackProps {
   trackOnColor: string;
   thumbOffColor: string;
   thumbOnColor: string;
+  square: boolean;
 }
 
 function SwitchTrack({
@@ -52,6 +53,7 @@ function SwitchTrack({
   trackOnColor,
   thumbOffColor,
   thumbOnColor,
+  square,
 }: SwitchTrackProps) {
   const progress = useDerivedValue(() => withTiming(value ? 1 : 0, TIMING));
 
@@ -69,18 +71,18 @@ function SwitchTrack({
     () => ({
       width: geometry.trackWidth,
       height: geometry.trackHeight,
-      borderRadius: geometry.trackHeight / 2,
+      borderRadius: square ? 0 : geometry.trackHeight / 2,
       padding: (geometry.trackHeight - geometry.thumbSize) / 2,
     }),
-    [geometry],
+    [geometry, square],
   );
   const thumbSize = useMemo(
     () => ({
       width: geometry.thumbSize,
       height: geometry.thumbSize,
-      borderRadius: geometry.thumbSize / 2,
+      borderRadius: square ? 0 : geometry.thumbSize / 2,
     }),
-    [geometry],
+    [geometry, square],
   );
   const trackStyle = useMemo(
     () => [styles.switchTrack, trackSize, trackAnimatedStyle],
@@ -103,6 +105,7 @@ const ThemedSwitchTrack = withUnistyles(SwitchTrack, (theme: Theme) => ({
   trackOnColor: theme.colors.accent,
   thumbOffColor: theme.colors.palette.white,
   thumbOnColor: theme.colors.accentForeground,
+  square: theme.skin.squareToggle === 1,
 }));
 
 export function Switch({

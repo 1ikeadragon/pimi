@@ -38,6 +38,7 @@ import {
   buildSessionsRoute,
 } from "@/utils/host-routes";
 
+import { SELECTED_CLASS_NAME } from "@/styles/motion";
 interface SidebarNavRowProps {
   onBeforeNavigate?: () => void;
   iconOnly?: boolean;
@@ -448,7 +449,10 @@ const BUILTIN_ROWS: Record<BuiltinSidebarNavId, ComponentType<SidebarNavRowProps
 };
 
 const styles = StyleSheet.create((theme) => ({
-  pimiActionSelected: { backgroundColor: theme.colors.surfaceSidebarSelected },
+  pimiActionSelected: {
+    backgroundColor: theme.colors.surfaceSidebarSelected,
+    _web: { _classNames: SELECTED_CLASS_NAME },
+  },
   pimiActions: { paddingHorizontal: theme.spacing[2], paddingBottom: theme.spacing[1.5] },
   searchLine: {
     flexDirection: "row",

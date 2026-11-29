@@ -5,6 +5,8 @@ export type KeyboardFocusScope =
   | "editable"
   | "editor"
   | "browser"
+  // A focused row in a keyboard list, such as a chat in the sidebar.
+  | "list"
   | "other";
 
 export type MessageInputKeyboardActionKind =
@@ -42,6 +44,21 @@ export type KeyboardActionId =
   | "workspace.pane.close"
   | "workspace.navigate.index"
   | "workspace.navigate.relative"
+  | "workspace.navigate.attention"
+  | "workspace.rename"
+  | "sidebar.focus"
+  | "focus.cycle"
+  | "go.history"
+  | "go.automations"
+  | "go.settings"
+  | "panel.action-items"
+  | "chat.scroll.edge"
+  | "chat.scroll.user"
+  | "agent.copy-last-reply"
+  | "list.move"
+  | "list.edge"
+  | "list.open"
+  | "list.exit"
   | "sidebar.toggle.left"
   | "sidebar.toggle.right"
   | "sidebar.toggle.both"
@@ -61,7 +78,6 @@ export type KeyboardActionId =
   | "editor.add-next-occurrence"
   | "editor.select-all-occurrences"
   | "editor.go-to-line"
-  | "editor.go-to-symbol"
   | "shortcuts.dialog.toggle"
   | "workspace.terminal.new"
   | "workspace.new"

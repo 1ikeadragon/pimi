@@ -7,7 +7,18 @@ import {
   REGISTERED_THEMES,
   type Theme,
 } from "@/styles/theme";
+import { PIXEL_FONT_STACK, SERIF_FONT_STACK } from "@/styles/font-stacks";
+import {
+  resolveSkin,
+  setActiveSkin,
+  skinTokens,
+  type Skin,
+  type SkinFont,
+  type SkinId,
+  type SkinSetting,
+} from "@/styles/skin";
 import { applyRootUiFont } from "./apply-root-font";
+import { applyRootSkin } from "./apply-root-skin";
 
 const ALL_THEME_KEYS = Object.keys(REGISTERED_THEMES) as (keyof typeof REGISTERED_THEMES)[];
 
@@ -19,7 +30,25 @@ export interface AppearanceInput {
   codeFontSize: number; // already clamped
   contentMaxWidth: number; // already clamped, default resolved
   syntaxTheme: SyntaxThemeId;
+  /** The Style setting. "theme" follows `themeSkin`. */
+  skin: SkinSetting;
+  /** The skin the active theme asks for. */
+  themeSkin: SkinId;
 }
+
+function skinFont(kind: SkinFont, ui: string, mono: string): string {
+  if (kind === "mono") return mono;
+  if (kind === "serif") return SERIF_FONT_STACK;
+  if (kind === "pixel") return PIXEL_FONT_STACK;
+  return ui;
+}
+
+function skinShadow(skin: Skin, own: Theme["shadow"]): Theme["shadow"] {
+  return skin.shadow ?? own;
+}
+
+// Each theme's own shadows, kept so a skin that replaces them can be undone.
+const OWN_SHADOWS = new Map<string, Theme["shadow"]>();
 
 /**
  * Build the font-size ramp from the canonical `FONT_SIZE` ramp, scaled
@@ -56,13 +85,23 @@ function scaleFontSize(
  * always current and makes ordering vs `setTheme`/`setAdaptiveThemes` irrelevant.
  *
  * The updater preserves the active theme wholesale (surfaces, accents,
- * terminal) and only patches the font ramp, content width, and syntax palette.
+ * terminal) and only patches the font ramp, content width, syntax palette and the skin's
+ * radius, border and shadow scales.
  * `updateTheme` replaces the stored theme rather than merging, so we spread
  * `...t` first.
  */
 export function applyAppearance(input: AppearanceInput): void {
-  const ui = input.uiFontFamily.trim() || DEFAULT_UI_FONT_STACK;
+  const userUi = input.uiFontFamily.trim() || DEFAULT_UI_FONT_STACK;
   const mono = input.monoFontFamily.trim() || DEFAULT_MONO_FONT_STACK;
+  const skin = resolveSkin(input.themeSkin, input.skin);
+  const ui = skinFont(skin.type.ui, userUi, mono);
+  const fontFamily = {
+    ui,
+    mono,
+    content: skinFont(skin.type.content, userUi, mono),
+    heading: skinFont(skin.type.heading, userUi, mono),
+  };
+  const tokens = skinTokens(skin);
   const diffLineHeight = Math.round(input.codeFontSize * 1.5); // couple to code size
   const activeTheme = UnistylesRuntime.themeName;
   // Unistyles web emits after each registry patch. Updating the mounted theme
@@ -74,16 +113,24 @@ export function applyAppearance(input: AppearanceInput): void {
 
   for (const key of themeKeys) {
     UnistylesRuntime.updateTheme(key, (t) => {
-      const fontFamily = { ui, mono };
+      if (!OWN_SHADOWS.has(key)) OWN_SHADOWS.set(key, t.shadow);
+      const shape = {
+        borderRadius: skin.radiusScale,
+        borderWidth: skin.borderScale,
+        shadow: skinShadow(skin, OWN_SHADOWS.get(key) ?? t.shadow),
+        skin: tokens,
+      };
       const fontSize = scaleFontSize(
         input.uiBaseFontSize,
         input.contentFontSize,
         input.codeFontSize,
       );
       const lineHeight = { ...t.lineHeight, diff: diffLineHeight };
+      // Two branches so the light and dark colour types stay narrowed.
       if (t.colorScheme === "light") {
         return {
           ...t,
+          ...shape,
           fontFamily,
           fontSize,
           lineHeight,
@@ -93,6 +140,7 @@ export function applyAppearance(input: AppearanceInput): void {
       }
       return {
         ...t,
+        ...shape,
         fontFamily,
         fontSize,
         lineHeight,
@@ -105,4 +153,6 @@ export function applyAppearance(input: AppearanceInput): void {
   // Web: apply the UI font app-wide (RN-web stamps a default font on every text
   // element, so it can't be done through the theme alone). No-op on native.
   applyRootUiFont(ui);
+  applyRootSkin(skin, fontFamily);
+  setActiveSkin(skin);
 }
