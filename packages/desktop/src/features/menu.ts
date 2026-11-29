@@ -182,7 +182,11 @@ function buildApplicationMenuTemplate(
         { role: "zoom" },
         ...(isMac
           ? [{ type: "separator" as const }, { role: "front" as const }]
-          : [{ role: "close" as const }]),
+          : [
+              // Ctrl+W closes a tab in the app, so the menu shows Alt+F4 and
+              // registers no key of its own. The system still handles Alt+F4.
+              { role: "close" as const, accelerator: "Alt+F4", registerAccelerator: false },
+            ]),
       ],
     },
   ];
