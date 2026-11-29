@@ -3314,6 +3314,10 @@ export const en = {
     failed: "Failed",
     stopped: "Stopped",
     exitCode: "exit {{code}}",
+    meta: {
+      lines: { one: "{{count}} line", other: "{{count}} lines" },
+      results: { one: "{{count}} result", other: "{{count}} results" },
+    },
     verbs: {
       read: { done: "Read", running: "Reading" },
       search: { done: "Searched", running: "Searching" },
