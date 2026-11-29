@@ -1981,12 +1981,12 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
     const inputWrapperCombinedStyle = useMemo(
       () => [
         styles.inputWrapper,
-        Platform.OS !== "ios" && isCompact && !isFullscreen && styles.inputWrapperCompact,
+        isInputFocused && !readOnly && styles.inputWrapperFocused,
         readOnly && styles.inputWrapperReadOnly,
         inputWrapperStyle,
         { opacity: surfacePresentation.input.opacity },
       ],
-      [inputWrapperStyle, isCompact, isFullscreen, readOnly, surfacePresentation.input.opacity],
+      [inputWrapperStyle, isInputFocused, readOnly, surfacePresentation.input.opacity],
     );
     // `withUnistyles` maps this component's `style` into a `.hash > *` child
     // rule, which ties on specificity with react-native-web's own
@@ -2347,11 +2347,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
     return (
       <View
         ref={rootRef}
-        style={
-          isFullscreen
-            ? styles.fullscreenContainer
-            : [styles.container, Platform.OS === "ios" && isCompact && styles.inputWrapperCompact]
-        }
+        style={isFullscreen ? styles.fullscreenContainer : [styles.container]}
         testID="message-input-root"
         onLayout={handleComposerLayout}
       >
@@ -2401,24 +2397,31 @@ const styles = StyleSheet.create((theme: Theme) => ({
     flexShrink: 1,
     flexDirection: "column",
     gap: theme.spacing[3],
-    backgroundColor: theme.colors.surface1,
+    backgroundColor: theme.colors.surfaceRaised,
     borderWidth: theme.borderWidth[1],
     borderColor: theme.colors.borderAccent,
     borderRadius: COMPOSER_CORNER_RADIUS,
+    // The one raised object on the page.
+    ...theme.shadow.md,
     paddingTop: COMPOSER_PADDING_TOP,
     paddingBottom: COMPOSER_PADDING_BOTTOM,
     paddingHorizontal: COMPOSER_PADDING_HORIZONTAL,
     ...(isWeb
       ? {
-          transitionProperty: "border-color",
-          transitionDuration: "200ms",
-          transitionTimingFunction: "ease-in-out",
+          transitionProperty: "border-color, box-shadow",
+          transitionDuration: "160ms",
+          transitionTimingFunction: "cubic-bezier(0.23, 1, 0.32, 1)",
         }
       : {}),
   },
-  // Lifts the composer off the chat it sits under on phones.
-  inputWrapperCompact: {
-    ...theme.shadow.sm,
+  // Focus draws the accent on the edge, plus a soft halo on web.
+  inputWrapperFocused: {
+    borderColor: theme.colors.accent,
+    ...(isWeb
+      ? ({
+          boxShadow: `0 0 0 3px ${theme.colors.accent}29, 0 8px 24px rgba(0, 0, 0, 0.06)`,
+        } as object)
+      : {}),
   },
   // Dotted says "this surface is the same box, but there is nothing to type
   // into it" without swapping the border colour, which reads as an error state.
@@ -2542,7 +2545,7 @@ const styles = StyleSheet.create((theme: Theme) => ({
   sendButtonDisc: {
     width: TOOLBAR_DISC_SIZE,
     height: TOOLBAR_DISC_SIZE,
-    borderRadius: theme.borderRadius.full,
+    borderRadius: theme.borderRadius.lg,
     backgroundColor: theme.colors.accent,
     alignItems: "center",
     justifyContent: "center",
