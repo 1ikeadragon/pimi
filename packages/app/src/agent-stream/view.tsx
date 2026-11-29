@@ -90,7 +90,7 @@ import { createStreamPresentation } from "./presentation";
 import { OverviewToolCallGroupView } from "@/tool-calls/detail-level/overview/view";
 import { LiveToolCallSteps } from "@/tool-calls/detail-level/overview/live-steps";
 import type { GroupableItem } from "@/tool-calls/detail-level/grouping";
-import { IndentRail } from "@/components/indent-rail";
+import { WorkPanel, type PanelPosition } from "@/agent-stream/work-panel/panel";
 import { TurnSummaryLine } from "./turn-collapse/summary-line";
 import { type AgentStreamRenderModel, buildAgentStreamRenderModel } from "./model";
 import { resolveStreamRenderStrategy } from "./strategy-resolver";
@@ -189,7 +189,7 @@ function renderPendingPermissionsNode(input: {
  * Where a row sits in an opened turn: its summary line's row, a row inside the turn, or the
  * turn's last row. The rail runs through the gaps between them so the turn reads as one block.
  */
-type TurnIndent = "none" | "openedHost" | "nested" | "lastNested";
+type TurnIndent = "none" | "openedHost" | PanelPosition;
 
 function renderStreamItemWithTurnFooter(input: {
   content: ReactNode;
@@ -897,8 +897,11 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
     const getTurnIndent = useStableEvent((layoutItem: StreamLayoutItem): TurnIndent => {
       const { nestedItemIds } = presentation.turns;
       if (nestedItemIds.has(layoutItem.item.id)) {
-        const below = layoutItem.belowItem;
-        return below && nestedItemIds.has(below.id) ? "nested" : "lastNested";
+        const { aboveItem, belowItem } = layoutItem;
+        const hasAbove = aboveItem !== null && nestedItemIds.has(aboveItem.id);
+        const hasBelow = belowItem !== null && nestedItemIds.has(belowItem.id);
+        if (hasAbove) return hasBelow ? "middle" : "last";
+        return hasBelow ? "first" : "only";
       }
       return getCollapsedTurn(layoutItem.item.id)?.expanded ? "openedHost" : "none";
     });
@@ -2134,6 +2137,9 @@ const stylesheet = StyleSheet.create((theme) => ({
   list: {
     flex: 1,
   },
+  panelOpening: {
+    marginTop: theme.spacing[1],
+  },
   streamItemWrapper: {
     width: "100%",
     maxWidth: theme.contentMaxWidth,
@@ -2210,34 +2216,22 @@ interface StreamItemWrapperProps {
 }
 
 function StreamItemWrapper({ gapBelow, turnIndent, children }: StreamItemWrapperProps) {
+  const sharesPanelBelow =
+    turnIndent === "openedHost" || turnIndent === "first" || turnIndent === "middle";
   const wrapperStyle = useMemo(
     () => [
       stylesheet.streamItemWrapper,
-      { marginBottom: turnIndent === "nested" || turnIndent === "openedHost" ? 0 : gapBelow },
+      { marginBottom: sharesPanelBelow ? 0 : gapBelow },
+      turnIndent === "first" || turnIndent === "only" ? stylesheet.panelOpening : null,
     ],
-    [gapBelow, turnIndent],
+    [gapBelow, sharesPanelBelow, turnIndent],
   );
-  const gapStyle = useMemo(() => ({ paddingBottom: gapBelow }), [gapBelow]);
-  switch (turnIndent) {
-    case "none":
-    case "openedHost":
-      return (
-        <View style={wrapperStyle}>
-          {children}
-          {turnIndent === "openedHost" ? <IndentRail style={gapStyle} /> : null}
-        </View>
-      );
-    case "nested":
-      return (
-        <View style={wrapperStyle}>
-          <IndentRail style={gapStyle}>{children}</IndentRail>
-        </View>
-      );
-    case "lastNested":
-      return (
-        <View style={wrapperStyle}>
-          <IndentRail>{children}</IndentRail>
-        </View>
-      );
+  if (turnIndent === "none" || turnIndent === "openedHost") {
+    return <View style={wrapperStyle}>{children}</View>;
   }
+  return (
+    <View style={wrapperStyle}>
+      <WorkPanel position={turnIndent}>{children}</WorkPanel>
+    </View>
+  );
 }

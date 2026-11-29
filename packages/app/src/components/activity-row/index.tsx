@@ -19,6 +19,7 @@ import { useIsCompactFormFactor } from "@/constants/layout";
 import { isNative, isWeb } from "@/constants/platform";
 import { useTranslation } from "@/i18n/use-translation";
 import { ICON_SIZE, type Theme } from "@/styles/theme";
+import { useInWorkPanel } from "@/agent-stream/work-panel/panel";
 import { ActivityText } from "./activity-text";
 import { useDetailWheelBlocker } from "./use-detail-wheel-blocker";
 
@@ -107,6 +108,28 @@ const TrailingMeta = memo(function TrailingMeta({
     </>
   );
 });
+
+function RowTrailing({
+  inPanel,
+  diffStat,
+  text,
+  failed,
+  status,
+}: {
+  inPanel: boolean;
+  diffStat: ActivityRowProps["diffStat"];
+  text: string | undefined;
+  failed: boolean;
+  status: ReactNode;
+}) {
+  return (
+    <>
+      {inPanel ? <View style={styles.spacer} /> : null}
+      <TrailingMeta diffStat={diffStat} text={status ? undefined : text} failed={failed} />
+      {status ? <View style={styles.meta}>{status}</View> : null}
+    </>
+  );
+}
 
 function RowGlyph({
   Glyph,
@@ -219,13 +242,22 @@ function useRowHover(onPrefetch: (() => void) | undefined) {
   return { isHovered, handlePointerEnter, handlePointerLeave };
 }
 
+function usePressableStyle(inPanel: boolean, hovered: boolean) {
+  return useMemo(() => {
+    const hover = inPanel ? styles.pressableHoveredInPanel : styles.pressableHovered;
+    return [styles.pressable, inPanel && styles.pressableInPanel, hovered && hover];
+  }, [inPanel, hovered]);
+}
+
 function RowDetails({
   children,
   nested,
+  inPanel,
   onHoverChange,
 }: {
   children: ReactNode;
   nested: boolean | undefined;
+  inPanel: boolean;
   onHoverChange: ((hovered: boolean) => void) | undefined;
 }) {
   const detailRef = useRef<View | null>(null);
@@ -235,7 +267,7 @@ function RowDetails({
   return (
     <View
       ref={detailRef}
-      style={[styles.detail, !nested && styles.detailIndented]}
+      style={[styles.detail, inPanel ? styles.detailInPanel : !nested && styles.detailIndented]}
       onPointerEnter={handlePointerEnter}
       onPointerLeave={handlePointerLeave}
     >
@@ -266,6 +298,7 @@ export const ActivityRow = memo(function ActivityRow({
   testID,
 }: ActivityRowProps) {
   const isCompact = useIsCompactFormFactor();
+  const inPanel = useInWorkPanel();
   const panelActive = useRetainedPanelActive();
   const reduceMotion = useReducedMotion();
   const { isHovered, handlePointerEnter, handlePointerLeave } = useRowHover(onPrefetch);
@@ -286,10 +319,7 @@ export const ActivityRow = memo(function ActivityRow({
 
   const Glyph = themedGlyph(icon, failed ? "danger" : "muted");
   const showChevron = isInteractive && (isHovered || isNative || isCompact || isExpanded);
-  const pressableStyle = useMemo(
-    () => [styles.pressable, isHovered && isInteractive && styles.pressableHovered],
-    [isHovered, isInteractive],
-  );
+  const pressableStyle = usePressableStyle(inPanel, isHovered && isInteractive);
 
   return (
     <View
@@ -300,7 +330,7 @@ export const ActivityRow = memo(function ActivityRow({
       ]}
     >
       <View
-        style={styles.hoverTarget}
+        style={[styles.hoverTarget, inPanel && styles.hoverTargetInPanel]}
         onPointerEnter={handlePointerEnter}
         onPointerLeave={handlePointerLeave}
       >
@@ -324,8 +354,13 @@ export const ActivityRow = memo(function ActivityRow({
             quiet={chevronLeading}
             shimmer={running && panelActive && !reduceMotion}
           />
-          <TrailingMeta diffStat={diffStat} text={status ? undefined : trailing} failed={failed} />
-          {status ? <View style={styles.meta}>{status}</View> : null}
+          <RowTrailing
+            inPanel={inPanel}
+            diffStat={diffStat}
+            text={trailing}
+            failed={failed}
+            status={status}
+          />
           <RowChevron
             visible={showChevron}
             expanded={isExpanded}
@@ -335,7 +370,7 @@ export const ActivityRow = memo(function ActivityRow({
         {onOpenFile ? <OpenFileButton visible={isHovered} onOpenFile={onOpenFile} /> : null}
       </View>
       {detailContent ? (
-        <RowDetails nested={nested} onHoverChange={onDetailHoverChange}>
+        <RowDetails nested={nested} inPanel={inPanel} onHoverChange={onDetailHoverChange}>
           {detailContent}
         </RowDetails>
       ) : null}
@@ -363,6 +398,26 @@ const styles = StyleSheet.create((theme) => ({
     height: bySizing({ touch: 36, pointer: 26 }),
     paddingHorizontal: theme.spacing[2],
     borderRadius: theme.borderRadius.md + 1,
+  },
+  pressableInPanel: {
+    flexGrow: 1,
+    height: bySizing({ touch: 34, pointer: 28 }),
+    borderRadius: 6,
+  },
+  pressableHoveredInPanel: {
+    backgroundColor: theme.colors.surface2,
+  },
+  hoverTargetInPanel: {
+    alignSelf: "stretch",
+    marginLeft: 0,
+  },
+  spacer: {
+    flexGrow: 1,
+    minWidth: 0,
+  },
+  detailInPanel: {
+    marginLeft: 32,
+    marginRight: 8,
   },
   pressableHovered: {
     backgroundColor: theme.colors.interactionHighlight,

@@ -3,7 +3,7 @@ import { ScrollView } from "react-native";
 import { ListCollapse } from "lucide-react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useDisclosureHold } from "@/agent-stream/disclosure";
-import { IndentRail } from "@/components/indent-rail";
+import { WorkPanel } from "@/agent-stream/work-panel/panel";
 import { ActivityRow } from "@/components/activity-row";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { useWorkLogHeader } from "./label";
@@ -35,7 +35,7 @@ export function OverviewToolCallDetails({ children }: { children: ReactNode }) {
       showsVerticalScrollIndicator
       onContentSizeChange={scrollToLatest}
     >
-      <IndentRail>{children}</IndentRail>
+      <WorkPanel>{children}</WorkPanel>
     </ScrollView>
   );
 }
