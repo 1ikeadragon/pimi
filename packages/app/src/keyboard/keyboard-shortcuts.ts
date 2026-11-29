@@ -300,6 +300,8 @@ export const SHORTCUT_HELP_ROW_ORDER: Record<ShortcutSectionId, readonly string[
 };
 
 const SHORTCUT_HELP_LABEL_KEYS: Record<string, string> = {
+  "toggle-action-items": "settings.shortcuts.help.actionItems",
+  "composer-slash": "settings.shortcuts.help.composerSlash",
   "go-chats": "settings.shortcuts.help.goChats",
   "go-action-items": "settings.shortcuts.help.goActionItems",
   "go-review": "settings.shortcuts.help.goReview",
@@ -1082,10 +1084,38 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
   },
   {
     id: "go-new-chat-g-n",
-    action: "workspace.new",
+    action: "workspace.navigate.attention",
     combo: "G N",
     when: { commandCenter: false, focusScope: ["other", "list"] },
-    help: { id: "go-new-chat", section: "go-to", label: "New chat" },
+    help: { id: "go-new-chat", section: "go-to", label: "Next chat that needs you" },
+  },
+
+  {
+    id: "action-items-cmd-i-mac",
+    action: "panel.action-items",
+    combo: "Cmd+I",
+    repeat: false,
+    when: { mac: true, commandCenter: false, editor: false },
+    help: { id: "toggle-action-items", section: "panels", label: "Action items" },
+  },
+  {
+    id: "action-items-ctrl-i-non-mac",
+    action: "panel.action-items",
+    combo: "Ctrl+I",
+    repeat: false,
+    when: { mac: false, commandCenter: false, editor: false, terminal: false },
+    help: { id: "toggle-action-items", section: "panels", label: "Action items" },
+  },
+  {
+    id: "composer-slash-from-anywhere",
+    action: "message-input.action",
+    combo: "/",
+    repeat: false,
+    when: { commandCenter: false, focusScope: "other" },
+    payload: { type: "message-input", kind: "focus" },
+    // Not consumed: the composer takes focus and the slash is typed into it.
+    preventDefault: false,
+    help: { id: "composer-slash", section: "composer", label: "Slash command" },
   },
 
   {
