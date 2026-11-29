@@ -300,6 +300,11 @@ export const SHORTCUT_HELP_ROW_ORDER: Record<ShortcutSectionId, readonly string[
 };
 
 const SHORTCUT_HELP_LABEL_KEYS: Record<string, string> = {
+  "attention-next": "settings.shortcuts.help.attentionNext",
+  "focus-chat-list": "settings.shortcuts.help.focusChatList",
+  "rename-workspace": "settings.shortcuts.help.renameChat",
+  "focus-cycle-next": "settings.shortcuts.help.focusCycleNext",
+  "focus-cycle-prev": "settings.shortcuts.help.focusCyclePrev",
   "new-agent": "settings.shortcuts.help.openProject",
   "new-workspace": "settings.shortcuts.help.newWorkspace",
   "switch-project": "settings.shortcuts.help.switchProject",
@@ -860,6 +865,84 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
   },
 
   // --- Tab relative navigation ---
+  {
+    id: "workspace-tab-prev-ctrl-shift-tab",
+    action: "workspace.tab.navigate.relative",
+    combo: "Ctrl+Shift+Tab",
+    when: { commandCenter: false },
+    payload: { type: "delta", delta: -1 },
+    help: { id: "workspace-tab-prev", section: "chats-tabs", label: "Previous tab" },
+  },
+  {
+    id: "workspace-tab-next-ctrl-tab",
+    action: "workspace.tab.navigate.relative",
+    combo: "Ctrl+Tab",
+    when: { commandCenter: false },
+    payload: { type: "delta", delta: 1 },
+    help: { id: "workspace-tab-next", section: "chats-tabs", label: "Next tab" },
+  },
+  {
+    id: "workspace-tab-prev-cmd-shift-bracket-mac",
+    action: "workspace.tab.navigate.relative",
+    combo: "Cmd+Shift+[",
+    when: { mac: true, commandCenter: false },
+    payload: { type: "delta", delta: -1 },
+    help: { id: "workspace-tab-prev", section: "chats-tabs", label: "Previous tab" },
+  },
+  {
+    id: "workspace-tab-next-cmd-shift-bracket-mac",
+    action: "workspace.tab.navigate.relative",
+    combo: "Cmd+Shift+]",
+    when: { mac: true, commandCenter: false },
+    payload: { type: "delta", delta: 1 },
+    help: { id: "workspace-tab-next", section: "chats-tabs", label: "Next tab" },
+  },
+  {
+    id: "attention-next",
+    action: "workspace.navigate.attention",
+    combo: "Mod+Shift+J",
+    when: { commandCenter: false },
+    help: { id: "attention-next", section: "chats-tabs", label: "Next chat that needs you" },
+  },
+  {
+    id: "sidebar-focus-cmd-0-mac",
+    action: "sidebar.focus",
+    combo: "Cmd+0",
+    when: { mac: true, commandCenter: false },
+    help: { id: "focus-chat-list", section: "chats-tabs", label: "Focus the chat list" },
+  },
+  {
+    id: "sidebar-focus-ctrl-0-non-mac",
+    action: "sidebar.focus",
+    combo: "Ctrl+0",
+    when: { mac: false, commandCenter: false, terminal: false },
+    help: { id: "focus-chat-list", section: "chats-tabs", label: "Focus the chat list" },
+  },
+  {
+    id: "workspace-rename-f2",
+    action: "workspace.rename",
+    combo: "F2",
+    repeat: false,
+    when: { commandCenter: false, terminal: false },
+    help: { id: "rename-workspace", section: "chats-tabs", label: "Rename chat" },
+  },
+  {
+    id: "focus-cycle-next-f6",
+    action: "focus.cycle",
+    combo: "F6",
+    when: { commandCenter: false },
+    payload: { type: "delta", delta: 1 },
+    help: { id: "focus-cycle-next", section: "panes", label: "Focus next region" },
+  },
+  {
+    id: "focus-cycle-prev-shift-f6",
+    action: "focus.cycle",
+    combo: "Shift+F6",
+    when: { commandCenter: false },
+    payload: { type: "delta", delta: -1 },
+    help: { id: "focus-cycle-prev", section: "panes", label: "Focus previous region" },
+  },
+
   {
     id: "workspace-tab-navigate-relative-alt-shift-left",
     action: "workspace.tab.navigate.relative",
@@ -1502,7 +1585,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     action: "shortcuts.dialog.toggle",
     combo: "Shift+?",
     repeat: false,
-    when: { focusScope: "other" },
+    when: { focusScope: ["other", "list"] },
     help: {
       id: "show-shortcuts",
       section: "panels",
@@ -1618,7 +1701,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     // names so saved overrides survive.
     id: "view-toggle-focus-cmd-shift-f-mac",
     action: "view.toggle.focus",
-    combo: "Cmd+Shift+M",
+    combo: "Cmd+Shift+.",
     when: { mac: true, commandCenter: false },
     help: {
       id: "toggle-focus",
@@ -1629,7 +1712,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
   {
     id: "view-toggle-focus-ctrl-shift-f-non-mac",
     action: "view.toggle.focus",
-    combo: "Ctrl+Shift+M",
+    combo: "Ctrl+Shift+.",
     when: { mac: false, commandCenter: false, terminal: false },
     help: {
       id: "toggle-focus",

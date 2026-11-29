@@ -142,7 +142,7 @@ function buildApplicationMenuTemplate(
         },
         {
           label: "Actual Size",
-          accelerator: "CmdOrCtrl+0",
+          accelerator: "CmdOrCtrl+Alt+0",
           enabled: zoomEnabled,
           click: withBrowserWindow((win) => {
             win.webContents.setZoomLevel(0);
