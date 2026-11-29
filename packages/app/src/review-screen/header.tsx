@@ -443,66 +443,49 @@ export function ReviewWorktreeHeader({
     );
     onOpenPullRequest(pullRequest);
   }, [onOpenPullRequest, pullRequest, queryClient]);
-  const tabs: DetailTabSpec[] = [
-    {
-      tab: "files",
-      label: t("reviewScreen.tabFiles"),
-      count: worktree.stat ? String(worktree.stat.files) : "",
-    },
-  ];
   const branches =
     worktree.branch && worktree.baseRef
       ? `${worktree.branch} → ${worktree.baseRef}`
       : worktree.branch;
-  const noop = useCallback(() => {}, []);
+  // One 40px row: the compare switch, where it points, the pull request and the size of the diff.
   return (
-    <View style={isCompact ? styles.headerCompact : styles.header} testID="review-detail-header">
-      <Text style={styles.title} numberOfLines={2} testID="review-detail-title">
-        {worktree.title}
-      </Text>
-      <View style={styles.worktreeMeta}>
-        <View style={styles.metaRow}>
-          {branches ? (
-            <Text style={styles.sentenceText} numberOfLines={1}>
-              {branches}
-            </Text>
-          ) : (
-            <View style={styles.spacer} />
-          )}
-          {pullRequest ? (
-            <PressHighlight
-              onPress={openPullRequest}
-              accessibilityRole="link"
-              style={styles.prChip}
-              testID="review-worktree-pr"
-            >
-              <StatusBadge
-                variant="success"
-                size="xs"
-                label={t("reviewScreen.pullRequestChip", { number: pullRequest.number })}
-              />
-            </PressHighlight>
-          ) : null}
-        </View>
-        <View style={styles.metaRow}>
-          <SegmentedControl
-            options={options}
-            value={source.compare.mode}
-            onValueChange={onCompareChange}
-            size="sm"
-            appearance="track"
-            accessibilityLabel={t("reviewScreen.compareLabel")}
-            testID="review-compare"
+    <View
+      style={[styles.worktreeBar, isCompact && styles.worktreeBarCompact]}
+      testID="review-detail-header"
+    >
+      <SegmentedControl
+        options={options}
+        value={source.compare.mode}
+        onValueChange={onCompareChange}
+        size="sm"
+        appearance="track"
+        accessibilityLabel={t("reviewScreen.compareLabel")}
+        testID="review-compare"
+      />
+      {branches && !isCompact ? (
+        <Text style={styles.sentenceText} numberOfLines={1}>
+          {branches}
+        </Text>
+      ) : (
+        <View style={styles.spacer} />
+      )}
+      {pullRequest ? (
+        <PressHighlight
+          onPress={openPullRequest}
+          accessibilityRole="link"
+          style={styles.prChip}
+          testID="review-worktree-pr"
+        >
+          <StatusBadge
+            variant="success"
+            size="xs"
+            label={t("reviewScreen.pullRequestChip", { number: pullRequest.number })}
           />
-          <View style={styles.spacer} />
-          <View style={styles.diffstat}>
-            {worktree.stat ? (
-              <DiffStat additions={worktree.stat.additions} deletions={worktree.stat.deletions} />
-            ) : null}
-          </View>
-        </View>
-      </View>
-      <TabRow tabs={tabs} tab="files" onTabChange={noop} scrollable={false} />
+        </PressHighlight>
+      ) : null}
+      {worktree.stat ? (
+        <DiffStat additions={worktree.stat.additions} deletions={worktree.stat.deletions} />
+      ) : null}
     </View>
   );
 }
@@ -883,7 +866,16 @@ const styles = StyleSheet.create((theme) => ({
     gap: theme.spacing[2],
   },
   metaCompact: { gap: theme.spacing[1] },
-  worktreeMeta: { gap: theme.spacing[2] },
+  worktreeBar: {
+    minHeight: 40,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[3],
+    paddingHorizontal: theme.spacing[6],
+    borderBottomWidth: 1,
+    borderBottomColor: theme.colors.border,
+  },
+  worktreeBarCompact: { paddingHorizontal: theme.spacing[3] },
   prChip: { borderRadius: theme.borderRadius.full },
   sentenceText: {
     flex: 1,
