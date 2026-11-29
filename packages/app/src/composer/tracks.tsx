@@ -7,7 +7,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { Pressable, ScrollView, Text, View, type LayoutChangeEvent } from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
 import { StyleSheet } from "react-native-unistyles";
 import {
@@ -47,9 +47,15 @@ import { COMPOSER_PILL_CLEARANCE, composerPillStyles } from "./pill-styles";
  */
 export function ComposerTrackBar({ children }: { children: ReactNode }): ReactElement {
   const scrollGesture = usePanelAwareHorizontalScrollGesture();
+  // The strip only draws once an item gives it height, so an empty bar leaves no empty tab behind.
+  const [filled, setFilled] = useState(false);
+  const handleTrackLayout = useCallback(
+    (event: LayoutChangeEvent) => setFilled(event.nativeEvent.layout.height > 4),
+    [],
+  );
   return (
     <View style={styles.bar} pointerEvents="box-none">
-      <View style={styles.trackViewport} pointerEvents="box-none">
+      <View style={filled ? styles.strip : styles.trackViewport} pointerEvents="box-none">
         <GestureDetector gesture={scrollGesture}>
           <ScrollView
             testID="composer-track-scroll"
@@ -58,7 +64,7 @@ export function ComposerTrackBar({ children }: { children: ReactNode }): ReactEl
             showsHorizontalScrollIndicator={false}
             pointerEvents="box-none"
           >
-            <View style={styles.track} pointerEvents="box-none">
+            <View style={styles.track} pointerEvents="box-none" onLayout={handleTrackLayout}>
               {children}
             </View>
           </ScrollView>
@@ -416,10 +422,29 @@ const styles = StyleSheet.create((theme) => {
       flexGrow: 0,
       flexShrink: 1,
     },
+    // One attached strip: opaque, hairlined, square at the bottom where the composer takes over.
+    strip: {
+      width: "100%",
+      maxWidth: theme.contentMaxWidth,
+      minWidth: 0,
+      flexGrow: 0,
+      flexShrink: 1,
+      overflow: "hidden",
+      backgroundColor: theme.colors.surface1,
+      borderWidth: 1,
+      borderBottomWidth: 0,
+      borderColor: theme.colors.border,
+      borderTopLeftRadius: 10,
+      borderTopRightRadius: 10,
+      marginBottom: -1,
+    },
     track: {
       flexDirection: "row",
       alignItems: "center",
       gap: theme.spacing[1],
+      minHeight: 0,
+      paddingHorizontal: theme.spacing[1],
+      paddingVertical: 2,
     },
     row: trackRow,
     rowActive: { ...trackRow, backgroundColor: theme.colors.surface2 },

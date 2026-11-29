@@ -442,7 +442,7 @@ export function buildDarkSemanticColors(tint: DarkThemeConfig) {
     surface4: tint.surface4,
     surfaceDiffEmpty: tint.surfaceDiffEmpty,
     surfaceSidebar: tint.surfaceSidebar,
-    surfaceSidebarHover: tint.surface2,
+    surfaceSidebarHover: tint.surface1, // one step below the raised selected row
     surfaceSidebarSelected: tint.surface2,
     surfaceRaised: tint.surface2,
     surfaceWorkspace: tint.surface1,

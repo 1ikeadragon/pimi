@@ -2414,12 +2414,13 @@ const styles = StyleSheet.create((theme: Theme) => ({
         }
       : {}),
   },
-  // Focus draws the accent on the edge, plus a soft halo on web.
+  // The composer is focused whenever a chat is open, so focus is quiet: a firmer edge and a faint
+  // halo, composed with the theme's own lift so dark keeps its shadow. Green and pink stay on send.
   inputWrapperFocused: {
-    borderColor: theme.colors.accent,
+    borderColor: theme.colors.foregroundExtraMuted,
     ...(isWeb
       ? ({
-          boxShadow: `0 0 0 3px ${theme.colors.accent}29, 0 8px 24px rgba(0, 0, 0, 0.06)`,
+          boxShadow: `0 0 0 3px color-mix(in srgb, ${theme.colors.foreground} 6%, transparent), 0 ${theme.shadow.md.shadowOffset.height}px ${theme.shadow.md.shadowRadius}px ${theme.shadow.md.shadowColor}`,
         } as object)
       : {}),
   },
@@ -2508,7 +2509,7 @@ const styles = StyleSheet.create((theme: Theme) => ({
   },
   attachButton: {
     ...toolbarSlot(COMPOSER_TOOLBAR_SHAPES.attach),
-    borderRadius: theme.borderRadius.full,
+    borderRadius: 7,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -2520,7 +2521,7 @@ const styles = StyleSheet.create((theme: Theme) => ({
   },
   voiceButton: {
     ...toolbarSlot(COMPOSER_TOOLBAR_SHAPES.dictation),
-    borderRadius: theme.borderRadius.full,
+    borderRadius: 7,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -2530,7 +2531,7 @@ const styles = StyleSheet.create((theme: Theme) => ({
   voiceButtonRecordingDisc: {
     width: TOOLBAR_DISC_SIZE,
     height: TOOLBAR_DISC_SIZE,
-    borderRadius: theme.borderRadius.full,
+    borderRadius: 8,
     backgroundColor: theme.colors.destructive,
     alignItems: "center",
     justifyContent: "center",
