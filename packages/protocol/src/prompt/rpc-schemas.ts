@@ -75,3 +75,46 @@ export const PromptSuggestionsDismissResponseSchema = z.object({
   type: z.literal("prompt.suggestions.dismiss.response"),
   payload: z.object({ requestId: z.string(), error: z.string().nullable() }),
 });
+
+// The prompt the user will most likely type next in one chat, written by a model after each
+// finished turn. Null when there is none. The daemon keeps one per chat, in memory.
+const NextPromptSchema = z.object({ agentId: z.string(), text: z.string().nullable() });
+
+export const PromptNextGetRequestSchema = z.object({
+  type: z.literal("prompt.next.get.request"),
+  requestId: z.string(),
+  agentId: z.string(),
+});
+export const PromptNextGetResponseSchema = z.object({
+  type: z.literal("prompt.next.get.response"),
+  payload: NextPromptSchema.extend({ requestId: z.string() }),
+});
+
+// Sent once when the user starts typing: drops the chat's suggestion and stops a model call that
+// is still running for it.
+export const PromptNextDismissRequestSchema = z.object({
+  type: z.literal("prompt.next.dismiss.request"),
+  requestId: z.string(),
+  agentId: z.string(),
+});
+export const PromptNextDismissResponseSchema = z.object({
+  type: z.literal("prompt.next.dismiss.response"),
+  payload: z.object({ requestId: z.string() }),
+});
+
+export const PromptNextUpdateSchema = z.object({
+  type: z.literal("prompt.next.update"),
+  payload: NextPromptSchema,
+});
+
+// What the user usually opens a chat with in this project, from the stored habit list. No model
+// call is made to answer this.
+export const PromptStartersListRequestSchema = z.object({
+  type: z.literal("prompt.starters.list.request"),
+  requestId: z.string(),
+  projectId: z.string(),
+});
+export const PromptStartersListResponseSchema = z.object({
+  type: z.literal("prompt.starters.list.response"),
+  payload: z.object({ requestId: z.string(), starters: z.array(z.string()) }),
+});

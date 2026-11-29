@@ -216,6 +216,7 @@ import { workspaceFileObserver } from "./file-explorer/observer.js";
 import { AutomationService } from "./automation/service.js";
 import { GateVerdictBoard } from "./automation/gate-verdicts.js";
 import { FlowService } from "./flow/service.js";
+import { NextPromptService } from "./prompt/next-prompt.js";
 import { PromptService } from "./prompt/service.js";
 import { compileAutomation } from "./automation/compile.js";
 import { homedir } from "node:os";
@@ -622,6 +623,7 @@ function resolveMetadataGeneration(config: ResolvedDaemonSettings["metadataGener
     ...(config?.features ? { features: config.features } : {}),
     autoNaming: config?.autoNaming !== false,
     actionItems: config?.actionItems !== false,
+    promptSuggestions: config?.promptSuggestions !== false,
   };
 }
 
@@ -1810,15 +1812,33 @@ export async function createPimiDaemon(
     verdicts: gateVerdicts,
   });
   await flowService.start();
+  const promptHistory = {
+    pimiDatabase,
+    timelineDatabase,
+    flushTimeline: () => timelineArchive.flush(),
+  };
+  const nextPromptService = new NextPromptService({
+    database: pimiDatabase,
+    sources: promptHistory,
+    logger,
+    agentManager,
+    // Read when a turn ends, long after the heartbeat service below exists.
+    hasHeartbeat: async (agentId) => (await heartbeatService.list(agentId)).length > 0,
+    isEnabled: () => daemonConfigStore.get().metadataGeneration.promptSuggestions !== false,
+    modelContext: () => ({
+      manager: agentManager,
+      providerSnapshotManager,
+      daemonConfig: daemonConfigStore.get(),
+      logger,
+    }),
+  });
+  nextPromptService.start();
   const promptService = new PromptService({
     database: pimiDatabase,
     logger,
     listFlowNames: async () => (await flowService.list()).map((flow) => flow.name),
-    suggestionSources: {
-      pimiDatabase,
-      timelineDatabase,
-      flushTimeline: () => timelineArchive.flush(),
-    },
+    suggestionSources: promptHistory,
+    nextPrompt: nextPromptService,
   });
   const agentRecordExists = async (agentId: string): Promise<boolean> =>
     Boolean(agentManager.getAgent(agentId) ?? (await agentStorage.get(agentId)));
@@ -2583,6 +2603,7 @@ export async function createPimiDaemon(
     await speechService.stop();
     unsubscribeTaskCleanup();
     actionItemsService.stop();
+    nextPromptService.stop();
     reviewSuggestionService.stop();
     await automationService.stop().catch(() => undefined);
     await flowService.stop().catch(() => undefined);

@@ -60,6 +60,27 @@ export class PromptSession {
         return this.listSuggestions(msg);
       case "prompt.suggestions.dismiss.request":
         return this.dismissSuggestion(msg);
+      case "prompt.next.get.request":
+        return this.handle(msg, async () => ({
+          type: "prompt.next.get.response",
+          payload: { requestId: msg.requestId, ...this.prompts.nextPrompt.get(msg.agentId) },
+        }));
+      case "prompt.next.dismiss.request":
+        return this.handle(msg, async () => {
+          this.prompts.nextPrompt.dismiss(msg.agentId);
+          return {
+            type: "prompt.next.dismiss.response",
+            payload: { requestId: msg.requestId },
+          };
+        });
+      case "prompt.starters.list.request":
+        return this.handle(msg, async () => ({
+          type: "prompt.starters.list.response",
+          payload: {
+            requestId: msg.requestId,
+            starters: await this.prompts.nextPrompt.starters(msg.projectId),
+          },
+        }));
       default:
         return undefined;
     }

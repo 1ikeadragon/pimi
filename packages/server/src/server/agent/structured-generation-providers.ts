@@ -21,6 +21,7 @@ export interface StructuredGenerationDaemonConfig {
   metadataGeneration?: {
     autoNaming?: boolean;
     actionItems?: boolean;
+    promptSuggestions?: boolean;
     providers?: PimiModelChoice[];
     features?: Partial<Record<PimiModelFeature, PimiModelChoice>>;
   };
