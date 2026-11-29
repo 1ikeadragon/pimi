@@ -226,6 +226,7 @@ export class WorkspaceFilesSession {
     const result = await deleteExplorerEntry({
       root: request.cwd,
       relativePath: request.path,
+      permanent: request.permanent === true,
     });
     this.host.emit({
       type: "fs.entry.delete.response",
