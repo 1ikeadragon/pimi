@@ -1,5 +1,17 @@
 import { Platform } from "react-native";
 import { darkHighlightColors, lightHighlightColors } from "@pimi/highlight/colors";
+import { DEFAULT_MONO_FONT_STACK, DEFAULT_UI_FONT_STACK } from "@/styles/font-stacks";
+import {
+  WORKBENCH_SKIN,
+  skinTokens,
+  type BorderScale,
+  type RadiusScale,
+  type ShadowToken,
+  type SkinId,
+  type SkinTokens,
+} from "@/styles/skin";
+
+export { DEFAULT_MONO_FONT_STACK, DEFAULT_UI_FONT_STACK };
 
 export const baseColors = {
   // Base colors
@@ -665,43 +677,15 @@ export const FONT_WEIGHT = {
   bold: "bold" as const,
 } as const;
 
-export const BORDER_RADIUS = {
-  none: 0,
-  sm: 2,
-  base: 4,
-  md: 6,
-  lg: 8,
-  xl: 12,
-  "2xl": 16,
-  full: 9999,
-} as const;
-
-export const BORDER_WIDTH = {
-  0: 0,
-  1: 1,
-  2: 2,
-} as const;
+// The Workbench values. The active skin replaces both scales at runtime (see styles/skin.ts).
+export const BORDER_RADIUS: RadiusScale = WORKBENCH_SKIN.radiusScale;
+export const BORDER_WIDTH: BorderScale = WORKBENCH_SKIN.borderScale;
 
 export const OPACITY = {
   0: 0,
   50: 0.5,
   100: 1,
 } as const;
-
-// Platform default font stacks — copied verbatim from constants/theme.ts `Fonts`
-// (sans -> ui, mono -> mono). These seed the dynamic `fontFamily` theme token and
-// are the fallback an empty user-supplied family resolves to at apply time.
-export const DEFAULT_UI_FONT_STACK: string = Platform.select({
-  ios: "system-ui",
-  default: "normal",
-  web: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
-});
-
-export const DEFAULT_MONO_FONT_STACK: string = Platform.select({
-  ios: "ui-monospace",
-  default: "monospace",
-  web: "SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace",
-});
 
 // Chat and markdown content column; the appearance updater patches the user's width in.
 export const DEFAULT_CONTENT_MAX_WIDTH = 820;
@@ -713,20 +697,28 @@ export const DEFAULT_CONTENT_MAX_WIDTH = 820;
 interface CommonTheme {
   spacing: typeof SPACING;
   fontSize: Record<keyof typeof FONT_SIZE, number>;
-  fontFamily: { ui: string; mono: string };
+  /** `content` is chat prose and `heading` is titles; both follow `ui` unless the skin sets them. */
+  fontFamily: { ui: string; mono: string; content: string; heading: string };
   lineHeight: Record<keyof typeof LINE_HEIGHT, number>;
   contentMaxWidth: number;
   iconSize: typeof ICON_SIZE;
   fontWeight: typeof FONT_WEIGHT;
-  borderRadius: typeof BORDER_RADIUS;
-  borderWidth: typeof BORDER_WIDTH;
+  /** Follows the skin. `full` is the skin's pill; `round` is always a circle. */
+  borderRadius: RadiusScale;
+  borderWidth: BorderScale;
   opacity: typeof OPACITY;
+  skin: SkinTokens;
 }
 
 const commonTheme: CommonTheme = {
   spacing: SPACING,
   fontSize: FONT_SIZE,
-  fontFamily: { ui: DEFAULT_UI_FONT_STACK, mono: DEFAULT_MONO_FONT_STACK },
+  fontFamily: {
+    ui: DEFAULT_UI_FONT_STACK,
+    mono: DEFAULT_MONO_FONT_STACK,
+    content: DEFAULT_UI_FONT_STACK,
+    heading: DEFAULT_UI_FONT_STACK,
+  },
   lineHeight: LINE_HEIGHT,
   contentMaxWidth: DEFAULT_CONTENT_MAX_WIDTH,
   iconSize: ICON_SIZE,
@@ -734,9 +726,12 @@ const commonTheme: CommonTheme = {
   borderRadius: BORDER_RADIUS,
   borderWidth: BORDER_WIDTH,
   opacity: OPACITY,
+  skin: skinTokens(WORKBENCH_SKIN),
 };
 
-const darkShadow = {
+type ShadowScale = Record<"sm" | "md" | "lg", ShadowToken>;
+
+const darkShadow: ShadowScale = {
   sm: {
     shadowColor: "rgba(0, 0, 0, 0.30)",
     shadowOffset: { width: 0, height: 1 },
@@ -755,7 +750,7 @@ const darkShadow = {
     shadowRadius: 40,
     elevation: 8,
   },
-} as const;
+};
 
 export function buildDarkTheme(semanticColors: ReturnType<typeof buildDarkSemanticColors>) {
   return {
@@ -798,7 +793,7 @@ const pureBlackDarkColors = buildDarkSemanticColors({
 
 export const darkPureBlackTheme = buildDarkTheme(pureBlackDarkColors);
 
-const lightShadow = {
+const lightShadow: ShadowScale = {
   sm: {
     shadowColor: "rgba(0, 0, 0, 0.06)",
     shadowOffset: { width: 0, height: 1 },
@@ -817,7 +812,7 @@ const lightShadow = {
     shadowRadius: 32,
     elevation: 8,
   },
-} as const;
+};
 
 export function buildLightTheme(semanticColors: ReturnType<typeof buildLightSemanticColors>) {
   return {
@@ -1642,3 +1637,11 @@ export const REGISTERED_THEMES = {
   pimiSakura,
   pimiCelNight,
 } as RegisteredThemes;
+
+// Themes that ask for a skin other than Workbench, by registered Unistyles name.
+const THEME_DEFAULT_SKINS: Partial<Record<string, SkinId>> = {};
+
+/** The skin `themeName` asks for when Settings > Appearance > Style is "Theme default". */
+export function themeDefaultSkin(themeName: string | undefined): SkinId {
+  return (themeName && THEME_DEFAULT_SKINS[themeName]) || "workbench";
+}

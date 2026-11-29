@@ -9,6 +9,11 @@ export const appearanceSettings = defineSettingsPage(
       title: t("settings.appearance.theme.title"),
       keywords: ["dark mode", "light mode", "color scheme", "colors", "appearance"],
     },
+    {
+      id: "appearance.skin",
+      title: t("settings.appearance.skin.title"),
+      keywords: ["skin", "style", "8-bit", "pixel", "terminal", "paper", "retro", "shape"],
+    },
     isNative
       ? null
       : {
