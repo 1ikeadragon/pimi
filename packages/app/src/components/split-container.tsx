@@ -74,7 +74,7 @@ import { ATTACK_HOLDING_PANE_ID } from "@/stores/workspace-workbench";
 
 interface SplitContainerProps {
   layout: WorkspaceLayout;
-  renderMainHeader?: () => ReactNode;
+  renderMainHeader?: () => { leading: ReactNode; trailing: ReactNode } | null;
   renderCompactHeader: (
     tabs: WorkspaceTabDescriptor[],
     activeTabKey: string,
@@ -636,6 +636,14 @@ function useIsLoneLauncher(input: {
   return paneCannotBeDismissed && paneTabs.length === 1 && paneTabs[0]?.target.kind === "new_tab";
 }
 
+function paneRegionCorners(focusMode: boolean | undefined, chrome: unknown): "both" | "none" {
+  return focusMode || chrome ? "both" : "none";
+}
+
+function resolveMainHeaderChrome(render: SplitContainerProps["renderMainHeader"]) {
+  return render ? render() : null;
+}
+
 const SplitPaneView = memo(function SplitPaneView({
   pane,
   uiTabs,
@@ -844,6 +852,8 @@ const SplitPaneView = memo(function SplitPaneView({
     ),
     [renderCompactHeader, paneTabs, activeTabDescriptor?.key, compactHeaderActions],
   );
+  // The tab bar carries the header's controls, so it is the row that touches the window corners.
+  const mainHeaderChrome = resolveMainHeaderChrome(renderMainHeader);
   return (
     <RenderProfile id={`SplitPaneView:${pane.id}`}>
       <View
@@ -853,8 +863,7 @@ const SplitPaneView = memo(function SplitPaneView({
         testID={`workspace-pane-${pane.id}`}
       >
         <AdaptiveWorkspaceChrome compactHeader={compactHeader}>
-          {renderMainHeader?.()}
-          <WindowChromeRegion corners={focusModeEnabled ? "both" : "none"}>
+          <WindowChromeRegion corners={paneRegionCorners(focusModeEnabled, mainHeaderChrome)}>
             <WindowChromeSafeArea placement="inline" style={styles.paneTabs}>
               <TitlebarDragRegion />
               <WorkspaceDesktopTabsRow
@@ -893,6 +902,7 @@ const SplitPaneView = memo(function SplitPaneView({
                 onHidePane={handleHidePane}
                 focusModeEnabled={Boolean(focusModeEnabled)}
                 onExitFocusMode={onExitFocusMode}
+                chrome={mainHeaderChrome}
               />
             </WindowChromeSafeArea>
           </WindowChromeRegion>

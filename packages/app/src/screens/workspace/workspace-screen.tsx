@@ -28,6 +28,7 @@ import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { SheetHostScope } from "@/components/ui/isolated-bottom-sheet-modal";
 import type { JsonValue } from "@pimi/protocol/agent-types";
 import {
+  cloneElement,
   memo,
   useCallback,
   useContext,
@@ -53,7 +54,6 @@ import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import type { Theme } from "@/styles/theme";
 import { invariant } from "@/utils/invariant";
 import { SidebarMenuToggle } from "@/components/headers/sidebar-menu-toggle";
-import { ScreenHeader } from "@/components/headers/screen-header";
 import { PimiTitlebarSlot } from "@/components/headers/menu-header";
 import { MenuHeader } from "@/components/headers/menu-header";
 import { FloatingHeaderLayout } from "@/components/floating-header";
@@ -572,6 +572,8 @@ interface WorkspaceHeaderTitleBarProps {
   onOpenSetupTab: () => void;
   onRenameChat: () => void;
   onShowInstructions: () => void;
+  /** False when the chat's own tab, right beside the header, already carries the title. */
+  showTitle?: boolean;
 }
 
 function WorkspaceHeaderTitleBarBase({
@@ -592,6 +594,7 @@ function WorkspaceHeaderTitleBarBase({
   onOpenSetupTab,
   onRenameChat,
   onShowInstructions,
+  showTitle = true,
 }: WorkspaceHeaderTitleBarProps) {
   const actionsInBar = resolveWorkspaceActionPlacement(useWindowLayout()) === "vertical-bar";
   return (
@@ -602,7 +605,7 @@ function WorkspaceHeaderTitleBarBase({
         </View>
       ) : (
         <View style={styles.headerTitleTextGroup}>
-          <ScreenTitle testID="workspace-header-title">{title}</ScreenTitle>
+          {showTitle ? <ScreenTitle testID="workspace-header-title">{title}</ScreenTitle> : null}
           <WorkspaceHeaderProjectRow
             subtitle={subtitle}
             isSubtitleDistinct={isSubtitleDistinct}
@@ -3479,20 +3482,24 @@ function WorkspaceScreenContent({
       isWorkspaceHeaderSubtitleDistinct,
     ],
   );
+  const workspaceCrumbs = useMemo(
+    () => cloneElement(workspaceTitle, { showTitle: false }),
+    [workspaceTitle],
+  );
   const renderWorkspaceScreenHeader = useCallback(
     () =>
-      showScreenHeader && !hasIdeTitlebar ? (
-        <ScreenHeader
-          left={
-            <>
-              <SidebarMenuToggle />
-              {workspaceTitle}
-            </>
+      showScreenHeader && !hasIdeTitlebar
+        ? {
+            leading: <SidebarMenuToggle />,
+            trailing: (
+              <>
+                {workspaceCrumbs}
+                {headerRight}
+              </>
+            ),
           }
-          right={headerRight}
-        />
-      ) : null,
-    [headerRight, showScreenHeader, hasIdeTitlebar, workspaceTitle],
+        : null,
+    [headerRight, showScreenHeader, hasIdeTitlebar, workspaceCrumbs],
   );
   const compactHeaderScripts = useMemo(
     () => ({
@@ -3788,11 +3795,11 @@ function WorkspaceScreenContent({
       {rendersDesktopSplitContent ? null : (
         <AdaptiveWorkspaceChrome compactHeader={compactWorkspaceHeader}>
           {fullWorkspaceActions}
-          {renderWorkspaceScreenHeader()}
 
           {shouldRenderDesktopPaneFallback ? (
             <NewTabLauncherProvider value={newTabLauncher}>
               <WorkspaceDesktopTabsRow
+                chrome={renderWorkspaceScreenHeader()}
                 editorChrome={editorMode}
                 paneId={focusedPaneIdOrUndefined}
                 ownsKeyboardShortcuts={false}
@@ -4100,7 +4107,7 @@ const styles = StyleSheet.create((theme) => ({
     minHeight: 0,
   },
   headerTitleContainer: {
-    flex: 1,
+    flexGrow: 0,
     flexShrink: 1,
     minWidth: 0,
     flexDirection: "row",
