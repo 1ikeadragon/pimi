@@ -284,7 +284,7 @@ const styles = StyleSheet.create((theme) => ({
     overflow: "hidden",
     borderWidth: 1,
     borderColor: theme.colors.border,
-    borderRadius: 10,
+    borderRadius: theme.borderRadius.full,
     backgroundColor: theme.colors.surface0,
   },
   tileLabels: {

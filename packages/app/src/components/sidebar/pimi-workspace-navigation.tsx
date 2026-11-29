@@ -58,6 +58,8 @@ import { UsageIcon } from "@/usage/icon";
 import { UsagePopover } from "@/usage/popover";
 import { usageHoverDetails } from "@/usage/sidebar-item";
 
+import { skinRadius } from "@/styles/skin";
+import { SELECTED_CLASS_NAME } from "@/styles/motion";
 export interface PimiSidebarControls {
   mode: "dock" | "rail" | "peek";
   ide: boolean;
@@ -587,7 +589,7 @@ const styles = StyleSheet.create((theme) => ({
   activityDot: {
     width: 6,
     height: 6,
-    borderRadius: 3,
+    borderRadius: theme.borderRadius.full,
     backgroundColor: theme.colors.foreground,
   },
   railActivityDot: {
@@ -612,7 +614,7 @@ const styles = StyleSheet.create((theme) => ({
     alignItems: "center",
     gap: 4,
     marginBottom: 8,
-    borderRadius: 13,
+    borderRadius: skinRadius(theme, 13),
     paddingVertical: 5,
     borderWidth: 1,
     borderColor: theme.colors.border,
@@ -632,10 +634,11 @@ const styles = StyleSheet.create((theme) => ({
     borderTopColor: theme.colors.border,
   },
   railButton: {
-    borderRadius: 8,
+    borderRadius: skinRadius(theme, 8),
   },
   railButtonSelected: {
     backgroundColor: theme.colors.surfaceSidebarSelected,
+    _web: { _classNames: SELECTED_CLASS_NAME },
   },
   railScroll: { flex: 1, width: "100%" },
   railScrollContent: { alignItems: "center" },
@@ -655,7 +658,7 @@ const styles = StyleSheet.create((theme) => ({
   brandMark: {
     width: 18,
     height: 18,
-    borderRadius: 5,
+    borderRadius: skinRadius(theme, 5),
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: theme.colors.surface3,

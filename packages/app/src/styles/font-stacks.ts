@@ -21,7 +21,8 @@ export const SERIF_FONT_STACK: string = Platform.select({
 });
 
 /**
- * The 8-bit skin's chrome font. Desktop loads Pixelify Sans from pimi-fonts.css. The phone apps do
+ * The 8-bit skin's chrome font. Desktop loads Pixelify Sans (SIL OFL 1.1) from
+ * public/pimi-textures/appearance.css. The phone apps do
  * not bundle it, so they use the system mono font.
  */
 export const PIXEL_FONT_STACK: string = Platform.select({

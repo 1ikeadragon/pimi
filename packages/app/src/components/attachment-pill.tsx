@@ -198,7 +198,7 @@ const styles = StyleSheet.create((theme) => ({
     left: -8,
     width: 24,
     height: 24,
-    borderRadius: 12,
+    borderRadius: theme.borderRadius.full,
     backgroundColor: theme.colors.surface2,
     borderWidth: theme.borderWidth[1],
     borderColor: theme.colors.border,

@@ -11,6 +11,7 @@ import { isWeb } from "@/constants/platform";
 import { PairLinkModal } from "./pair-link-modal";
 import { Button } from "@/components/ui/button";
 
+import { skinRadius } from "@/styles/skin";
 const styles = StyleSheet.create((theme) => ({
   container: {
     flex: 1,
@@ -49,28 +50,28 @@ const styles = StyleSheet.create((theme) => ({
     top: 0,
     borderLeftWidth: 4,
     borderTopWidth: 4,
-    borderTopLeftRadius: 12,
+    borderTopLeftRadius: skinRadius(theme, 12),
   },
   cornerTR: {
     right: 0,
     top: 0,
     borderRightWidth: 4,
     borderTopWidth: 4,
-    borderTopRightRadius: 12,
+    borderTopRightRadius: skinRadius(theme, 12),
   },
   cornerBL: {
     left: 0,
     bottom: 0,
     borderLeftWidth: 4,
     borderBottomWidth: 4,
-    borderBottomLeftRadius: 12,
+    borderBottomLeftRadius: skinRadius(theme, 12),
   },
   cornerBR: {
     right: 0,
     bottom: 0,
     borderRightWidth: 4,
     borderBottomWidth: 4,
-    borderBottomRightRadius: 12,
+    borderBottomRightRadius: skinRadius(theme, 12),
   },
   scanAgainButton: {
     marginTop: theme.spacing[6],

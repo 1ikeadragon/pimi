@@ -236,6 +236,7 @@ import {
   type WorkspaceFileDragPayload,
 } from "@/attachments/workspace-file-drag";
 
+import { skinRadius } from "@/styles/skin";
 const composerImageAttachmentPersister: Pick<
   AttachmentPersister,
   "persistFromBlob" | "persistFromDataUrl" | "persistFromFileUri"
@@ -3303,14 +3304,14 @@ const styles = StyleSheet.create((theme: Theme) => ({
   voiceModeDisc: {
     width: TOOLBAR_DISC_SIZE,
     height: TOOLBAR_DISC_SIZE,
-    borderRadius: 7,
+    borderRadius: skinRadius(theme, 7),
     backgroundColor: "transparent",
     alignItems: "center",
     justifyContent: "center",
   },
   realtimeVoiceButton: {
     ...toolbarSlot(COMPOSER_TOOLBAR_SHAPES.disc),
-    borderRadius: 7,
+    borderRadius: skinRadius(theme, 7),
     alignItems: "center",
     justifyContent: "center",
   },
@@ -3387,7 +3388,7 @@ const styles = StyleSheet.create((theme: Theme) => ({
   compactQueueActionButton: {
     width: TOOLBAR_DISC_SIZE,
     height: TOOLBAR_DISC_SIZE,
-    borderRadius: 7,
+    borderRadius: skinRadius(theme, 7),
     alignItems: "center",
     justifyContent: "center",
   },
@@ -3397,7 +3398,7 @@ const styles = StyleSheet.create((theme: Theme) => ({
   queueActionButton: {
     width: 32,
     height: 32,
-    borderRadius: 7,
+    borderRadius: skinRadius(theme, 7),
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: theme.colors.surface2,

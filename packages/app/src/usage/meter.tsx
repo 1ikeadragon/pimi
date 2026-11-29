@@ -47,7 +47,7 @@ export function UsageMeter({
 const styles = StyleSheet.create((theme) => ({
   track: {
     height: 3,
-    borderRadius: 2,
+    borderRadius: theme.borderRadius.full,
     backgroundColor: theme.colors.surface3,
     overflow: "hidden",
   },

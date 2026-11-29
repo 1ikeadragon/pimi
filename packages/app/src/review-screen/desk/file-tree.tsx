@@ -262,7 +262,7 @@ const styles = StyleSheet.create((theme) => ({
     minWidth: 18,
     height: 18,
     paddingHorizontal: 5,
-    borderRadius: 9,
+    borderRadius: theme.borderRadius.full,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: theme.colors.statusWarning,

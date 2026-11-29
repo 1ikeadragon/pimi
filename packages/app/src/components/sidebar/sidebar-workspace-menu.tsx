@@ -57,6 +57,7 @@ import { useWorkspaceChat } from "@/chats/workspace-chat";
 import { useWorkspaceClipboardActions } from "@/hooks/use-workspace-clipboard-actions";
 import { useChatTaskMenu } from "@/tasks/use-chat-task-menu";
 
+import { skinRadius } from "@/styles/skin";
 const foregroundColorMapping = (theme: Theme) => ({ color: theme.colors.foreground });
 const foregroundMutedColorMapping = (theme: Theme) => ({
   color: theme.colors.foregroundMuted,
@@ -509,7 +510,7 @@ const styles = StyleSheet.create((theme) => ({
     height: bySizing({ touch: 32, pointer: 18 }),
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 4,
+    borderRadius: skinRadius(theme, 4),
     marginLeft: 2,
     // Center the touch box on the 20px title line it is anchored to.
     marginTop: bySizing({ touch: -6, pointer: 0 }),
@@ -527,6 +528,6 @@ const styles = StyleSheet.create((theme) => ({
     height: ARCHIVE_BUTTON_SIZE,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 4,
+    borderRadius: skinRadius(theme, 4),
   },
 }));

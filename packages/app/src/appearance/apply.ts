@@ -126,6 +126,7 @@ export function applyAppearance(input: AppearanceInput): void {
         input.codeFontSize,
       );
       const lineHeight = { ...t.lineHeight, diff: diffLineHeight };
+      // Two branches so the light and dark colour types stay narrowed.
       if (t.colorScheme === "light") {
         return {
           ...t,
@@ -139,6 +140,7 @@ export function applyAppearance(input: AppearanceInput): void {
       }
       return {
         ...t,
+        ...shape,
         fontFamily,
         fontSize,
         lineHeight,

@@ -1,13 +1,23 @@
+import {
+  BUTTON_CLASS_NAME,
+  PRESS_CLASS_NAME,
+  SELECTED_CLASS_NAME,
+  SOLID_BUTTON_CLASS_NAME,
+} from "@/styles/motion";
 import type { Skin } from "@/styles/skin";
 
 // The parts of a skin that are cheaper as one root-level rule than as a change in every
 // component: the chat and heading fonts, icon line ends, pixel-crisp text, stepped or instant
-// transitions, the block caret and the scanline overlay. `data-skin` on <html> selects them.
+// transitions, the block caret, the scanline overlay, and the button and selected-row treatments. `data-skin` on <html> selects them.
 const STYLE_ID = "pimi-skin";
 const ROOTS = ":is(#root, #overlay-root)";
 const NOT_MONO = ":not([data-pmono]):not([data-pmono] *)";
 // Lucide glyphs all share this view box; charts and diagrams do not.
 const ICON = 'svg[viewBox="0 0 24 24"]';
+
+// A 2px stair cut out of each corner: the 8-bit frame.
+const STEPPED =
+  "polygon(0 2px,2px 2px,2px 0,calc(100% - 2px) 0,calc(100% - 2px) 2px,100% 2px,100% calc(100% - 2px),calc(100% - 2px) calc(100% - 2px),calc(100% - 2px) 100%,2px 100%,2px calc(100% - 2px),0 calc(100% - 2px))";
 
 const RULES = `
 ${ROOTS} [data-pcontent] *${NOT_MONO}{font-family:var(--pimi-content-font);}
@@ -31,7 +41,23 @@ ${ROOTS} [data-pheading] *${NOT_MONO}{font-family:var(--pimi-heading-font);}
   background:repeating-linear-gradient(0deg,rgba(0,0,0,.16) 0 1px,transparent 1px 3px);}
 @media (prefers-contrast: more){:root[data-skin="terminal"] body::after{display:none;}}
 
-:root[data-skin="paper"] ${ROOTS} [data-plabel]{font-variant-caps:all-small-caps;}
+:root[data-skin="pixel"] .${BUTTON_CLASS_NAME}{clip-path:${STEPPED};}
+:root[data-skin="pixel"] .${BUTTON_CLASS_NAME}.${SOLID_BUTTON_CLASS_NAME}{box-shadow:inset -2px -2px 0 rgba(0,0,0,.3),inset 2px 2px 0 rgba(255,255,255,.22);}
+:root[data-skin="pixel"] .${PRESS_CLASS_NAME}:focus-visible{outline-offset:-4px;}
+
+:root[data-skin="terminal"] .${BUTTON_CLASS_NAME}:not(.${SOLID_BUTTON_CLASS_NAME}):has(> [dir="auto"]){border-color:transparent !important;}
+:root[data-skin="terminal"] .${BUTTON_CLASS_NAME}:has(> [dir="auto"])::before{content:"[";color:var(--colors-foreground-muted);}
+:root[data-skin="terminal"] .${BUTTON_CLASS_NAME}:has(> [dir="auto"])::after{content:"]";color:var(--colors-foreground-muted);}
+:root[data-skin="terminal"] .${BUTTON_CLASS_NAME}.${SOLID_BUTTON_CLASS_NAME}::before,
+:root[data-skin="terminal"] .${BUTTON_CLASS_NAME}.${SOLID_BUTTON_CLASS_NAME}::after{color:inherit;}
+
+:root[data-skin="pixel"] .${SELECTED_CLASS_NAME}{background-color:var(--colors-foreground) !important;}
+:root[data-skin="pixel"] .${SELECTED_CLASS_NAME} *{color:var(--colors-surface0) !important;}
+:root[data-skin="pixel"] .${SELECTED_CLASS_NAME} ${ICON}{stroke:var(--colors-surface0) !important;}
+:root[data-skin="terminal"] .${SELECTED_CLASS_NAME}{background-color:var(--colors-accent) !important;}
+:root[data-skin="terminal"] .${SELECTED_CLASS_NAME} *{color:var(--colors-accent-foreground) !important;}
+:root[data-skin="terminal"] .${SELECTED_CLASS_NAME} ${ICON}{stroke:var(--colors-accent-foreground) !important;}
+:root[data-skin="paper"] .${SELECTED_CLASS_NAME}{background-color:transparent !important;box-shadow:inset 0 -1px 0 var(--colors-foreground);}
 `;
 
 function cssValue(value: string): string {

@@ -158,6 +158,8 @@ import { useSidebarRowItems } from "@/components/sidebar/display-preferences/mod
 import { PullRequestStateIcon } from "@/git/pull-request-state-icon";
 import { bySizing } from "@/components/ui/control-geometry";
 
+import { skinRadius } from "@/styles/skin";
+import { SELECTED_CLASS_NAME } from "@/styles/motion";
 const workspaceKeyExtractor = (workspace: SidebarWorkspacePlacement) => workspace.workspaceKey;
 
 const projectViewKeyExtractor = (project: SidebarProjectEntry) => project.viewKey;
@@ -2825,6 +2827,7 @@ const styles = StyleSheet.create((theme) => ({
   sidebarRowSelected: {
     backgroundColor: theme.colors.surfaceSidebarSelected,
     borderColor: theme.colors.border,
+    _web: { _classNames: SELECTED_CLASS_NAME },
   },
   workspaceRowContainer: {
     position: "relative",
@@ -2866,7 +2869,7 @@ const styles = StyleSheet.create((theme) => ({
   },
   kebabButton: {
     padding: 2,
-    borderRadius: 4,
+    borderRadius: skinRadius(theme, 4),
     marginLeft: 2,
   },
   kebabButtonHovered: {

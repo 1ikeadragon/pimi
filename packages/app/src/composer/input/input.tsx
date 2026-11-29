@@ -119,6 +119,8 @@ import {
   stopRealtimeVoice,
 } from "./state";
 
+import { skinRadius } from "@/styles/skin";
+import { mapLayout } from "@/components/ui/control-sizing";
 const DEFAULT_SEND_KEYS: ShortcutKey[][] = [["Enter"]];
 const MOD_ENTER_SEND_KEYS: ShortcutKey[][] = [["mod", "Enter"]];
 
@@ -2398,9 +2400,9 @@ const styles = StyleSheet.create((theme: Theme) => ({
     flexDirection: "column",
     gap: theme.spacing[3],
     backgroundColor: theme.colors.surfaceRaised,
-    borderWidth: theme.borderWidth[1],
+    borderWidth: theme.skin.border.frame,
     borderColor: theme.colors.borderAccent,
-    borderRadius: COMPOSER_CORNER_RADIUS,
+    borderRadius: mapLayout(COMPOSER_CORNER_RADIUS, (radius) => skinRadius(theme, radius)),
     // The one raised object on the page.
     ...theme.shadow.md,
     paddingTop: COMPOSER_PADDING_TOP,
@@ -2509,7 +2511,7 @@ const styles = StyleSheet.create((theme: Theme) => ({
   },
   attachButton: {
     ...toolbarSlot(COMPOSER_TOOLBAR_SHAPES.attach),
-    borderRadius: 7,
+    borderRadius: skinRadius(theme, 7),
     alignItems: "center",
     justifyContent: "center",
   },
@@ -2521,7 +2523,7 @@ const styles = StyleSheet.create((theme: Theme) => ({
   },
   voiceButton: {
     ...toolbarSlot(COMPOSER_TOOLBAR_SHAPES.dictation),
-    borderRadius: 7,
+    borderRadius: skinRadius(theme, 7),
     alignItems: "center",
     justifyContent: "center",
   },
@@ -2531,7 +2533,7 @@ const styles = StyleSheet.create((theme: Theme) => ({
   voiceButtonRecordingDisc: {
     width: TOOLBAR_DISC_SIZE,
     height: TOOLBAR_DISC_SIZE,
-    borderRadius: 8,
+    borderRadius: skinRadius(theme, 8),
     backgroundColor: theme.colors.destructive,
     alignItems: "center",
     justifyContent: "center",

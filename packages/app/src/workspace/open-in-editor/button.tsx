@@ -30,6 +30,7 @@ import { getForgePresentation } from "@/git/forge";
 import { HEADER_CONTROL_HEIGHT } from "@/components/ui/control-geometry";
 import { extraMutedIconColorMapping } from "@/components/ui/icon-button-chrome";
 
+import { skinRadius } from "@/styles/skin";
 interface WorkspaceOpenInEditorButtonProps {
   serverId: string;
   cwd: string;
@@ -300,7 +301,7 @@ const styles = StyleSheet.create((theme) => ({
     height: HEADER_CONTROL_HEIGHT,
     flexDirection: "row",
     alignItems: "stretch",
-    borderRadius: 7,
+    borderRadius: skinRadius(theme, 7),
     overflow: "hidden",
   },
   splitButtonPrimary: {

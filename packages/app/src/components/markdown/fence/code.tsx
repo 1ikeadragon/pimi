@@ -15,7 +15,7 @@ const codeStyle = (theme: Theme) => ({
     backgroundColor: theme.colors.surface1,
     borderColor: theme.colors.border,
     borderWidth: 1,
-    borderRadius: 8,
+    borderRadius: theme.skin.radius.code,
     padding: 12,
   },
 });

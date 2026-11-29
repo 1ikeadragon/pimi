@@ -143,7 +143,7 @@ const styles = StyleSheet.create((theme) => ({
     gap: 5,
     height: 22,
     paddingHorizontal: 7,
-    borderRadius: 6,
+    borderRadius: theme.borderRadius.full,
     minWidth: 0,
     flexShrink: 1,
     backgroundColor: theme.colors.surface2,
