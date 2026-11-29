@@ -22,7 +22,15 @@ import { View, Text, Pressable, Platform, type StyleProp, type ViewStyle } from 
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { useMutation } from "@tanstack/react-query";
-import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
+import Animated, {
+  FadeIn,
+  FadeOut,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
+import { stepEntering, stepExiting } from "@/agent-stream/work-panel/motion";
 import { ChevronDown } from "lucide-react-native";
 import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
 import { openExplorerSidebarView } from "@/workspace-tabs/explorer-sidebar";
@@ -1886,6 +1894,26 @@ function PermissionActionButton({
   );
 }
 
+/** The card arrives like a step and its border flashes the warning colour once. */
+function PermissionCardShell({ children }: { children: ReactNode }) {
+  const reduceMotion = useReducedMotion();
+  const flash = useSharedValue(reduceMotion ? 0 : 1);
+  useEffect(() => {
+    flash.value = withTiming(0, { duration: 700 });
+  }, [flash]);
+  const flashStyle = useAnimatedStyle(() => ({ opacity: flash.value }));
+  return (
+    <Animated.View
+      style={permissionContainerStyle}
+      entering={reduceMotion ? undefined : stepEntering}
+      exiting={reduceMotion ? undefined : stepExiting}
+    >
+      {children}
+      <Animated.View pointerEvents="none" style={[permissionStyles.flash, flashStyle]} />
+    </Animated.View>
+  );
+}
+
 function PermissionRequestCard({
   permission,
   client,
@@ -2097,7 +2125,7 @@ function PermissionRequestCard({
   }
 
   return (
-    <View style={permissionContainerStyle}>
+    <PermissionCardShell>
       <View style={cardStyles.header}>
         <ThemedPermissionGlyph
           toolName={request.name ?? ""}
@@ -2129,7 +2157,7 @@ function PermissionRequestCard({
       ) : null}
 
       {footer}
-    </View>
+    </PermissionCardShell>
   );
 }
 
@@ -2222,6 +2250,16 @@ const permissionStyles = StyleSheet.create((theme) => ({
     marginVertical: theme.spacing[3],
     borderLeftWidth: 2,
     borderLeftColor: theme.colors.statusWarning,
+  },
+  flash: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderWidth: 1,
+    borderRadius: theme.borderRadius.xl,
+    borderColor: theme.colors.statusWarning,
   },
   denySlot: {
     marginLeft: "auto",

@@ -1,5 +1,11 @@
-import { memo, useMemo, type ReactNode } from "react";
+import { Children, isValidElement, memo, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { View } from "react-native";
+import Animated, {
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
 import { StyleSheet } from "react-native-unistyles";
 import { PimiMascot } from "@/components/icons/pimi-mascot";
 import type { GroupableItem, ToolCallRun } from "@/tool-calls/detail-level/grouping";
@@ -8,6 +14,7 @@ import { summarizeToolCalls } from "@/tool-calls/detail-level/overview/model";
 import { OverviewToolCallGroupSheet } from "@/tool-calls/detail-level/overview/sheet";
 import { OverviewToolCallDetails } from "@/tool-calls/detail-level/overview/view";
 import { WorkPanel } from "./panel";
+import { AGE_MS, AGE_OPACITY, stepEntering, stepExiting } from "./motion";
 import { LiveNewestStepContext, LiveWaitingStepContext } from "./peek";
 
 /** How many steps the live panel shows: the running one and the two before it. */
@@ -46,6 +53,60 @@ interface LiveStepsProps {
   renderCalls: (calls: readonly GroupableItem[], standalone: boolean) => ReactNode;
 }
 
+/**
+ * One live row. Entering, leaving and the push when a sibling changes run on the UI thread; the
+ * ageing fade is a shared value moved by `withTiming`. Rows that were already there when the
+ * panel mounted do not animate in, so reopening the page never replays old steps.
+ */
+const AnimatedStep = memo(function AnimatedStep({
+  age,
+  animateIn,
+  children,
+}: {
+  age: number;
+  animateIn: boolean;
+  children: ReactNode;
+}) {
+  const reduceMotion = useReducedMotion();
+  const target = AGE_OPACITY[Math.min(age, AGE_OPACITY.length - 1)];
+  const opacity = useSharedValue(target);
+  useEffect(() => {
+    opacity.value = reduceMotion ? target : withTiming(target, { duration: AGE_MS });
+  }, [opacity, reduceMotion, target]);
+  const ageStyle = useAnimatedStyle(() => ({ opacity: opacity.value }));
+  return (
+    <Animated.View
+      style={styles.step}
+      entering={reduceMotion || !animateIn ? undefined : stepEntering}
+      exiting={reduceMotion ? undefined : stepExiting}
+    >
+      <Animated.View style={ageStyle}>{children}</Animated.View>
+    </Animated.View>
+  );
+});
+
+function useAnimatedRows(rows: ReactNode, newestIsFirst: boolean): ReactNode[] {
+  const elements = Children.toArray(rows);
+  const seenAtMount = useRef<Set<string> | null>(null);
+  if (seenAtMount.current === null) {
+    // A panel that mounts with one step is a run that just began: that step animates.
+    seenAtMount.current = new Set(
+      elements.length > 1 ? elements.map((el) => (isValidElement(el) ? String(el.key) : "")) : [],
+    );
+  }
+  const known = seenAtMount.current;
+  const last = elements.length - 1;
+  return elements.map((el, index) => {
+    const key = isValidElement(el) ? String(el.key) : String(index);
+    const age = newestIsFirst ? index : last - index;
+    return (
+      <AnimatedStep key={key} age={age} animateIn={!known.has(key)}>
+        {el}
+      </AnimatedStep>
+    );
+  });
+}
+
 const SHEET_ICON = <PimiMascot size={20} />;
 
 /**
@@ -66,6 +127,7 @@ export const LiveSteps = memo(function LiveSteps({
   const all = showAll && !isCompact;
   const window = useMemo(() => (all ? run.calls : run.calls.slice(-LIVE_WINDOW)), [all, run.calls]);
   const newestId = useMemo(() => peekTargetId(run.calls), [run.calls]);
+  const animatedRows = useAnimatedRows(all ? null : renderCalls(window, false), false);
   const waitingId = useMemo(
     () => (awaitingApproval ? lastToolCallId(run.calls) : null),
     [awaitingApproval, run.calls],
@@ -77,7 +139,7 @@ export const LiveSteps = memo(function LiveSteps({
           <OverviewToolCallDetails>{renderCalls(window, false)}</OverviewToolCallDetails>
         ) : (
           <LiveNewestStepContext.Provider value={newestId}>
-            <WorkPanel>{renderCalls(window, false)}</WorkPanel>
+            <WorkPanel>{animatedRows}</WorkPanel>
           </LiveNewestStepContext.Provider>
         )}
         {isCompact ? (
@@ -96,6 +158,9 @@ export const LiveSteps = memo(function LiveSteps({
 });
 
 const styles = StyleSheet.create((theme) => ({
+  step: {
+    overflow: "hidden",
+  },
   wrap: {
     alignSelf: "stretch",
     paddingBottom: theme.spacing[1],
