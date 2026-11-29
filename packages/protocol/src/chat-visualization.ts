@@ -16,7 +16,7 @@ const TAUGHT_NODE_FIELDS = Object.entries(VIEW_NODE_FIELDS).filter(
 export const PIMI_VISUALIZATION_GUIDE_TOOL = "get_pimi_visualization_guide";
 
 function brief(formats: string): string {
-  return `Pimi chat renders ${PIMI_VEGA_FENCE}, ${PIMI_VIEW_FENCE}, ${PIMI_HTML_FENCE} and mermaid fenced blocks inline in a reply. To show a chart, diagram, or interactive visual, write one in the reply, not a project file unless the user asks for a file. Prefer pimi-view for diagrams and pimi-vega for charts, and mermaid last; ${formats} for the formats first.`;
+  return `Pimi chat renders ${PIMI_VEGA_FENCE}, ${PIMI_VIEW_FENCE}, ${PIMI_HTML_FENCE} and mermaid fenced blocks inline in a reply. To show a chart, diagram, or interactive visual, write one in the reply, not a project file unless the user asks for a file. For any diagram (flow, steps, decision tree, repo layout, what runs where, sequence) write a pimi-view block, not mermaid. For a chart of numbers write pimi-vega. Use pimi-html only for something to click, and mermaid only when pimi-view cannot draw it; ${formats} for the formats first.`;
 }
 
 /** For providers that read the bundled pimi-visualize skill, whose SKILL.md holds the formats. */
@@ -162,7 +162,7 @@ export const PIMI_VISUALIZATION_INSTRUCTIONS = [
   "4. mermaid only when none of the above can draw it.",
   "Pimi draws the first two in its own colors, fonts, and light and dark themes, at a readable size on a phone. Mermaid text comes out small.",
   "",
-  `Hard rules: one idea per block. At most 12 boxes in a flow; split bigger ones into two blocks. At most 6 colors in a chart. Label both axes. Name boxes with the real names from the code. Give every flow edge a short label that says what moves along it. Never set colors, fonts, or sizes. Write plain text in every label.`,
+  `Hard rules: one idea per block. At most 12 boxes in a flow; split bigger ones into two blocks. At most 6 colors in a chart. Label both axes. Name boxes with the real names from the code. Give every flow edge a label of at most 3 words that says what moves along it; put longer notes in the box detail. Never set colors, fonts, or sizes. Write plain text in every label.`,
   "",
   "Which view to use:",
   `- Flow (what happens, step by step): a flow with kind on each box. Use "user", "agent", "service", "data", "code" so the boxes get icons and colors.`,
