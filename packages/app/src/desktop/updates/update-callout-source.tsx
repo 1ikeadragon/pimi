@@ -1,5 +1,5 @@
 import { Gift } from "lucide-react-native";
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useEffect } from "react";
 import { useTranslation } from "@/i18n/use-translation";
 import { useUnistyles } from "react-native-unistyles";
 import {
@@ -12,11 +12,16 @@ import {
   type UpdateCalloutActionDescriptor,
   type UpdateCalloutBody,
 } from "@/desktop/updates/resolve-update-callout";
+import { PENDING_RECHECK_MS } from "@/desktop/updates/desktop-app-updater";
 import { useDesktopAppUpdater } from "@/desktop/updates/use-desktop-app-updater";
 import { useStableEvent } from "@/hooks/use-stable-event";
 import { openChangelog } from "@/changelog";
 
 const CHECK_INTERVAL_MS = 30 * 60 * 1000;
+
+// The app chrome remounts on some route changes. The schedule lives outside the component so a
+// remount resumes it and does not start another check.
+let lastAutomaticCheckAt: number | null = null;
 
 function renderBody(body: UpdateCalloutBody, t: ReturnType<typeof useTranslation>["t"]): ReactNode {
   if (body.kind === "installing") return t("desktop.updates.callout.installingDescription");
@@ -55,7 +60,6 @@ export function UpdateCalloutSource() {
     installUpdate,
     isInstalling,
   } = useDesktopAppUpdater();
-  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const install = useStableEvent(() => {
     void installUpdate();
@@ -64,20 +68,36 @@ export function UpdateCalloutSource() {
     void checkForUpdates();
   });
   useEffect(() => {
-    if (!isDesktopApp) return;
+    if (!isDesktopApp) return undefined;
 
-    void checkForUpdates({ intent: "automatic", silent: true });
-
-    intervalRef.current = setInterval(() => {
+    const check = () => {
+      lastAutomaticCheckAt = Date.now();
       void checkForUpdates({ intent: "automatic", silent: true });
-    }, CHECK_INTERVAL_MS);
+    };
+    let intervalId: ReturnType<typeof setInterval> | null = null;
+    const delay =
+      lastAutomaticCheckAt === null
+        ? 0
+        : Math.max(0, lastAutomaticCheckAt + CHECK_INTERVAL_MS - Date.now());
+    const timeoutId = setTimeout(() => {
+      check();
+      intervalId = setInterval(check, CHECK_INTERVAL_MS);
+    }, delay);
 
     return () => {
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current);
-      }
+      clearTimeout(timeoutId);
+      if (intervalId) clearInterval(intervalId);
     };
   }, [isDesktopApp, checkForUpdates]);
+
+  // A pending update is still downloading. Poll until it is ready to install.
+  useEffect(() => {
+    if (!isDesktopApp || status !== "pending") return undefined;
+    const intervalId = setInterval(() => {
+      void checkForUpdates({ intent: "automatic", silent: true });
+    }, PENDING_RECHECK_MS);
+    return () => clearInterval(intervalId);
+  }, [checkForUpdates, isDesktopApp, status]);
 
   useEffect(() => {
     const descriptor = resolveUpdateCalloutDescriptor({

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 import {
   checkDesktopAppUpdate,
   formatVersionWithPrefix,
@@ -11,7 +11,6 @@ import {
 import { useDesktopSettings } from "@/desktop/settings/desktop-settings";
 import { useDesktopIpcErrorReporter } from "@/desktop/hooks/desktop-ipc-error";
 import {
-  PENDING_RECHECK_MS,
   createDesktopAppUpdater,
   formatStatusText,
   type DesktopAppUpdateStatus,
@@ -36,24 +35,18 @@ export interface UseDesktopAppUpdaterReturn {
   installUpdate: () => Promise<DesktopAppUpdateInstallResult | null>;
 }
 
+// One store for the app. Every surface that shows update state reads the same check result, and
+// mounting another one does not start another check.
+const updater = createDesktopAppUpdater({
+  port: { checkDesktopAppUpdate, installDesktopAppUpdate },
+  now: () => Date.now(),
+});
+
 export function useDesktopAppUpdater(): UseDesktopAppUpdaterReturn {
   const isDesktopApp = shouldShowDesktopUpdateSection();
   const { settings: desktopSettings } = useDesktopSettings();
   const releaseChannel = desktopSettings.releaseChannel;
   const reportError = useDesktopIpcErrorReporter();
-
-  const updater = useMemo(
-    () =>
-      createDesktopAppUpdater({
-        port: {
-          checkDesktopAppUpdate,
-          installDesktopAppUpdate,
-        },
-        now: () => Date.now(),
-        reportInstallError: reportError,
-      }),
-    [reportError],
-  );
 
   const snapshot = useSyncExternalStore(
     updater.subscribe,
@@ -72,36 +65,15 @@ export function useDesktopAppUpdater(): UseDesktopAppUpdaterReturn {
         silent: options.silent,
       });
     },
-    [isDesktopApp, releaseChannel, updater],
+    [isDesktopApp, releaseChannel],
   );
 
   const installUpdate = useCallback(async () => {
     if (!isDesktopApp) {
       return null;
     }
-    return updater.installUpdate({ releaseChannel });
-  }, [isDesktopApp, releaseChannel, updater]);
-
-  useEffect(() => {
-    if (!isDesktopApp) {
-      return;
-    }
-    void checkForUpdates({ intent: "automatic", silent: true });
-  }, [checkForUpdates, isDesktopApp]);
-
-  useEffect(() => {
-    if (!isDesktopApp || snapshot.status !== "pending") {
-      return undefined;
-    }
-
-    const intervalId = setInterval(() => {
-      void checkForUpdates({ intent: "automatic", silent: true });
-    }, PENDING_RECHECK_MS);
-
-    return () => {
-      clearInterval(intervalId);
-    };
-  }, [checkForUpdates, isDesktopApp, snapshot.status]);
+    return updater.installUpdate({ releaseChannel, reportError });
+  }, [isDesktopApp, releaseChannel, reportError]);
 
   return {
     isDesktopApp,
