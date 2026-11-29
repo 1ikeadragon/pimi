@@ -6,6 +6,7 @@ import { View, Text, Pressable, ScrollView } from "react-native";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { useRouter } from "expo-router";
 import {
+  ChevronRight,
   FolderOpen,
   Inbox,
   LayoutGrid,
@@ -233,11 +234,12 @@ function HomeTile({ icon: Icon, title, description, onPress, testID, accent }: H
       testID={testID}
       style={pressableStyle}
     >
-      <Icon size={20} color={iconColor} />
+      <Icon size={18} color={iconColor} />
       <View style={styles.tileText}>
         <Text style={styles.tileTitle}>{title}</Text>
         <Text style={styles.tileDescription}>{description}</Text>
       </View>
+      <ChevronRight size={14} color={theme.colors.foregroundExtraMuted} />
     </Pressable>
   );
 }
@@ -284,40 +286,45 @@ const styles = StyleSheet.create((theme) => ({
   tiles: {
     marginTop: { xs: theme.spacing[6], md: theme.spacing[12] },
     width: "100%",
-    maxWidth: 452,
-    flexDirection: "row",
-    flexWrap: "wrap",
-    justifyContent: "flex-start",
-    gap: theme.spacing[3],
-  },
-  tile: {
-    width: { xs: "100%", md: 220 },
-    minHeight: { xs: 0, md: 132 },
-    padding: theme.spacing[4],
-    backgroundColor: theme.colors.surface1,
+    maxWidth: 420,
+    // One card of rows, divided by hairlines.
+    overflow: "hidden",
+    backgroundColor: theme.colors.surfaceRaised,
     borderWidth: 1,
     borderColor: theme.colors.border,
     borderRadius: theme.borderRadius.xl,
+  },
+  tile: {
+    flexDirection: "row",
+    alignItems: "center",
     gap: theme.spacing[3],
+    minHeight: { xs: 60, md: 52 },
+    paddingHorizontal: theme.spacing[4],
+    paddingVertical: theme.spacing[2],
+    // The last row's rule falls outside the clipped card.
+    borderBottomWidth: 1,
+    borderBottomColor: theme.colors.border,
+    marginBottom: -1,
   },
   tileHovered: {
     backgroundColor: theme.colors.surface2,
-    borderColor: theme.colors.borderAccent,
   },
   tilePressed: {
     opacity: 0.85,
   },
   tileText: {
-    gap: theme.spacing[1],
+    flex: 1,
+    minWidth: 0,
+    gap: 1,
   },
   tileTitle: {
     color: theme.colors.foreground,
     fontSize: theme.fontSize.base,
-    fontWeight: theme.fontWeight.normal,
+    fontWeight: theme.fontWeight.medium,
   },
   tileDescription: {
     color: theme.colors.foregroundMuted,
-    fontSize: theme.fontSize.base,
-    lineHeight: 18,
+    fontSize: theme.fontSize.sm,
+    lineHeight: 16,
   },
 }));

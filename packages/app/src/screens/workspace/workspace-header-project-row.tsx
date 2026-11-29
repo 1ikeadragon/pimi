@@ -106,7 +106,9 @@ const styles = StyleSheet.create((theme) => ({
     flexDirection: "row",
     alignItems: "center",
     gap: theme.spacing[1],
-    flexShrink: 1,
+    // The branch outranks the host: the host badge gives way first (see HostBadge).
+    flexShrink: 0,
+    maxWidth: "45%",
     minWidth: 0,
   },
   branchText: {
