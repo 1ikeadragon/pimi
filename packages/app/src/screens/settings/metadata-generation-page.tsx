@@ -9,6 +9,7 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Switch } from "@/components/ui/switch";
 import { useDaemonConfig } from "@/hooks/use-daemon-config";
 import { useProvidersSnapshot } from "@/hooks/use-providers-snapshot";
+import { useProvidersWithoutSuggestionModel } from "@/prompts/use-next-prompt";
 import { SettingsSection } from "@/components/settings/headings/settings-section";
 import { PimiModelRow, type PimiModelChoice } from "@/screens/settings/pimi-model-row";
 
@@ -37,6 +38,18 @@ export function MetadataGenerationPage({ serverId }: { serverId: string }) {
   const { t } = useTranslation();
   const { config, isLoading: isConfigLoading, patchConfig } = useDaemonConfig(serverId);
   const snapshot = useProvidersSnapshot(serverId);
+  const providersWithoutSuggestionModel = useProvidersWithoutSuggestionModel({
+    serverId,
+    refreshKey: JSON.stringify(config?.metadataGeneration ?? null),
+  });
+  const promptSuggestionsHint =
+    providersWithoutSuggestionModel.length > 0
+      ? t("settings.metadataGeneration.promptSuggestionsNoModel", {
+          provider: providersWithoutSuggestionModel
+            .map((id) => snapshot.entries?.find((entry) => entry.provider === id)?.label ?? id)
+            .join(", "),
+        })
+      : t("settings.metadataGeneration.promptSuggestionsHint");
   const configuredProviders = config?.metadataGeneration.providers;
   const configuredProvider = configuredProviders?.[0] ?? null;
   const savedMode: SelectionMode = configuredProvider ? "preferred" : "automatic";
@@ -184,7 +197,7 @@ export function MetadataGenerationPage({ serverId }: { serverId: string }) {
           <SettingsRow
             settingId="metadata.promptSuggestions"
             label={t("settings.metadataGeneration.promptSuggestions")}
-            hint={t("settings.metadataGeneration.promptSuggestionsHint")}
+            hint={promptSuggestionsHint}
           >
             <Switch
               value={config.metadataGeneration.promptSuggestions}

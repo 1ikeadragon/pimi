@@ -77,21 +77,33 @@ export const PromptSuggestionsDismissResponseSchema = z.object({
 });
 
 // The prompt the user will most likely type next in one chat, written by a model after each
-// finished turn. Null when there is none. The daemon keeps one per chat, in memory.
+// finished turn. Null when there is none.
 const NextPromptSchema = z.object({ agentId: z.string(), text: z.string().nullable() });
 
-export const PromptNextGetRequestSchema = z.object({
-  type: z.literal("prompt.next.get.request"),
+// Sent while a composer for this chat is on screen. Answers with the chat's suggestion; from then
+// on the daemon writes suggestions for the chat and pushes them, until the unwatch.
+export const PromptNextWatchRequestSchema = z.object({
+  type: z.literal("prompt.next.watch.request"),
   requestId: z.string(),
   agentId: z.string(),
 });
-export const PromptNextGetResponseSchema = z.object({
-  type: z.literal("prompt.next.get.response"),
+export const PromptNextWatchResponseSchema = z.object({
+  type: z.literal("prompt.next.watch.response"),
   payload: NextPromptSchema.extend({ requestId: z.string() }),
 });
 
-// Sent once when the user starts typing: drops the chat's suggestion and stops a model call that
-// is still running for it.
+export const PromptNextUnwatchRequestSchema = z.object({
+  type: z.literal("prompt.next.unwatch.request"),
+  requestId: z.string(),
+  agentId: z.string(),
+});
+export const PromptNextUnwatchResponseSchema = z.object({
+  type: z.literal("prompt.next.unwatch.response"),
+  payload: z.object({ requestId: z.string() }),
+});
+
+// Sent when the user has text in the chat's composer: drops the chat's suggestion, stops a model
+// call that is still running for it, and none is written until the next turn starts.
 export const PromptNextDismissRequestSchema = z.object({
   type: z.literal("prompt.next.dismiss.request"),
   requestId: z.string(),
@@ -107,14 +119,30 @@ export const PromptNextUpdateSchema = z.object({
   payload: NextPromptSchema,
 });
 
-// What the user usually opens a chat with in this project, from the stored habit list. No model
-// call is made to answer this.
+// What the user usually opens a chat with on one provider in this project, from the stored habit
+// list. No model call is made to answer this.
 export const PromptStartersListRequestSchema = z.object({
   type: z.literal("prompt.starters.list.request"),
   requestId: z.string(),
   projectId: z.string(),
+  provider: z.string(),
 });
 export const PromptStartersListResponseSchema = z.object({
   type: z.literal("prompt.starters.list.response"),
-  payload: z.object({ requestId: z.string(), starters: z.array(z.string()) }),
+  payload: z.object({
+    requestId: z.string(),
+    // `complete` is false when the text is only the opening words of a prompt the user finishes.
+    starters: z.array(z.object({ text: z.string(), complete: z.boolean() })),
+  }),
+});
+
+// The ready providers whose chats get no prompt suggestions: they have no small model and none is
+// picked for Prompt suggestions in settings.
+export const PromptNextModelsRequestSchema = z.object({
+  type: z.literal("prompt.next.models.request"),
+  requestId: z.string(),
+});
+export const PromptNextModelsResponseSchema = z.object({
+  type: z.literal("prompt.next.models.response"),
+  payload: z.object({ requestId: z.string(), providersWithoutModel: z.array(z.string()) }),
 });

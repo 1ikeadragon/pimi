@@ -4325,6 +4325,7 @@ export const en = {
       promptSuggestions: "Prompt suggestions",
       promptSuggestionsHint:
         "Suggest your next prompt in the empty composer, learned from what you usually ask in the project. Press Tab or tap it to use it. After each turn the chat's own provider reads your recent prompts and the end of the reply with its small model. A model you choose for Prompt suggestions is used instead",
+      promptSuggestionsNoModel: "No small model for {{provider}}, pick one",
       automatic: "Automatic",
       preferred: "Manual",
       automaticHint: "Pimi picks a fast available model",
