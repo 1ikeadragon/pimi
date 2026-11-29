@@ -112,6 +112,16 @@ export function openFocusedListRow(): boolean {
   return true;
 }
 
+/** Presses the copy button under the last reply on screen, so the button shows its tick. */
+export function copyLastReply(): boolean {
+  const scroller = firstVisible("[data-testid='agent-chat-scroll']");
+  const buttons = scroller?.querySelectorAll<HTMLElement>("[data-testid='turn-copy-reply']");
+  const last = buttons?.[buttons.length - 1];
+  if (!last) return false;
+  last.click();
+  return true;
+}
+
 const USER_MESSAGE = "[data-testid='user-message']";
 
 /** Scroll the chat on screen. The user-message steps read the mounted messages once per press. */

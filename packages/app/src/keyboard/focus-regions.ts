@@ -24,6 +24,10 @@ export function openFocusedListRow(): boolean {
   return false;
 }
 
+export function copyLastReply(): boolean {
+  return false;
+}
+
 export function scrollChat(_to: "top" | "bottom" | "prev-user" | "next-user"): boolean {
   return false;
 }

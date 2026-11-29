@@ -4712,6 +4712,7 @@ export const en = {
       },
       help: {
         openProject: "Open project",
+        copyLastReply: "Copy last reply",
         chatScrollTop: "Jump to the top of the chat",
         chatScrollBottom: "Jump to the latest message",
         chatScrollPrevUser: "Previous message from you",
