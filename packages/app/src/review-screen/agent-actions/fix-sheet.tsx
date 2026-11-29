@@ -290,7 +290,7 @@ function FixSheetBody({
             {t("reviewScreen.fix.newWorkspace")}
           </Button>
           <Button
-            variant="default"
+            variant="primary"
             onPress={openInWorkspace}
             disabled={!ready || busy || !targetId}
             testID="review-fix-open-chat"

@@ -238,10 +238,8 @@ const styles = StyleSheet.create((theme) => {
       flexShrink: 0,
       gap: 0,
       padding: 2,
-      borderRadius: theme.borderRadius.full,
-      backgroundColor: theme.colors.surface1,
-      borderWidth: theme.borderWidth[1],
-      borderColor: theme.colors.border,
+      borderRadius: 7,
+      backgroundColor: theme.colors.surface2,
     },
     thumbRail: {
       position: "absolute",
@@ -254,8 +252,11 @@ const styles = StyleSheet.create((theme) => {
       position: "absolute",
       top: 0,
       bottom: 0,
-      borderRadius: theme.borderRadius.full,
-      backgroundColor: theme.colors.surface3,
+      borderRadius: 5,
+      backgroundColor: theme.colors.surfaceRaised,
+      borderWidth: theme.borderWidth[1],
+      borderColor: theme.colors.border,
+      ...theme.shadow.sm,
     },
     segment: {
       flexDirection: "row",
@@ -274,8 +275,8 @@ const styles = StyleSheet.create((theme) => {
       flexGrow: 1,
       // Content width, never narrower than 68: a fixed basis clipped labels longer than "Agent".
       flexBasis: "auto",
-      minWidth: 68,
-      borderRadius: theme.borderRadius.full,
+      minWidth: 56,
+      borderRadius: 5,
       borderWidth: theme.borderWidth[1],
       borderColor: "transparent",
     },
@@ -298,7 +299,7 @@ const styles = StyleSheet.create((theme) => {
     },
     label: {
       color: theme.colors.foregroundMuted,
-      fontWeight: theme.fontWeight.normal,
+      fontWeight: theme.fontWeight.medium,
     },
     labelSm: {
       ...geometry.segmentedLabelSm,

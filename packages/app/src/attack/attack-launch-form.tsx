@@ -321,7 +321,7 @@ export function LaunchForm({
       </Text>
       {preflightOpen ? null : (
         <Button
-          variant="outline"
+          variant="secondary"
           leftIcon={Crosshair}
           onPress={onPreflightPress}
           testID="attack-preflight-open"
@@ -330,7 +330,7 @@ export function LaunchForm({
         </Button>
       )}
       <Button
-        variant="default"
+        variant="primary"
         leftIcon={Swords}
         loading={starting}
         disabled={starting || !client}
@@ -538,12 +538,12 @@ function DesktopTargetSection({
         testID="attack-desktop-select"
       />
       <View style={styles.desktopActions}>
-        <Button variant="outline" size="sm" leftIcon={RefreshCw} onPress={onRefresh}>
+        <Button variant="secondary" size="sm" leftIcon={RefreshCw} onPress={onRefresh}>
           {t("attack.form.desktopRefresh")}
         </Button>
         {picked ? (
           <Button
-            variant="outline"
+            variant="secondary"
             size="sm"
             leftIcon={StickyNote}
             onPress={onAnnotate}
@@ -553,7 +553,7 @@ function DesktopTargetSection({
           </Button>
         ) : null}
         {error && !onWindows ? (
-          <Button variant="outline" size="sm" onPress={onGrant}>
+          <Button variant="secondary" size="sm" onPress={onGrant}>
             {t("attack.subviews.desktop.grantAccess")}
           </Button>
         ) : null}
@@ -697,7 +697,7 @@ function DataDirsField({ model, state }: { model: AttackRunFormModel; state: Att
             />
           </View>
           <Button
-            variant="outline"
+            variant="secondary"
             size="sm"
             leftIcon={Plus}
             onPress={onAddPress}

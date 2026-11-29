@@ -1861,9 +1861,9 @@ function PermissionActionButton({
   onPress,
 }: PermissionActionButtonProps) {
   const handlePress = useCallback(() => onPress(action), [onPress, action]);
-  let variant: "default" | "ghost" | "secondary" = "secondary";
+  let variant: "accent" | "ghost" | "secondary" = "secondary";
   if (action.behavior === "deny") variant = "ghost";
-  else if (action.variant !== "secondary") variant = "default";
+  else if (action.variant !== "secondary") variant = "accent";
   return (
     <Button
       testID={testID}

@@ -184,7 +184,7 @@ function NodeDetail({
         ) : null}
       </View>
       {agentId ? (
-        <Button size="sm" variant="outline" onPress={onOpen} testID="attack-graph-open-agent">
+        <Button size="sm" variant="secondary" onPress={onOpen} testID="attack-graph-open-agent">
           {t("attack.subviews.visualize.openAgent")}
         </Button>
       ) : null}

@@ -61,7 +61,7 @@ export function ConversationAside({
         </Text>
         {timeline.checks.length > 0 ? (
           <View style={styles.button}>
-            <Button size="sm" variant="outline" onPress={onOpenChecks}>
+            <Button size="sm" variant="secondary" onPress={onOpenChecks}>
               {t("reviewScreen.conversation.viewChecks")}
             </Button>
           </View>

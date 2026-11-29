@@ -305,7 +305,7 @@ export function AskInChat({
   } else if (target.kind === "chat") {
     send = (
       <Button
-        variant="default"
+        variant="primary"
         size="sm"
         loading={sending}
         onPress={handleSendClick}

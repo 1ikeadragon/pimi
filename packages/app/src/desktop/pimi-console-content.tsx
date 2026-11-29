@@ -1,5 +1,6 @@
 // Pimi. PolyForm-Noncommercial-1.0.0.
 import {
+  createContext,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -36,6 +37,7 @@ import { getDesktopHost, usesPimiMacTitlebar } from "./host";
 import { IdeOpenFolderButton } from "./ide-open-folder";
 import { PimiNavigationHistory } from "./pimi-navigation-history";
 import { PimiDraftEditorAction, usePimiWorkbench } from "./use-pimi-workbench";
+import { parseHostWorkspaceRouteFromPathname } from "@/utils/host-routes";
 
 export const PIMI_CONSOLE_CONTENT_ID = "pimi-console-content";
 const fill = { flex: 1 } as const;
@@ -49,6 +51,15 @@ const SECTION_TITLES: Record<PimiWorkspaceSection, string> = {
 const subscribe = (listener: () => void) =>
   getDesktopHost()?.pimiWorkspaceSection?.subscribe(listener) ?? (() => {});
 const getSection = () => getDesktopHost()?.pimiWorkspaceSection?.get() ?? null;
+
+/**
+ * In Agent mode the workspace's tab bar is the window's only top row: its back/forward pair and
+ * the mode switch ride in that bar instead of a second strip above it.
+ */
+export const PimiInlineChrome = createContext<{
+  history: ReactNode;
+  switcher: ReactNode;
+} | null>(null);
 
 export function usePimiWorkspaceSection() {
   return useSyncExternalStore(subscribe, getSection, () => null);
@@ -190,6 +201,27 @@ function PimiTitlebar({
   );
 }
 
+function useInlineChrome(pathname: string, covered: boolean) {
+  const { mode: workbenchMode } = usePimiWorkbench();
+  const titlebar = shouldShowPimiTitlebar(pathname, covered);
+  const inline =
+    titlebar &&
+    !covered &&
+    workbenchMode === "agent" &&
+    parseHostWorkspaceRouteFromPathname(pathname) !== null;
+  const value = useMemo(
+    () =>
+      inline
+        ? {
+            history: <PimiNavigationHistory pathname={pathname} section={null} />,
+            switcher: <PimiWorkbenchToggle covered={false} />,
+          }
+        : null,
+    [inline, pathname],
+  );
+  return { hasHistoryBar: titlebar && !inline, inlineChromeValue: value };
+}
+
 export function PimiConsoleContent({
   children,
   sidebar,
@@ -205,7 +237,7 @@ export function PimiConsoleContent({
   const publishBounds = host?.setPimiContentBounds;
   const section = usePimiWorkspaceSection();
   const covered = section !== null;
-  const hasHistoryBar = shouldShowPimiTitlebar(pathname, covered);
+  const { hasHistoryBar, inlineChromeValue } = useInlineChrome(pathname, covered);
   const macTitlebar = usesPimiMacTitlebar();
   const hasTopLeftControls = useHasWindowChromeObstruction("top-left");
   const topInset = !hasHistoryBar && macTitlebar && hasTopLeftControls ? HEADER_INNER_HEIGHT : 0;
@@ -252,9 +284,11 @@ export function PimiConsoleContent({
   const slot = covered ? null : titlebarSlot;
   const console = (
     <View style={fill} nativeID={publishBounds ? PIMI_CONSOLE_CONTENT_ID : undefined}>
-      <PimiTitlebarSlot.Provider value={hasHistoryBar ? slot : undefined}>
-        {children}
-      </PimiTitlebarSlot.Provider>
+      <PimiInlineChrome.Provider value={inlineChromeValue}>
+        <PimiTitlebarSlot.Provider value={hasHistoryBar ? slot : undefined}>
+          {children}
+        </PimiTitlebarSlot.Provider>
+      </PimiInlineChrome.Provider>
     </View>
   );
   if (!macTitlebar && !hasHistoryBar) return console;

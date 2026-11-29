@@ -128,7 +128,7 @@ function PromptEditorForm({
           {t("common.actions.cancel")}
         </Button>
         <Button
-          variant="default"
+          variant="primary"
           onPress={handleSave}
           loading={state.isSubmitting}
           disabled={state.isSubmitting}

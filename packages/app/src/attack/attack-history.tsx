@@ -89,7 +89,7 @@ export function AttackHistory({
         <Text style={styles.title}>{t("attack.history.title", { count: runs.length })}</Text>
         <Button
           size="sm"
-          variant="outline"
+          variant="secondary"
           leftIcon={GitCompare}
           onPress={onCompare}
           disabled={pickedRuns.length !== 2}
@@ -142,7 +142,7 @@ function HistoryRow({
       </PressHighlight>
       <Button
         size="sm"
-        variant={picked ? "default" : "outline"}
+        variant={picked ? "primary" : "secondary"}
         onPress={pick}
         testID="attack-history-pick"
       >
@@ -276,12 +276,12 @@ export function AttackHistoricRun({
         {t("attack.history.roles", { count: run.roster.length })}
       </Text>
       <View style={styles.header}>
-        <Button size="sm" variant="default" onPress={onBackToLatest} testID="attack-history-latest">
+        <Button size="sm" variant="primary" onPress={onBackToLatest} testID="attack-history-latest">
           {t("attack.history.backToLatest")}
         </Button>
         <Button
           size="sm"
-          variant="outline"
+          variant="secondary"
           leftIcon={History}
           onPress={onHistory}
           testID="attack-history-open-list"

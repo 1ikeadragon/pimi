@@ -224,12 +224,12 @@ function BatchBar({
   const { t } = useTranslation();
   return (
     <View style={styles.actions} testID="attack-batch-bar">
-      <Button size="sm" variant="outline" onPress={onSelectOpen} testID="attack-select-open">
+      <Button size="sm" variant="secondary" onPress={onSelectOpen} testID="attack-select-open">
         {t("attack.batchFix.selectOpen")}
       </Button>
       <Button
         size="sm"
-        variant="default"
+        variant="primary"
         leftIcon={Wrench}
         onPress={onFixSelected}
         disabled={selectedCount === 0}
@@ -456,7 +456,7 @@ function FindingCard({
         <View style={styles.selectRow}>
           <Button
             size="sm"
-            variant={selected ? "default" : "ghost"}
+            variant={selected ? "primary" : "ghost"}
             onPress={onSelect}
             testID="attack-select-finding"
           >
@@ -490,7 +490,7 @@ function FindingCard({
           <View style={styles.actions}>
             <Button
               size="sm"
-              variant="default"
+              variant="primary"
               leftIcon={Wrench}
               onPress={onFix as () => void}
               disabled={busy || !run}

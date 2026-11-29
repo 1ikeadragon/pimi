@@ -203,7 +203,7 @@ function TasksEmpty({ onNew }: { onNew: () => void }): ReactElement {
           <Text style={styles.emptyTitle}>{t("tasks.empty.title")}</Text>
           <Text style={styles.emptyDescription}>{t("tasks.empty.description")}</Text>
         </View>
-        <Button variant="outline" leftIcon={Plus} onPress={onNew} testID="tasks-empty-new">
+        <Button variant="secondary" leftIcon={Plus} onPress={onNew} testID="tasks-empty-new">
           {t("tasks.newTask")}
         </Button>
       </View>

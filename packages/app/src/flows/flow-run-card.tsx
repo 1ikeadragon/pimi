@@ -174,7 +174,7 @@ export function FlowRunCard({ runId, serverId }: { runId: string; serverId: stri
         {run.status === "running" ? (
           <Button
             size="sm"
-            variant="outline"
+            variant="secondary"
             leftIcon={Square}
             onPress={handleCancel}
             loading={pending === "cancel"}
@@ -186,7 +186,7 @@ export function FlowRunCard({ runId, serverId }: { runId: string; serverId: stri
         {canRetry ? (
           <Button
             size="sm"
-            variant="outline"
+            variant="secondary"
             leftIcon={RotateCcw}
             onPress={handleRetry}
             loading={pending === "retry"}

@@ -127,7 +127,7 @@ export function DesktopNotificationsSection() {
             </Text>
           </View>
           <Button
-            variant="outline"
+            variant="secondary"
             onPress={handleSendTestNotification}
             disabled={!notificationsGranted || isPermissionBusy || isSendingTestNotification}
           >

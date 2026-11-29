@@ -128,7 +128,7 @@ function DraftToast({
           </Text>
         ) : null}
       </View>
-      <Button size="sm" variant="outline" onPress={handlePress} testID={`${testID}-action`}>
+      <Button size="sm" variant="secondary" onPress={handlePress} testID={`${testID}-action`}>
         {actionLabel}
       </Button>
     </View>

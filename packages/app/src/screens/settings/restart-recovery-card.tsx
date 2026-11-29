@@ -84,7 +84,7 @@ export function RestartRecoveryCard({ serverId }: { serverId: string }) {
           </View>
           <View style={styles.trailing}>
             <Button
-              variant="outline"
+              variant="secondary"
               onPress={handleOpen}
               disabled={!isEnabled || mutation.isPending}
               accessibilityLabel={t("settings.host.agents.resumeOnStartup.editAccessibilityLabel")}
@@ -164,7 +164,7 @@ function ResumePromptSheet({
           {t("common.actions.cancel")}
         </Button>
         <Button
-          variant="default"
+          variant="primary"
           onPress={handleSave}
           disabled={!canSave}
           testID="host-page-restart-recovery-save"

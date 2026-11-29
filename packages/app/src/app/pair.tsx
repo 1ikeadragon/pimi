@@ -96,10 +96,10 @@ export default function PairRoute() {
               description={t("pairing.route.errorDescription")}
             />
             <View style={styles.actions}>
-              <Button variant="outline" style={styles.action} onPress={goHome}>
+              <Button variant="secondary" style={styles.action} onPress={goHome}>
                 {t("pairing.route.goHome")}
               </Button>
-              <Button variant="default" style={styles.action} onPress={openAddHost}>
+              <Button variant="primary" style={styles.action} onPress={openAddHost}>
                 {t("pairing.route.addHost")}
               </Button>
             </View>

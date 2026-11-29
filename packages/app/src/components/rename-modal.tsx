@@ -153,7 +153,7 @@ export function AdaptiveRenameModal({
             {t("common.actions.cancel")}
           </Button>
           <Button
-            variant="default"
+            variant="primary"
             style={styles.actionButton}
             onPress={handleSubmitVoid}
             disabled={submitDisabled}

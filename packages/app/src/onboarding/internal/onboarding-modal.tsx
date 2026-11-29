@@ -163,7 +163,7 @@ export function OnboardingModal({ model, state }: { model: OnboardingModel; stat
     <>
       <View>
         {isLast ? null : (
-          <Button variant={isWelcome ? "ghost" : "outline"} onPress={handleComplete}>
+          <Button variant={isWelcome ? "ghost" : "secondary"} onPress={handleComplete}>
             {t("onboarding.setup.skip")}
           </Button>
         )}
@@ -175,7 +175,7 @@ export function OnboardingModal({ model, state }: { model: OnboardingModel; stat
           </Button>
         )}
         <Button
-          variant="default"
+          variant="primary"
           onPress={primary.onPress}
           loading={primary.busy}
           leftIcon={isWelcome ? ArrowRight : undefined}

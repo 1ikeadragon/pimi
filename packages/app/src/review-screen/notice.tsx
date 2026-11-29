@@ -22,7 +22,7 @@ export function Notice({
       {busy ? <ActivityIndicator /> : null}
       <Text style={styles.text}>{text}</Text>
       {onRetry ? (
-        <Button size="sm" variant="outline" onPress={onRetry}>
+        <Button size="sm" variant="secondary" onPress={onRetry}>
           {t("common.actions.retry")}
         </Button>
       ) : null}

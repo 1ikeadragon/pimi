@@ -27,7 +27,7 @@ export function FilesBar(props: FilesBarProps) {
   return (
     <View style={styles.bar} testID="review-files-bar">
       {props.showFilesButton ? (
-        <Button size="sm" variant="outline" onPress={props.onShowFiles}>
+        <Button size="sm" variant="secondary" onPress={props.onShowFiles}>
           {copy.files}
         </Button>
       ) : null}

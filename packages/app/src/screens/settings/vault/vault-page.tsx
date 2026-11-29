@@ -108,7 +108,7 @@ function TurnOffRow({ serverId }: { serverId: string }) {
           error={error ? vaultErrorMessage(error) : undefined}
         >
           <Button
-            variant="outline"
+            variant="secondary"
             onPress={turnOff}
             disabled={pending}
             testID="vault-enabled-switch"
@@ -133,7 +133,7 @@ function EnabledVaultPage({ serverId }: { serverId: string }) {
   if (status.isError) {
     return (
       <Alert size="sm" variant="error" title={vaultErrorMessage(status.error)}>
-        <Button variant="outline" onPress={retry}>
+        <Button variant="secondary" onPress={retry}>
           {t("settings.vault.retry")}
         </Button>
       </Alert>

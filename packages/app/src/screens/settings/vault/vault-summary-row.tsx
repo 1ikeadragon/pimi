@@ -22,7 +22,7 @@ export function VaultSummaryRow({ serverId }: { serverId: string }) {
         label={t("settings.vault.enable")}
         hint={summary ? vaultSummaryLabel(summary, t) : undefined}
       >
-        <Button variant="outline" onPress={open} testID="trust-vault-open">
+        <Button variant="secondary" onPress={open} testID="trust-vault-open">
           {t("settings.trust.vaultOpen")}
         </Button>
       </SettingsRow>

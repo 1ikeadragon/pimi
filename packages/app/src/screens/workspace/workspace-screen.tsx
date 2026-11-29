@@ -55,6 +55,7 @@ import type { Theme } from "@/styles/theme";
 import { invariant } from "@/utils/invariant";
 import { SidebarMenuToggle } from "@/components/headers/sidebar-menu-toggle";
 import { PimiTitlebarSlot } from "@/components/headers/menu-header";
+import { PimiInlineChrome } from "@/desktop/pimi-console-content";
 import { MenuHeader } from "@/components/headers/menu-header";
 import { FloatingHeaderLayout } from "@/components/floating-header";
 import { StreamTopOverlayProvider, supportsStreamTopOverlay } from "@/agent-stream/top-overlay";
@@ -3486,20 +3487,27 @@ function WorkspaceScreenContent({
     () => cloneElement(workspaceTitle, { showTitle: false }),
     [workspaceTitle],
   );
+  const inlineChrome = useContext(PimiInlineChrome);
   const renderWorkspaceScreenHeader = useCallback(
     () =>
       showScreenHeader && !hasIdeTitlebar
         ? {
-            leading: <SidebarMenuToggle />,
+            leading: (
+              <>
+                <SidebarMenuToggle />
+                {inlineChrome?.history}
+              </>
+            ),
             trailing: (
               <>
                 {workspaceCrumbs}
                 {headerRight}
+                {inlineChrome?.switcher}
               </>
             ),
           }
         : null,
-    [headerRight, showScreenHeader, hasIdeTitlebar, workspaceCrumbs],
+    [headerRight, showScreenHeader, hasIdeTitlebar, workspaceCrumbs, inlineChrome],
   );
   const compactHeaderScripts = useMemo(
     () => ({
@@ -4153,7 +4161,7 @@ const styles = StyleSheet.create((theme) => ({
     alignItems: "center",
     gap: {
       xs: theme.spacing[1],
-      md: theme.spacing[2],
+      md: 2,
     },
   },
   compactHeaderActionButton: {

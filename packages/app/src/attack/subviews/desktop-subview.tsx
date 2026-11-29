@@ -94,7 +94,7 @@ function StopInputButton({ serverId, runId }: { serverId: string; runId: string 
   return (
     <>
       <Button
-        variant="outline"
+        variant="secondary"
         size="sm"
         leftIcon={OctagonX}
         loading={busy}
@@ -194,17 +194,17 @@ function DesktopStage({
           <Text style={styles.grantText}>{t("attack.subviews.desktop.grantBody")}</Text>
           <View style={styles.grantButtons}>
             <Button
-              variant="default"
+              variant="primary"
               size="sm"
               onPress={onGrant}
               testID="attack-desktop-grant-button"
             >
               {t("attack.subviews.desktop.grantAccess")}
             </Button>
-            <Button variant="outline" size="sm" onPress={onOpenAccessibility}>
+            <Button variant="secondary" size="sm" onPress={onOpenAccessibility}>
               {t("attack.subviews.desktop.openAccessibility")}
             </Button>
-            <Button variant="outline" size="sm" onPress={onOpenScreen}>
+            <Button variant="secondary" size="sm" onPress={onOpenScreen}>
               {t("attack.subviews.desktop.openScreen")}
             </Button>
           </View>

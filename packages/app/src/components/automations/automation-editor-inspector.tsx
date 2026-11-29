@@ -707,7 +707,7 @@ function PrEventChip({
   return (
     <Button
       size="sm"
-      variant={selected ? "default" : "outline"}
+      variant={selected ? "primary" : "secondary"}
       onPress={handlePress}
       testID={`automation-pr-event-${event}`}
     >
@@ -1673,7 +1673,7 @@ function RunStepPanel({
       {failed && runView.onRetry ? (
         <Button
           size="sm"
-          variant="outline"
+          variant="secondary"
           leftIcon={RotateCcw}
           loading={runView.retrying}
           onPress={runView.onRetry}

@@ -63,7 +63,7 @@ export function UnlockingSection({ serverId, status, operator }: UnlockingSectio
           }
           error={lock.error ? vaultErrorMessage(lock.error) : undefined}
         >
-          <Button variant="outline" onPress={handleLock} disabled={lock.isPending}>
+          <Button variant="secondary" onPress={handleLock} disabled={lock.isPending}>
             {t("settings.vault.unlocking.lock")}
           </Button>
         </SettingsRow>
@@ -189,11 +189,11 @@ function PhoneBiometricRow({ serverId }: { serverId: string }) {
         hint={t("settings.vault.unlocking.phoneBiometricHint")}
       >
         {state === "on" ? (
-          <Button variant="outline" onPress={remove} testID="vault-phone-biometric-off">
+          <Button variant="secondary" onPress={remove} testID="vault-phone-biometric-off">
             {t("settings.vault.unlocking.phoneBiometricDisable")}
           </Button>
         ) : (
-          <Button variant="outline" onPress={startEntering} testID="vault-phone-biometric-on">
+          <Button variant="secondary" onPress={startEntering} testID="vault-phone-biometric-on">
             {t("settings.vault.unlocking.phoneBiometricEnable")}
           </Button>
         )}
@@ -245,7 +245,7 @@ function TouchIdRow({
           <Text style={settingsStyles.rowHint}>{t("settings.vault.unlocking.touchIdOn")}</Text>
         ) : null}
         <Button
-          variant="outline"
+          variant="secondary"
           onPress={toggle}
           disabled={!operator || enable.isPending || disable.isPending}
           testID="vault-touch-id-toggle"

@@ -42,7 +42,7 @@ export function FilePanelPicker({ choice }: { choice: FilePanelChoice }) {
     () => (
       <Button
         style={styles.footerButton}
-        variant="default"
+        variant="primary"
         onPress={confirm}
         testID="file-panel-picker-use"
       >

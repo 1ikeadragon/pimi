@@ -1925,7 +1925,7 @@ function BrowserElementAnnotationCard({
           <Button variant="ghost" onPress={onCancel}>
             {t("workspace.browser.annotate.cancel")}
           </Button>
-          <Button variant="default" onPress={handleSubmit}>
+          <Button variant="primary" onPress={handleSubmit}>
             {t("workspace.browser.annotate.submit")}
           </Button>
         </View>

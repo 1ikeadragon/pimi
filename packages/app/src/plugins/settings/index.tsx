@@ -124,7 +124,7 @@ function SettingsContent({
     (error: string) => (
       <View>
         <Text style={styles.message}>{error}</Text>
-        <Button variant="outline" onPress={retry}>
+        <Button variant="secondary" onPress={retry}>
           {t("common.actions.retry")}
         </Button>
       </View>

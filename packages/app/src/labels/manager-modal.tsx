@@ -144,7 +144,7 @@ export function LabelManagerModal({
         <View style={styles.footer}>
           <Button
             // Red belongs to the confirm dialog, not to the surface that opens it — docs/design.md.
-            variant="outline"
+            variant="secondary"
             disabled={disabled}
             onPress={remove}
             testID="label-manager-delete"
@@ -277,7 +277,7 @@ function LabelCreateForm({
         testID="label-manager-create-colors"
       />
       <Button
-        variant="outline"
+        variant="secondary"
         disabled={disabled || !trimmed}
         loading={pending}
         onPress={submit}

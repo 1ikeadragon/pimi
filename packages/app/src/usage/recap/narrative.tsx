@@ -47,7 +47,7 @@ export function RecapProfile({
       )}
       <View style={styles.actions}>
         <Button
-          variant={narrative ? "outline" : "default"}
+          variant={narrative ? "secondary" : "primary"}
           loading={write.pending}
           disabled={write.pending}
           onPress={write.onWrite}
