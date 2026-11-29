@@ -49,41 +49,81 @@ function baseName(path: string): string {
   );
 }
 
+type Sessions = ReturnType<typeof useSessionStore.getState>["sessions"];
+
+function recentProjects(sessions: Sessions): RecentEntry[] {
+  const projects = new Map<string, { entry: RecentEntry; used: number }>();
+  for (const [serverId, session] of Object.entries(sessions)) {
+    for (const workspace of session.workspaces?.values() ?? []) {
+      if (workspace.background || workspace.archivingAt) continue;
+      const path = workspace.projectRootPath || workspace.workspaceDirectory;
+      const key = `${serverId}\n${path}`;
+      const used = (workspace.lastUserMessageAt ?? workspace.createdAt)?.getTime() ?? 0;
+      const known = projects.get(key);
+      if (known && known.used >= used) continue;
+      const name = workspace.projectCustomName || workspace.projectDisplayName || baseName(path);
+      projects.set(key, {
+        entry: {
+          id: encodeId("project", serverId, path),
+          label: `${name}  —  ${path}`,
+          kind: "project",
+        },
+        used,
+      });
+    }
+  }
+  return [...projects.values()]
+    .sort((a, b) => b.used - a.used)
+    .slice(0, MAX_RECENT_PROJECTS)
+    .map((item) => item.entry);
+}
+
+function entriesKey(entries: RecentEntry[]): string {
+  return entries.map((entry) => `${entry.id}\n${entry.label}`).join("\n\n");
+}
+
+// `state.sessions` is replaced on every stream commit, and the session store runs this selector
+// each time. It rebuilds the list only when a host's workspace map was replaced, and returns the
+// previous array while the list reads the same, so the menu is sent only when it changes.
+function createRecentProjectsSelector(): (state: { sessions: Sessions }) => RecentEntry[] {
+  let seen: [string, unknown][] = [];
+  let result: RecentEntry[] = [];
+  let resultKey = "";
+  return ({ sessions }) => {
+    const serverIds = Object.keys(sessions);
+    if (
+      serverIds.length === seen.length &&
+      serverIds.every(
+        (serverId, index) =>
+          seen[index][0] === serverId && seen[index][1] === sessions[serverId].workspaces,
+      )
+    ) {
+      return result;
+    }
+    seen = serverIds.map((serverId) => [serverId, sessions[serverId].workspaces]);
+    const next = recentProjects(sessions);
+    const nextKey = entriesKey(next);
+    if (nextKey !== resultKey) {
+      result = next;
+      resultKey = nextKey;
+    }
+    return result;
+  };
+}
+
+const selectRecentProjects = createRecentProjectsSelector();
+
 function useRecentEntries(): RecentEntry[] {
-  const sessions = useSessionStore((state) => state.sessions);
+  const projects = useSessionStore(selectRecentProjects);
   const files = useRecentFiles((state) => state.files);
   return useMemo(() => {
-    const projects = new Map<string, { entry: RecentEntry; used: number }>();
-    for (const [serverId, session] of Object.entries(sessions)) {
-      for (const workspace of session.workspaces?.values() ?? []) {
-        if (workspace.background || workspace.archivingAt) continue;
-        const path = workspace.projectRootPath || workspace.workspaceDirectory;
-        const key = `${serverId}\n${path}`;
-        const used = (workspace.lastUserMessageAt ?? workspace.createdAt)?.getTime() ?? 0;
-        const known = projects.get(key);
-        if (known && known.used >= used) continue;
-        const name = workspace.projectCustomName || workspace.projectDisplayName || baseName(path);
-        projects.set(key, {
-          entry: {
-            id: encodeId("project", serverId, path),
-            label: `${name}  —  ${path}`,
-            kind: "project",
-          },
-          used,
-        });
-      }
-    }
-    const recentProjects = [...projects.values()]
-      .sort((a, b) => b.used - a.used)
-      .slice(0, MAX_RECENT_PROJECTS)
-      .map((item) => item.entry);
     const recentFiles = files.map<RecentEntry>((file) => ({
       id: encodeId("file", file.serverId, file.path),
       label: `${baseName(file.path)}  —  ${file.path}`,
       kind: "file",
     }));
-    return [...recentProjects, ...recentFiles];
-  }, [files, sessions]);
+    return [...projects, ...recentFiles];
+  }, [files, projects]);
 }
 
 /**
