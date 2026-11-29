@@ -1,12 +1,4 @@
-import React, {
-  memo,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import React, { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Text, View, type LayoutChangeEvent } from "react-native";
 import Animated, {
   Easing,
@@ -15,22 +7,18 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
-import { ChevronRight } from "lucide-react-native";
 import { useTranslation } from "@/i18n/use-translation";
-import { StyleSheet, withUnistyles } from "react-native-unistyles";
+import { StyleSheet } from "react-native-unistyles";
 import { AssistantForkMenu } from "@/components/assistant-fork-menu";
 import { LiveElapsed } from "@/components/message";
 import { useRetainedPanelActive } from "@/components/retained-panel";
 import { WorkingPimi } from "@/components/working-pimi";
 import { PressHighlight } from "@/components/ui/press-highlight";
-import { useIsCompactFormFactor } from "@/constants/layout";
-import { isNative } from "@/constants/platform";
-import type { Theme } from "@/styles/theme";
 import type { InFlightTurnForkHandler } from "./turn-footer";
 import type { WorkingStatusKind } from "./working-status";
 
 // A short turn should not flash a timer; show elapsed time only once it is worth reading.
-const ELAPSED_VISIBLE_AFTER_MS = 5000;
+const ELAPSED_VISIBLE_AFTER_MS = 2000;
 // Each label stays at least this long, so a burst of tool calls reads as a few steady labels.
 const LABEL_MIN_DWELL_MS = 400;
 // The gap between two tool calls reports the generic fallback; keep the specific label this long.
@@ -51,8 +39,10 @@ export interface WorkingStatusLineProps {
   /** Calls and thoughts in the live run; 0 when the run is absent. */
   stepCount: number;
   failedCount: number;
-  /** A live run exists, so the line can open its steps. */
+  /** A live run exists, so the line counts its steps. */
   canExpand: boolean;
+  /** The run has more steps than the panel shows. */
+  canShowAll: boolean;
   expanded: boolean;
   onToggleSteps: () => void;
   inFlightTurnStartedAt: Date | null;
@@ -215,13 +205,9 @@ const StatusLabel = memo(function StatusLabel({
 const StepsSummary = memo(function StepsSummary({
   stepCount,
   failedCount,
-  expanded,
-  showChevron,
 }: {
   stepCount: number;
   failedCount: number;
-  expanded: boolean;
-  showChevron: boolean;
 }) {
   const { t } = useTranslation();
   return (
@@ -236,22 +222,34 @@ const StepsSummary = memo(function StepsSummary({
           {`· ${t("agentStream.working.failed", { count: failedCount })}`}
         </Text>
       ) : null}
-      <View
-        style={[
-          stylesheet.chevron,
-          showChevron ? null : stylesheet.chevronHidden,
-          expanded ? stylesheet.chevronOpen : null,
-        ]}
-        pointerEvents="none"
-      >
-        <ThemedChevron size={14} uniProps={mutedMapping} />
-      </View>
     </>
   );
 });
 
-const ThemedChevron = withUnistyles(ChevronRight);
-const mutedMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
+/** Lifts the live panel's three-row limit; "Show less" puts it back. Never wraps. */
+const ShowAllButton = memo(function ShowAllButton({
+  expanded,
+  onPress,
+}: {
+  expanded: boolean;
+  onPress: () => void;
+}) {
+  const { t } = useTranslation();
+  const label = t(expanded ? "agentStream.working.hideSteps" : "agentStream.working.showSteps");
+  return (
+    <PressHighlight
+      style={stylesheet.showAll}
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      testID="turn-working-toggle"
+    >
+      <Text style={stylesheet.showAllText} numberOfLines={1}>
+        {label}
+      </Text>
+    </PressHighlight>
+  );
+});
 
 function DelayedElapsed({ startedAt, active }: { startedAt: Date; active: boolean }) {
   const startedAtMs = startedAt.getTime();
@@ -294,44 +292,23 @@ export const WorkingStatusLine = memo(function WorkingStatusLine({
   stepCount,
   failedCount,
   canExpand,
+  canShowAll,
   expanded,
   onToggleSteps,
   inFlightTurnStartedAt,
   onForkInFlightTurn,
 }: WorkingStatusLineProps) {
-  const { t } = useTranslation();
   const active = useRetainedPanelActive();
   const reduceMotion = useReducedMotion();
-  const isCompact = useIsCompactFormFactor();
-  const [isHovered, setIsHovered] = useState(false);
-  const handlePointerEnter = useCallback(() => setIsHovered(true), []);
-  const handlePointerLeave = useCallback(() => setIsHovered(false), []);
   const shown = useThrottledStatus({ label, kind, specific, urgent }, active);
   const waiting = shown.kind === "waiting";
-  const toggleLabel = t(
-    expanded ? "agentStream.working.hideSteps" : "agentStream.working.showSteps",
-  );
-  const accessibilityState = useMemo(() => ({ expanded }), [expanded]);
-
   return (
     <View style={stylesheet.content}>
       <View style={stylesheet.loader}>
         <WorkingPimi size={18} waiting={waiting} />
       </View>
-      <View
-        style={stylesheet.hoverTarget}
-        onPointerEnter={handlePointerEnter}
-        onPointerLeave={handlePointerLeave}
-      >
-        <PressHighlight
-          style={stylesheet.pressable}
-          disabled={!canExpand}
-          onPress={onToggleSteps}
-          accessibilityRole={canExpand ? "button" : undefined}
-          accessibilityLabel={canExpand ? toggleLabel : undefined}
-          accessibilityState={accessibilityState}
-          testID="turn-working-toggle"
-        >
+      <View style={stylesheet.hoverTarget}>
+        <View style={stylesheet.pressable}>
           <StatusLabel text={shown.label} emphasized={waiting} animate={active && !reduceMotion} />
           {modelWaitSince && shown.label === label ? (
             <>
@@ -345,20 +322,16 @@ export const WorkingStatusLine = memo(function WorkingStatusLine({
             </>
           ) : null}
           {canExpand ? (
-            <StepsSummary
-              stepCount={waiting ? 0 : stepCount}
-              failedCount={failedCount}
-              expanded={expanded}
-              showChevron={isHovered || isNative || isCompact || expanded}
-            />
+            <StepsSummary stepCount={waiting ? 0 : stepCount} failedCount={failedCount} />
           ) : null}
-        </PressHighlight>
+        </View>
       </View>
       {/* Match the completed-turn footer: actions precede timing metadata. */}
       {onForkInFlightTurn ? <AssistantForkMenu onFork={onForkInFlightTurn} /> : null}
       {inFlightTurnStartedAt ? (
         <DelayedElapsed startedAt={inFlightTurnStartedAt} active={active} />
       ) : null}
+      {canShowAll ? <ShowAllButton expanded={expanded} onPress={onToggleSteps} /> : null}
     </View>
   );
 });
@@ -435,17 +408,17 @@ const stylesheet = StyleSheet.create((theme) => ({
     fontVariant: ["tabular-nums"],
     flexShrink: 0,
   },
-  chevron: {
-    width: 14,
-    height: 14,
-    alignItems: "center",
+  showAll: {
+    flexShrink: 0,
+    marginLeft: "auto",
+    paddingHorizontal: theme.spacing[2],
+    height: STATUS_LINE_HEIGHT,
     justifyContent: "center",
+    borderRadius: theme.borderRadius.md,
   },
-  chevronHidden: {
-    opacity: 0,
-  },
-  chevronOpen: {
-    transform: [{ rotate: "90deg" }],
+  showAllText: {
+    color: theme.colors.foregroundMuted,
+    fontSize: theme.fontSize.sm,
   },
   elapsed: {
     color: theme.colors.foregroundMuted,
