@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useTranslation } from "@/i18n/use-translation";
 import { isDev } from "@/constants/platform";
 import { isElectronRuntime } from "@/desktop/host";
+import { useIsLocalDaemon } from "@/hooks/use-is-local-daemon";
 import { useHardwareKeyboardPresent } from "@/keyboard";
 import { getMountedSettingIds, settingsPageKey } from "./anchor";
 import { collectPageFieldEntries } from "./index";
@@ -15,10 +16,14 @@ const SETTLE_MS = 2500;
  * page has settled, report a declared field with no row and a row with no declaration, since
  * either one makes a search result open a page that cannot show the field.
  */
-export function useDevSettingsIndexCheck(location: SettingsLocation | null): void {
+export function useDevSettingsIndexCheck(
+  location: SettingsLocation | null,
+  serverId: string,
+): void {
   const { t } = useTranslation();
   const isDesktopApp = isElectronRuntime();
   const hardwareKeyboardPresent = useHardwareKeyboardPresent();
+  const isLocalDaemon = useIsLocalDaemon(serverId);
   const kind = location?.kind;
   const section = location?.section;
   useEffect(() => {
@@ -29,6 +34,7 @@ export function useDevSettingsIndexCheck(location: SettingsLocation | null): voi
         collectPageFieldEntries(pageLocation, {
           t,
           isDesktopApp,
+          isLocalDaemon,
           hardwareKeyboardPresent,
         }).map((entry) => entry.id),
       );
@@ -41,5 +47,5 @@ export function useDevSettingsIndexCheck(location: SettingsLocation | null): voi
       );
     }, SETTLE_MS);
     return () => clearTimeout(timer);
-  }, [hardwareKeyboardPresent, isDesktopApp, kind, section, t]);
+  }, [hardwareKeyboardPresent, isDesktopApp, isLocalDaemon, kind, section, t]);
 }
