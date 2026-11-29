@@ -6624,13 +6624,43 @@ class ClaudeAgentSession implements AgentSession {
     }
   }
 
+  /**
+   * A Bash call that exits non-zero comes back as an error result shaped "Exit code N\n<output>".
+   * Keep that output and exit code on the row so it does not blank the text that streamed live.
+   */
+  private buildFailedShellOutput(
+    content: unknown,
+    entry: ToolUseCacheEntry | undefined,
+  ): AgentMetadata | undefined {
+    const input = entry?.input;
+    if (
+      !entry ||
+      !this.isCommandExecutionTool(
+        (entry.server ?? "tool").toLowerCase(),
+        entry.name.toLowerCase(),
+        input,
+      )
+    ) {
+      return undefined;
+    }
+    const text = coerceToolResultContentToString(content);
+    const match = /^Exit code (\d+)(?:\n|$)/.exec(text);
+    return {
+      type: "command",
+      command: this.extractCommandText(input ?? {}) ?? "command",
+      output: match ? text.slice(match[0].length) : text,
+      ...(match ? { exitCode: Number(match[1]) } : {}),
+      cwd: typeof input?.cwd === "string" ? input.cwd : undefined,
+    };
+  }
+
   private buildToolOutput(
     content: unknown,
     block: ClaudeContentChunk,
     entry: ToolUseCacheEntry | undefined,
   ): AgentMetadata | undefined {
     if (block.is_error) {
-      return undefined;
+      return this.buildFailedShellOutput(content, entry);
     }
 
     const blockServer = typeof block.server === "string" ? block.server : undefined;
