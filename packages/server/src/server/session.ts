@@ -806,7 +806,6 @@ export class Session {
   private readonly actionItemsService: ActionItemsService | undefined;
   private readonly actionItemsSession: ActionItemsSession | null;
   private unsubscribeActionItems: (() => void) | null = null;
-  private unsubscribeNextPrompt: (() => void) | null = null;
   private readonly automationService: AutomationService;
   private readonly eventSubscriptions = new Map<
     string,
@@ -1870,7 +1869,6 @@ export class Session {
       this.unsubscribeActionItems?.();
       this.unsubscribeActionItems = null;
     }
-    this.syncNextPromptSubscription();
     this.syncVaultSubscription();
     if (this.wantsEvent("status.automation_drafts_changed"))
       this.unsubscribeAutomationDrafts ??= this.automationService.onDraftsChanged(() => {
@@ -1880,17 +1878,6 @@ export class Session {
       this.unsubscribeAutomationDrafts?.();
       this.unsubscribeAutomationDrafts = null;
     }
-  }
-
-  private syncNextPromptSubscription(): void {
-    if (this.wantsEvent("prompt.next.update")) {
-      this.unsubscribeNextPrompt ??= this.nextPrompts.onChanged((next) => {
-        this.emit({ type: "prompt.next.update", payload: next });
-      });
-      return;
-    }
-    this.unsubscribeNextPrompt?.();
-    this.unsubscribeNextPrompt = null;
   }
 
   private syncVaultSubscription(): void {
@@ -4133,6 +4120,7 @@ export class Session {
         }
 
         await this.projectRegistry.remove(resolvedProjectId);
+        this.nextPrompts.forgetProject(resolvedProjectId);
         await removeProjectCustomIcon({
           pimiHome: this.pimiHome,
           projectId: resolvedProjectId,
@@ -9493,8 +9481,7 @@ export class Session {
     this.unsubscribeTasks = null;
     this.unsubscribeActionItems?.();
     this.unsubscribeActionItems = null;
-    this.unsubscribeNextPrompt?.();
-    this.unsubscribeNextPrompt = null;
+    this.promptSession.dispose();
     this.unsubscribeWorkspaceMutations?.();
     this.unsubscribeWorkspaceMutations = null;
     this.agentUpdates.dispose();

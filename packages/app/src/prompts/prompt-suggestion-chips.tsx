@@ -4,7 +4,7 @@ import { StyleSheet } from "react-native-unistyles";
 import { Button } from "@/components/ui/button";
 import type { ComposerTextSource } from "@/composer/text-source";
 import { useTranslation } from "@/i18n/use-translation";
-import { usePromptSuggestionsEnabled } from "./use-next-prompt";
+import { usePromptSuggestionsEnabled, type PromptStarter } from "./use-next-prompt";
 import { usePromptSuggestions } from "./use-prompt-suggestions";
 
 // How many phrases sit under the composer. A layout choice: three outline pills fit one row at the
@@ -17,7 +17,7 @@ interface PromptSuggestionChipsProps {
   textSource: ComposerTextSource;
   hasAttachments: boolean;
   /** What the host learned this project's chats open with. Shown in place of the exact repeats. */
-  starters: readonly string[];
+  starters: readonly PromptStarter[];
   /** False while the starters are still loading, so the two lists never swap on screen. */
   startersSettled: boolean;
   /** A terminal launch has no chat to start, so there is nothing to suggest. */
@@ -67,8 +67,13 @@ export function PromptSuggestionChips({
   if (starters.length > 0) {
     return (
       <View style={styles.row} testID="prompt-starter-chips">
-        {starters.slice(0, MAX_SUGGESTION_CHIPS).map((text) => (
-          <TextChip key={text} text={text} opening onPick={onPick} />
+        {starters.slice(0, MAX_SUGGESTION_CHIPS).map((starter) => (
+          <TextChip
+            key={starter.text}
+            text={starter.text}
+            opening={!starter.complete}
+            onPick={onPick}
+          />
         ))}
       </View>
     );

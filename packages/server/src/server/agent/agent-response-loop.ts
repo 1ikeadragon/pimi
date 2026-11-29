@@ -96,6 +96,8 @@ export interface StructuredAgentGenerationOptions<T> {
   turnTimeoutMs?: number;
   /** Called with each model turn's usage, when the provider reports it. A retry is a second turn. */
   onUsage?: (usage: AgentUsage) => void;
+  /** Once aborted, no session is created. The caller closes one that already runs. */
+  signal?: AbortSignal;
   prompt: string;
   schema: z.ZodType<T> | JsonSchema;
   maxRetries?: number;
@@ -122,6 +124,8 @@ export interface StructuredAgentGenerationWithFallbackOptions<T> {
   turnTimeoutMs?: number;
   onUsage?: (usage: AgentUsage) => void;
   logger?: StructuredGenerationLogger;
+  /** Once aborted, no further model is tried and the call rejects. */
+  signal?: AbortSignal;
   runner?: <TResult>(options: StructuredAgentGenerationOptions<TResult>) => Promise<TResult>;
 }
 
@@ -391,13 +395,17 @@ export async function generateStructuredAgentResponse<T>(
     withoutAppTools,
     turnTimeoutMs,
     onUsage,
+    signal,
   } = options;
+  signal?.throwIfAborted();
   const agent = await manager.createAgent(agentConfig, agentId, {
     persistSession,
     ...(withoutAppTools ? { withoutAppTools } : {}),
     workspaceId: undefined,
   });
   try {
+    // Aborted while the session was starting: the caller found nothing to close, so close it here.
+    signal?.throwIfAborted();
     const caller: AgentCaller = async (nextPrompt) => {
       const run = manager.runAgent(agent.id, nextPrompt);
       const result = turnTimeoutMs
@@ -470,6 +478,7 @@ export async function generateStructuredAgentResponseWithFallback<T>(
     turnTimeoutMs,
     onUsage,
     logger,
+    signal,
     runner,
   } = options;
 
@@ -483,6 +492,7 @@ export async function generateStructuredAgentResponseWithFallback<T>(
   const attempts: StructuredGenerationAttempt[] = [];
 
   for (const candidate of providers) {
+    signal?.throwIfAborted();
     const availabilityEntry = await manager.getProviderAvailability(candidate.provider);
     if (!availabilityEntry.available) {
       const reason = availabilityEntry.error ?? "unavailable";
@@ -510,6 +520,7 @@ export async function generateStructuredAgentResponseWithFallback<T>(
         persistSession,
         ...(turnTimeoutMs ? { turnTimeoutMs } : {}),
         ...(onUsage ? { onUsage } : {}),
+        ...(signal ? { signal } : {}),
         agentConfig: {
           ...agentConfigOverrides,
           provider: candidate.provider,

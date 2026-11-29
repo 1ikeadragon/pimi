@@ -9,7 +9,6 @@ import {
   type ActionItemsUsage,
   type StoredActionItems,
 } from "@pimi/protocol/action-items/types";
-import { AUTOMATION_RUN_LABEL, PARENT_AGENT_ID_LABEL } from "@pimi/protocol/agent-labels";
 import type { AgentManager, ManagedAgent } from "../agent/agent-manager.js";
 import { loggableError } from "../agent/agent-response-loop.js";
 import type { AgentTimelineItem } from "../agent/agent-sdk-types.js";
@@ -17,6 +16,7 @@ import type { AgentStorage } from "../agent/agent-storage.js";
 import type { PimiDatabase } from "../db/pimi-db.js";
 import { SqlRecordStore } from "../db/sql-record-store.js";
 import type { ActionItemChanges, ChatMessage, ItemVerdict } from "./generate.js";
+import { NON_USER_LABELS } from "../prompt/suggestions.js";
 import { buildToolDigest, describeToolCall, type ToolLine } from "./tool-digest.js";
 
 export class ActionItemsError extends Error {
@@ -57,14 +57,12 @@ export interface ChatKind {
   labels: Record<string, string>;
 }
 
-// A top-level chat the user talks to: not a subagent, background agent, Pimi helper or automation
-// step. Heartbeats are checked separately, since they attach to a chat after it exists.
+// A top-level chat the user talks to: not a subagent, background agent, Pimi helper, Attack run,
+// or automation or flow step. Heartbeats are checked separately, since they attach to a chat after
+// it exists.
 export function isUserChat(agent: ChatKind): boolean {
   return (
-    !agent.background &&
-    !agent.internal &&
-    !agent.labels[PARENT_AGENT_ID_LABEL] &&
-    !agent.labels[AUTOMATION_RUN_LABEL]
+    !agent.background && !agent.internal && NON_USER_LABELS.every((label) => !agent.labels[label])
   );
 }
 

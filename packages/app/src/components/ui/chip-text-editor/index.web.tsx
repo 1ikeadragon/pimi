@@ -105,7 +105,17 @@ const editorTheme = EditorView.theme({
   },
   ".cm-content": { padding: "0", caretColor: "currentColor", minHeight: "inherit" },
   ".cm-line": { padding: "0" },
-  ".cm-placeholder": { color: "var(--colors-foreground-muted)" },
+  // One line however long the text is (a suggested prompt), so showing it never resizes the
+  // composer. It stops short of the hint in the composer's top right corner. Out of flow, or the
+  // unwrapped text would widen the content; the width is then a share of the scroller's.
+  ".cm-placeholder": {
+    color: "var(--colors-foreground-muted)",
+    position: "absolute",
+    maxWidth: "calc(100% - 100px)",
+    overflow: "hidden",
+    whiteSpace: "nowrap",
+    textOverflow: "ellipsis",
+  },
   ".cm-chip": { display: "inline-block", verticalAlign: "-4px", margin: "0 1px" },
 });
 
