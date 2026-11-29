@@ -413,7 +413,7 @@ export function parseContentMaxWidth(value: unknown): number | null {
 }
 
 export function resolveContentMaxWidth(settings: Pick<AppSettings, "contentMaxWidth">): number {
-  const defaultWidth = getDesktopHost()?.pimiAppearance ? 720 : DEFAULT_CONTENT_MAX_WIDTH;
+  const defaultWidth = getDesktopHost()?.pimiAppearance ? 744 : DEFAULT_CONTENT_MAX_WIDTH;
   return settings.contentMaxWidth ?? defaultWidth;
 }
 

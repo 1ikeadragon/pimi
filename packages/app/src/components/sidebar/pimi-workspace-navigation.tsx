@@ -13,7 +13,7 @@ import {
   NotebookText,
   PanelLeftOpen,
   Pin,
-  Rocket,
+  Zap,
   Settings,
   ChevronRight,
   History,
@@ -228,7 +228,7 @@ function AutomationsRailButton({ active }: { active: boolean }) {
 
   return (
     <SidebarIcon
-      icon={Rocket}
+      icon={Zap}
       label={t("sidebar.sections.automations")}
       onPress={open}
       active={active}
