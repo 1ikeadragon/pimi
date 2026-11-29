@@ -243,6 +243,10 @@ export async function connectToDesktopDaemon(): Promise<DesktopDaemonConnection>
   };
 }
 
+function isSuperseded(request: number, owner: BrowserWindow): boolean {
+  return request !== navigationRequest || requestedOwner !== owner || owner.isDestroyed();
+}
+
 export async function showPimiWindow(
   options: PimiWindowOptions,
   destination?: PimiDestination,
@@ -258,7 +262,7 @@ export async function showPimiWindow(
     });
     workspace = await opening;
   }
-  if (request !== navigationRequest || requestedOwner !== owner || owner.isDestroyed()) return;
+  if (isSuperseded(request, owner)) return;
   const surface = workspace;
   surface.owner = owner;
   // The page repaints as soon as the view is attached. Hand it the layout and the requested
@@ -271,12 +275,39 @@ export async function showPimiWindow(
   if (destination) surface.view.webContents.send("pimi:workspace:navigate", destination);
   await flushView(surface.view.webContents);
   if (surface.view.webContents.isDestroyed()) return;
-  if (request !== navigationRequest || requestedOwner !== owner || owner.isDestroyed()) {
+  if (isSuperseded(request, owner)) {
     if (!surface.host) sendLayout(surface, "hidden");
     return;
   }
-  attach(surface, owner, destination && DESTINATION_SECTIONS[destination.view]);
+  const section = destination && DESTINATION_SECTIONS[destination.view];
+  if (section && surface.host !== owner) {
+    await paintSectionBackdrop(owner, section);
+    if (isSuperseded(request, owner)) {
+      if (!surface.host) sendLayout(surface, "hidden");
+      return;
+    }
+  }
+  attach(surface, owner, section);
   reveal(owner, surface.view);
+}
+
+/** Resolves once the page has painted two frames since this call. */
+// Let the window paint the section's own backdrop before the view goes over it. Attached at
+// once, the view is clear over the previous screen for a frame, and that screen shows through.
+async function paintSectionBackdrop(owner: BrowserWindow, section: string): Promise<void> {
+  owner.webContents.send("pimi:workspace:section", section);
+  await paintedTwice(owner.webContents);
+}
+
+function paintedTwice(contents: Electron.WebContents): Promise<void> {
+  return contents
+    .executeJavaScript(
+      "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))",
+    )
+    .then(
+      () => undefined,
+      () => undefined,
+    );
 }
 
 let flushRequest = 0;
