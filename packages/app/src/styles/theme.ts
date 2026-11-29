@@ -266,6 +266,8 @@ export interface LightThemeConfig {
   accent: string;
   accentBright: string;
   accentForeground?: string;
+  /** Defaults to the accent; themes whose accent is not green pin a green here. */
+  success?: string;
   primary: string;
   primaryForeground: string;
   destructive: string;
@@ -323,7 +325,7 @@ export function buildLightSemanticColors(tint: LightThemeConfig) {
 
     destructive: tint.destructive,
     destructiveForeground: tint.surface0,
-    success: tint.accent,
+    success: tint.success ?? tint.accent,
     successForeground: tint.surface0,
 
     background: tint.surface0,
@@ -372,9 +374,10 @@ const lightSemanticColors = buildLightSemanticColors({
   foregroundExtraMuted: "#9797a0",
   border: "#e9e9ec",
   borderAccent: "#d9d9de",
-  accent: "#17834f",
-  accentBright: "#239956",
+  accent: "#be185d", // deep rose: 6.0:1 on white, carries white text on fills
+  accentBright: "#d62a73",
   accentForeground: "#ffffff",
+  success: "#17834f",
   primary: "#18181b",
   primaryForeground: "#fafafa",
   destructive: "#b04138",
@@ -402,6 +405,7 @@ export interface DarkThemeConfig {
   accent: string;
   accentBright: string;
   accentForeground?: string;
+  success?: string;
   destructive: string;
   destructiveForeground?: string;
   terminalBlack: string;
@@ -460,7 +464,7 @@ export function buildDarkSemanticColors(tint: DarkThemeConfig) {
 
     destructive: tint.destructive,
     destructiveForeground: tint.destructiveForeground ?? "#ffffff",
-    success: tint.accent,
+    success: tint.success ?? tint.accent,
     successForeground: "#ffffff",
 
     // Legacy aliases (for gradual migration)
@@ -501,7 +505,7 @@ export function buildDarkSemanticColors(tint: DarkThemeConfig) {
 // Dark tint definitions
 // ---------------------------------------------------------------------------
 
-// Pimi — neutral graphite (default); green is the accent only
+// Pimi — neutral graphite (default); pastel pink is the accent only, status stays semantic
 const pimiDarkColors = buildDarkSemanticColors({
   surface0: "#0e0e10",
   surface1: "#111113",
@@ -515,9 +519,10 @@ const pimiDarkColors = buildDarkSemanticColors({
   foregroundExtraMuted: "#64646c",
   border: "#222226",
   borderAccent: "#303035",
-  accent: "#3ecf8e",
-  accentBright: "#7ee2b3",
-  accentForeground: "#06130c", // the accent is bright enough to need dark ink
+  accent: "#f5c2e7", // Catppuccin Mocha pink: 12.6:1 on the near-black surface
+  accentBright: "#f9d6ef",
+  accentForeground: "#1e1118", // pastel fills take dark ink (12:1)
+  success: "#3ecf8e",
   destructive: "#c64f43", // warm red, hue ~7
   terminalBlack: "#0b0b0c",
   terminalBrightBlack: "#26262a",

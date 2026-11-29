@@ -1,6 +1,6 @@
-import { useCallback, useMemo, type ReactNode } from "react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { Pressable, Text, View, type PressableStateCallbackType } from "react-native";
-import type { StyleProp, TextStyle, ViewStyle } from "react-native";
+import type { LayoutChangeEvent, StyleProp, TextStyle, ViewStyle } from "react-native";
 import * as Haptics from "expo-haptics";
 import Animated, {
   ReduceMotion,
@@ -48,17 +48,18 @@ const THUMB_TIMING = {
   reduceMotion: ReduceMotion.System,
 };
 
-function SegmentThumb({ index, count }: { index: number; count: number }) {
-  const progress = useDerivedValue(() => withTiming(index, THUMB_TIMING));
-  const thumbStyle = useAnimatedStyle(() => ({
-    width: `${100 / count}%` as const,
-    left: `${(progress.value * 100) / count}%` as const,
-  }));
-  return (
-    <View pointerEvents="none" style={styles.thumbRail}>
-      <Animated.View style={[styles.thumb, thumbStyle]} />
-    </View>
-  );
+interface SegmentFrame {
+  x: number;
+  width: number;
+}
+
+// Segments size to their labels, so the thumb follows each one's measured frame.
+function SegmentThumb({ frame }: { frame: SegmentFrame | undefined }) {
+  const left = useDerivedValue(() => withTiming(frame?.x ?? 0, THUMB_TIMING));
+  const width = useDerivedValue(() => withTiming(frame?.width ?? 0, THUMB_TIMING));
+  const thumbStyle = useAnimatedStyle(() => ({ left: left.value, width: width.value }));
+  if (!frame) return null;
+  return <Animated.View pointerEvents="none" style={[styles.thumb, thumbStyle]} />;
 }
 
 interface SegmentIconProps {
@@ -99,6 +100,16 @@ export function SegmentedControl<T extends string>({
   const iconSize = controlIconSize[size];
   const hasTrack = appearance === "track";
   const selectedIndex = options.findIndex((option) => option.value === value);
+  const [frames, setFrames] = useState<SegmentFrame[]>([]);
+  const handleFrame = useCallback((index: number, frame: SegmentFrame) => {
+    setFrames((current) => {
+      const previous = current[index];
+      if (previous && previous.x === frame.x && previous.width === frame.width) return current;
+      const next = current.slice();
+      next[index] = frame;
+      return next;
+    });
+  }, []);
 
   const containerStyle = useMemo(
     () => [styles.container, containerSizeStyle, hasTrack && styles.track, style],
@@ -112,15 +123,15 @@ export function SegmentedControl<T extends string>({
       role={hasTrack ? "group" : undefined}
       accessibilityLabel={accessibilityLabel}
     >
-      {hasTrack && selectedIndex !== -1 ? (
-        <SegmentThumb index={selectedIndex} count={options.length} />
-      ) : null}
-      {options.map((option) => {
+      {hasTrack && selectedIndex !== -1 ? <SegmentThumb frame={frames[selectedIndex]} /> : null}
+      {options.map((option, index) => {
         const isSelected = option.value === value;
 
         return (
           <SegmentItem
             key={option.value}
+            index={index}
+            onFrame={handleFrame}
             option={option}
             isSelected={isSelected}
             iconSize={iconSize}
@@ -138,6 +149,8 @@ export function SegmentedControl<T extends string>({
 }
 
 function SegmentItem<T extends string>({
+  index,
+  onFrame,
   option,
   isSelected,
   iconSize,
@@ -148,6 +161,8 @@ function SegmentItem<T extends string>({
   currentValue,
   onValueChange,
 }: {
+  index: number;
+  onFrame: (index: number, frame: SegmentFrame) => void;
   option: SegmentedControlOption<T>;
   isSelected: boolean;
   iconSize: number;
@@ -185,6 +200,13 @@ function SegmentItem<T extends string>({
     ],
     [hasTrack, isSelected, option.disabled, segmentSizeStyle],
   );
+  const handleLayout = useCallback(
+    (event: LayoutChangeEvent) => {
+      const { x, width } = event.nativeEvent.layout;
+      onFrame(index, { x, width });
+    },
+    [index, onFrame],
+  );
   const accessibilityState = useMemo(
     () => ({ selected: isSelected, disabled: option.disabled }),
     [isSelected, option.disabled],
@@ -199,6 +221,7 @@ function SegmentItem<T extends string>({
       disabled={option.disabled}
       testID={option.testID}
       onPress={handlePress}
+      onLayout={handleLayout}
       style={pressableStyle}
     >
       {option.icon ? (
@@ -241,17 +264,10 @@ const styles = StyleSheet.create((theme) => {
       borderRadius: 7,
       backgroundColor: theme.colors.surface2,
     },
-    thumbRail: {
+    thumb: {
       position: "absolute",
       top: 2,
       bottom: 2,
-      left: 2,
-      right: 2,
-    },
-    thumb: {
-      position: "absolute",
-      top: 0,
-      bottom: 0,
       borderRadius: 5,
       backgroundColor: theme.colors.surfaceRaised,
       borderWidth: theme.borderWidth[1],
@@ -272,8 +288,7 @@ const styles = StyleSheet.create((theme) => {
       ...geometry.segmentedSegmentMd,
     },
     trackSegment: {
-      flexGrow: 1,
-      // Content width, never narrower than 68: a fixed basis clipped labels longer than "Agent".
+      // Content width: a fixed basis clipped labels longer than "Agent".
       flexBasis: "auto",
       minWidth: 56,
       borderRadius: 5,
