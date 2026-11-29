@@ -1,4 +1,12 @@
-import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { Text, View, type LayoutChangeEvent } from "react-native";
 import Svg, { Circle, G, Path, Polygon, Rect, Text as SvgText } from "react-native-svg";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
@@ -24,6 +32,7 @@ import type { FlowKind, FlowNode, ViewTone } from "@pimi/protocol/chat-view";
 import { useTranslation } from "@/i18n/use-translation";
 import { ScrollView } from "@/components/ui/scroll-view";
 import { identityForeground, type IdentityColorName } from "@/styles/identity-colors";
+import { MIN_CONTENT_FONT_SIZE } from "@/hooks/use-settings/storage";
 import { inlineUnistylesStyle } from "@/styles/unistyles-inline-style";
 import type { Theme } from "@/styles/theme";
 import {
@@ -223,7 +232,11 @@ function FlowPainter({
   const fade = cssClass(FLOW_FADE_CLASS);
   const march = cssClass(marching ? FLOW_MARCH_CLASS : undefined);
   return (
-    <Svg width={scene.width} height={scene.height}>
+    <Svg
+      width={scene.width * scene.scale}
+      height={scene.height * scene.scale}
+      viewBox={`0 0 ${scene.width} ${scene.height}`}
+    >
       {scene.lanes.map((lane) => (
         <Rect
           key={lane.key}
@@ -386,9 +399,13 @@ function FlowIcons({
     const Icon = boxIcon(item);
     const { box } = item;
     const side = item.tile === "side";
-    const size = side ? SIDE_ICON : TOP_ICON;
-    const left = side ? box.x + (FLOW_TILE_SIZE - size) / 2 : box.x + (box.width - size) / 2;
-    const top = side ? box.y + (box.height - size) / 2 : box.y + (FLOW_TILE_STRIP - size) / 2;
+    const { scale } = scene;
+    const full = side ? SIDE_ICON : TOP_ICON;
+    const size = full * scale;
+    const left =
+      (side ? box.x + (FLOW_TILE_SIZE - full) / 2 : box.x + (box.width - full) / 2) * scale;
+    const top =
+      (side ? box.y + (box.height - full) / 2 : box.y + (FLOW_TILE_STRIP - full) / 2) * scale;
     return (
       <View
         key={item.key}
@@ -408,26 +425,53 @@ const ThemedFlowIcons = withUnistyles(FlowIcons);
 // The card colour on the tile: every tile colour clears 3:1 against it.
 const mapIconColor = (theme: Theme) => ({ color: theme.colors.surface1 });
 
+/** True where a flow is always drawn at its real size: the visual tab, which has its own zoom. */
+export const FlowRealSizeContext = createContext(false);
+
 /**
- * A flow diagram, laid out for the width it is given and drawn at its real size. Only a flow that
- * no layout makes narrow enough scrolls sideways, and says so under itself.
+ * A flow diagram, laid out for the width it is given. It is drawn at its real size, except a long
+ * rightward flow a little too wide for the chat, which is drawn smaller down to the smallest text
+ * size the chat can be set to. Only a flow that no layout makes narrow enough scrolls sideways,
+ * and says so under itself.
  */
 export function FlowView({ node }: { node: FlowNode }) {
   const { t } = useTranslation();
+  const minFontSize = useContext(FlowRealSizeContext) ? 0 : MIN_CONTENT_FONT_SIZE;
   const [width, setWidth] = useState(0);
   const container = useRef<View>(null);
   const onScreen = useFlowOnScreen(container);
-  const scene = useMemo(() => flowSceneFor(node, width), [node, width]);
-  const { inspected, inspect } = useInspection(scene.targets);
+  const scene = useMemo(() => flowSceneFor(node, width, minFontSize), [node, width, minFontSize]);
+  const { scale } = scene;
+  // The pointer and the popover work in drawn pixels, so the targets are scaled as the drawing is.
+  const targets = useMemo(
+    () =>
+      scale === 1
+        ? scene.targets
+        : scene.targets.map((target) => ({
+            ...target,
+            anchor: { x: target.anchor.x * scale, y: target.anchor.y * scale },
+            box: {
+              x: target.box.x * scale,
+              y: target.box.y * scale,
+              width: target.box.width * scale,
+              height: target.box.height * scale,
+            },
+          })),
+    [scale, scene.targets],
+  );
+  const { inspected, inspect } = useInspection(targets);
   const measure = useCallback(({ nativeEvent }: LayoutChangeEvent) => {
     const measured = Math.floor(nativeEvent.layout.width);
     // A hidden retained panel reports zero; keep the last real width.
     if (measured > 0) setWidth(measured);
   }, []);
-  const hitTest = useCallback((x: number, y: number) => hitTestFlow(scene, x, y), [scene]);
+  const hitTest = useCallback(
+    (x: number, y: number) => hitTestFlow(scene, x / scale, y / scale),
+    [scale, scene],
+  );
   const select = useCallback(
-    (index: number) => inspect(scene.targets[index]?.key ?? null, true),
-    [inspect, scene.targets],
+    (index: number) => inspect(targets[index]?.key ?? null, true),
+    [inspect, targets],
   );
   const renderPopover = useCallback(
     (index: number) => {
@@ -453,12 +497,12 @@ export function FlowView({ node }: { node: FlowNode }) {
   );
   const highlighted = inspected < scene.boxes.length ? inspected : -1;
   const bounds = useMemo(
-    () => ({ width: scene.width, height: scene.height }),
-    [scene.height, scene.width],
+    () => ({ width: scene.width * scale, height: scene.height * scale }),
+    [scale, scene.height, scene.width],
   );
   const canvasStyle = useMemo(
-    () => inlineUnistylesStyle({ width: scene.width, height: scene.height }),
-    [scene.height, scene.width],
+    () => inlineUnistylesStyle({ width: scene.width * scale, height: scene.height * scale }),
+    [scale, scene.height, scene.width],
   );
   const canvas = (
     <View style={[styles.canvas, canvasStyle]}>
@@ -470,7 +514,7 @@ export function FlowView({ node }: { node: FlowNode }) {
       />
       <ThemedFlowIcons scene={scene} highlighted={highlighted} uniProps={mapIconColor} />
       <SceneInteraction
-        targets={scene.targets}
+        targets={targets}
         bounds={bounds}
         hitTest={hitTest}
         inspected={inspected}
