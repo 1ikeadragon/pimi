@@ -64,3 +64,66 @@ export const peekExiting = (values: ExitAnimationsValues) => {
     },
   };
 };
+
+export const REVEAL_MS = 200;
+export const REVEAL_STAGGER_MS = 18;
+export const REVEAL_ROWS = 10;
+export const FINISH_MS = 150;
+const REVEAL_WINDOW_MS = 400;
+
+/**
+ * Written by every user toggle (turn, group, step detail). A row that mounts within 400ms of a
+ * click was inserted by that click and may play its reveal; a row scrolled in later sees a stale
+ * stamp and mounts in its final state.
+ */
+let revealStamp = { at: 0, claimed: 0 };
+
+export function markReveal(): void {
+  revealStamp = { at: Date.now(), claimed: 0 };
+}
+
+/** Whether something mounting now was just opened by a click. Does not use up a stagger slot. */
+export function isFreshReveal(): boolean {
+  return Date.now() - revealStamp.at < REVEAL_WINDOW_MS;
+}
+
+/** The stagger delay for the next row opened by the last click, or null past the first ten. */
+export function claimRevealDelay(): number | null {
+  if (!isFreshReveal()) return null;
+  const index = revealStamp.claimed++;
+  return index < REVEAL_ROWS ? index * REVEAL_STAGGER_MS : null;
+}
+
+/** A row opened by a click fades in and rises 4px, one stagger step after the one above. */
+export function revealEntering(delay: number) {
+  return (_values: EntryAnimationsValues) => {
+    "worklet";
+    return {
+      initialValues: { opacity: 0, transform: [{ translateY: 4 }] },
+      animations: {
+        opacity: withDelay(delay, withTiming(1, { duration: REVEAL_MS, easing: OUT })),
+        transform: [
+          { translateY: withDelay(delay, withTiming(0, { duration: REVEAL_MS, easing: OUT })) },
+        ],
+      },
+    };
+  };
+}
+
+/** A step's detail opens: height and opacity on web, opacity alone on native. */
+export const detailEnteringNative = (_values: EntryAnimationsValues) => {
+  "worklet";
+  return {
+    initialValues: { opacity: 0 },
+    animations: { opacity: withTiming(1, { duration: 160 }) },
+  };
+};
+
+/** The icon and meta of a step that just finished fade in over 150ms. */
+export const finishEntering = (_values: EntryAnimationsValues) => {
+  "worklet";
+  return {
+    initialValues: { opacity: 0.35 },
+    animations: { opacity: withTiming(1, { duration: FINISH_MS }) },
+  };
+};

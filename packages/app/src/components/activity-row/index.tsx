@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { Text, View, type GestureResponderEvent } from "react-native";
-import { useReducedMotion } from "react-native-reanimated";
+import Animated, { useReducedMotion } from "react-native-reanimated";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { DiffStat } from "@/components/diff-stat";
 import { useRetainedPanelActive } from "@/components/retained-panel";
@@ -20,6 +20,13 @@ import { isNative, isWeb } from "@/constants/platform";
 import { useTranslation } from "@/i18n/use-translation";
 import { ICON_SIZE, type Theme } from "@/styles/theme";
 import { useInWorkPanel } from "@/agent-stream/work-panel/panel";
+import {
+  detailEnteringNative,
+  finishEntering,
+  isFreshReveal,
+  markReveal,
+  peekEntering,
+} from "@/agent-stream/work-panel/motion";
 import { ActivityText } from "./activity-text";
 import { useDetailWheelBlocker } from "./use-detail-wheel-blocker";
 
@@ -103,14 +110,32 @@ const ThemedChevron = withUnistyles(ChevronRight, mutedMapping);
 const ThemedOpenFile = withUnistyles(FileSymlink, mutedMapping);
 const ThemedOpenFileHovered = withUnistyles(FileSymlink, foregroundMapping);
 
+function MetaLabel({ text, failed, fade }: { text: string; failed: boolean; fade: boolean }) {
+  const style = [styles.meta, styles.metaText, failed && styles.metaFailed];
+  if (fade) {
+    return (
+      <Animated.Text style={style} numberOfLines={1} entering={finishEntering}>
+        {text}
+      </Animated.Text>
+    );
+  }
+  return (
+    <Text style={style} numberOfLines={1}>
+      {text}
+    </Text>
+  );
+}
+
 const TrailingMeta = memo(function TrailingMeta({
   diffStat,
   text,
   failed,
+  fade,
 }: {
   diffStat: ActivityRowProps["diffStat"];
   text: string | undefined;
   failed: boolean;
+  fade: boolean;
 }) {
   return (
     <>
@@ -119,11 +144,7 @@ const TrailingMeta = memo(function TrailingMeta({
           <DiffStat additions={diffStat.additions} deletions={diffStat.deletions} />
         </View>
       ) : null}
-      {text ? (
-        <Text style={[styles.meta, styles.metaText, failed && styles.metaFailed]} numberOfLines={1}>
-          {text}
-        </Text>
-      ) : null}
+      {text ? <MetaLabel text={text} failed={failed} fade={fade} /> : null}
     </>
   );
 });
@@ -134,17 +155,24 @@ function RowTrailing({
   text,
   failed,
   status,
+  fade,
 }: {
   inPanel: boolean;
   diffStat: ActivityRowProps["diffStat"];
   text: string | undefined;
   failed: boolean;
   status: ReactNode;
+  fade: boolean;
 }) {
   return (
     <>
       {inPanel ? <View style={styles.spacer} /> : null}
-      <TrailingMeta diffStat={diffStat} text={status ? undefined : text} failed={failed} />
+      <TrailingMeta
+        diffStat={diffStat}
+        text={status ? undefined : text}
+        failed={failed}
+        fade={fade}
+      />
       {status ? <View style={styles.meta}>{status}</View> : null}
     </>
   );
@@ -154,12 +182,21 @@ function RowGlyph({
   Glyph,
   chevronLeading,
   expanded,
+  fade,
 }: {
   Glyph: GlyphComponent;
   chevronLeading: boolean | undefined;
   expanded: boolean;
+  fade: boolean;
 }) {
   if (chevronLeading) return <RowChevron visible expanded={expanded} inGlyph />;
+  if (fade) {
+    return (
+      <Animated.View entering={finishEntering}>
+        <Glyph size={ICON_SIZE.sm} />
+      </Animated.View>
+    );
+  }
   return <Glyph size={ICON_SIZE.sm} />;
 }
 
@@ -221,6 +258,20 @@ function OpenFileButton({ visible, onOpenFile }: { visible: boolean; onOpenFile:
       )}
     </PressHighlight>
   );
+}
+
+/**
+ * True once a step seen running has finished: its icon colour and meta then fade in. A row that
+ * mounts already finished (history, scrolling) never fades.
+ */
+function useJustFinished(state: ActivityRowState, reduceMotion: boolean): boolean {
+  const [previous, setPrevious] = useState(state);
+  const [finished, setFinished] = useState(false);
+  if (previous !== state) {
+    setPrevious(state);
+    if (previous === "running" && state !== "running" && !reduceMotion) setFinished(true);
+  }
+  return finished;
 }
 
 function useTrailingText(state: ActivityRowState, meta: string | undefined): string | undefined {
@@ -291,7 +342,9 @@ function RowDetails({
   useDetailWheelBlocker({ detailRef, enabled: isWeb });
   const handlePointerEnter = useCallback(() => onHoverChange?.(true), [onHoverChange]);
   const handlePointerLeave = useCallback(() => onHoverChange?.(false), [onHoverChange]);
-  return (
+  const reduceMotion = useReducedMotion();
+  const [opened] = useState(() => isFreshReveal());
+  const body = (
     <View
       ref={detailRef}
       style={[styles.detail, inPanel ? styles.detailInPanel : !nested && styles.detailIndented]}
@@ -300,6 +353,15 @@ function RowDetails({
     >
       {children}
     </View>
+  );
+  if (!opened || reduceMotion) return body;
+  return (
+    <Animated.View
+      entering={isWeb ? peekEntering : detailEnteringNative}
+      style={styles.detailReveal}
+    >
+      {body}
+    </Animated.View>
   );
 }
 
@@ -330,6 +392,18 @@ export const ActivityRow = memo(function ActivityRow({
   const panelActive = useRetainedPanelActive();
   const reduceMotion = useReducedMotion();
   const { isHovered, handlePointerEnter, handlePointerLeave } = useRowHover(onPrefetch);
+
+  const justFinished = useJustFinished(state, reduceMotion);
+  const toggle = useMemo(
+    () =>
+      onToggle
+        ? () => {
+            markReveal();
+            onToggle();
+          }
+        : undefined,
+    [onToggle],
+  );
 
   const isInteractive = Boolean(onToggle);
   const running = state === "running";
@@ -367,12 +441,17 @@ export const ActivityRow = memo(function ActivityRow({
           style={pressableStyle}
           highlightStyle={isInteractive ? styles.highlight : undefined}
           disabled={!isInteractive}
-          onPress={onToggle}
+          onPress={toggle}
           onPressIn={onPrefetch}
           {...accessibility}
         >
           <View style={styles.glyph}>
-            <RowGlyph Glyph={Glyph} chevronLeading={chevronLeading} expanded={isExpanded} />
+            <RowGlyph
+              Glyph={Glyph}
+              chevronLeading={chevronLeading}
+              expanded={isExpanded}
+              fade={justFinished}
+            />
           </View>
           <ActivityText
             verb={verb}
@@ -389,6 +468,7 @@ export const ActivityRow = memo(function ActivityRow({
             text={trailing}
             failed={failed}
             status={status}
+            fade={justFinished}
           />
           <RowChevron
             visible={showChevron}
@@ -482,6 +562,13 @@ const styles = StyleSheet.create((theme) => ({
     alignItems: "center",
     justifyContent: "center",
     flexShrink: 0,
+    ...(isWeb
+      ? ({
+          transitionProperty: "transform",
+          transitionDuration: "140ms",
+          transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
+        } as object)
+      : {}),
   },
   chevronInGlyph: {
     marginLeft: 0,
@@ -491,6 +578,7 @@ const styles = StyleSheet.create((theme) => ({
   },
   chevronOpen: {
     transform: [{ rotate: "90deg" }],
+    ...(isWeb ? ({ transitionDuration: "180ms" } as object) : {}),
   },
   openFile: {
     marginLeft: theme.spacing[1],
@@ -505,6 +593,9 @@ const styles = StyleSheet.create((theme) => ({
     marginBottom: theme.spacing[2],
     minWidth: 0,
     ...(isWeb ? { cursor: "auto" as const, userSelect: "text" as const } : {}),
+  },
+  detailReveal: {
+    overflow: "hidden",
   },
   detailIndented: {
     marginLeft: ACTIVITY_ROW_TEXT_OFFSET,
