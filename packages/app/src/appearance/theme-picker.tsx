@@ -422,7 +422,7 @@ const styles = StyleSheet.create((theme) => ({
     margin: -theme.spacing[3] / 2,
   },
   cell: {
-    width: { xs: "50%", md: "25%" },
+    width: { xs: "33.333%", md: "16.666%" },
     padding: theme.spacing[3] / 2,
   },
   tile: {
@@ -437,6 +437,7 @@ const styles = StyleSheet.create((theme) => ({
   },
   tileSelected: {
     borderColor: theme.colors.accent,
+    borderRadius: theme.borderRadius.lg,
   },
   previewFrame: {
     borderRadius: theme.borderRadius.md,

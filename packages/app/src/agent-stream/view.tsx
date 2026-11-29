@@ -2189,8 +2189,11 @@ const stylesheet = StyleSheet.create((theme) => ({
 }));
 
 const permissionStyles = StyleSheet.create((theme) => ({
+  // The one card in the timeline that needs the person: a warning rail on its leading edge.
   spacing: {
     marginVertical: theme.spacing[3],
+    borderLeftWidth: 2,
+    borderLeftColor: theme.colors.statusWarning,
   },
   optionsContainerColumn: {
     flexDirection: "column",
