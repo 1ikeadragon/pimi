@@ -16,8 +16,7 @@ import type { MarkdownFenceRendererProps } from "./types";
 import { useOpenChatVisualInTab } from "../open-in-tab";
 import { MermaidIframeRuntime, type MermaidRenderedMessage } from "./iframe-runtime.web";
 import { useMermaidRenderModel } from "./use-render-model";
-import { getDiagramBoxStyle } from "./presentation";
-import { MIN_FIT_SCALE } from "../view/flow-layout";
+import { MIN_FIT_SCALE, getDiagramBoxStyle } from "./presentation";
 
 interface MermaidFenceHostImplProps extends MarkdownFenceRendererProps {
   colorScheme?: "light" | "dark";
