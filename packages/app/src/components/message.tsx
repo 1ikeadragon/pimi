@@ -1291,6 +1291,27 @@ function useRowPeek(
   );
 }
 
+function isPhonePreviewable(toolName: string, detail: ToolCallDetail | undefined): boolean {
+  return (
+    detail?.type === "edit" ||
+    detail?.type === "shell" ||
+    toolName.trim().toLowerCase() === "thinking"
+  );
+}
+
+function inlineMode(
+  isMobile: boolean,
+  forceInline: boolean,
+  toolName: string,
+  detail: ToolCallDetail | undefined,
+) {
+  const previewsInline = isMobile && !forceInline && isPhonePreviewable(toolName, detail);
+  return { previewsInline, shouldRenderInline: !isMobile || forceInline || previewsInline };
+}
+
+// A phone preview shows about six lines; the sheet has the rest.
+const PHONE_PREVIEW_MAX_HEIGHT = 130;
+
 const ToolCallBase = memo(function ToolCall({
   agentMessage,
   serverId,
@@ -1327,7 +1348,6 @@ const ToolCallBase = memo(function ToolCall({
   });
 
   const isMobile = useIsCompactFormFactor();
-  const shouldRenderInline = !isMobile || forceInline;
   const hold = useDisclosureHold();
 
   const effectiveDetail = useMemo<ToolCallDetail | undefined>(() => {
@@ -1343,6 +1363,15 @@ const ToolCallBase = memo(function ToolCall({
     }
     return undefined;
   }, [detail, args, result]);
+
+  // On a phone a thought, a command or an edit opens a short preview in the row; "Show all" opens
+  // the sheet. Everything else still opens the sheet at once.
+  const { previewsInline, shouldRenderInline } = inlineMode(
+    isMobile,
+    forceInline,
+    toolName,
+    effectiveDetail,
+  );
 
   const bodyOmitted = readToolBodyOmitted(metadata);
   const bodySource = useMemo<ToolBodySource | undefined>(
@@ -1422,6 +1451,8 @@ const ToolCallBase = memo(function ToolCall({
     ],
   );
 
+  const handleShowAll = useCallback(() => openToolCall(sheetData), [openToolCall, sheetData]);
+
   const handleToggle = useCallback(() => {
     if (!shouldRenderInline) {
       openToolCall(sheetData);
@@ -1435,8 +1466,8 @@ const ToolCallBase = memo(function ToolCall({
   const peek = useRowPeek(itemId, effectiveDetail, status, presentation.thought);
   const isShell = presentation.detail?.type === "shell";
   useEffect(() => {
-    if (isShell && !shouldRenderInline) updateToolCall(sheetData);
-  }, [isShell, shouldRenderInline, updateToolCall, sheetData]);
+    if (isShell && (!shouldRenderInline || previewsInline)) updateToolCall(sheetData);
+  }, [isShell, shouldRenderInline, previewsInline, updateToolCall, sheetData]);
 
   useEffect(() => {
     if (!onInlineDetailsHoverChange || !shouldRenderInline || isExpanded) {
@@ -1476,13 +1507,17 @@ const ToolCallBase = memo(function ToolCall({
         detail={body.detail === effectiveDetail ? presentation.detail : body.detail}
         backgroundShell={backgroundShell}
         errorText={presentation.errorText}
-        maxHeight={maxDetailHeight}
+        maxHeight={previewsInline ? PHONE_PREVIEW_MAX_HEIGHT : maxDetailHeight}
         showLoadingSkeleton={presentation.isLoadingDetails}
         bodyStatus={body.status}
         onRetryBody={body.retry}
+        miniDiff
+        onShowAll={previewsInline ? handleShowAll : undefined}
       />
     );
   }, [
+    previewsInline,
+    handleShowAll,
     shouldRenderInline,
     toolName,
     itemId,
