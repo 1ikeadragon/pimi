@@ -48,7 +48,7 @@ const DelegateInput = z.strictObject({
   role: z
     .enum(CREW_ROLES)
     .describe(
-      "thinker: hard design, planning or review, no edits. worker: implements a well-specified change. chore: mechanical job with no judgment.",
+      "thinker: design, planning or review, no edits. worker: implements a change you have specified. chore: a job that needs no decisions (rename, format, bulk edit).",
     ),
   goal: z.string().trim().min(1).max(200).describe("One line: what the child must achieve."),
   context: z
@@ -63,7 +63,7 @@ const DelegateInput = z.strictObject({
     .string()
     .trim()
     .min(1)
-    .describe("What you will check to accept the result. A checkable condition."),
+    .describe('What you will check to accept the result, for example "npm test exits 0".'),
   constraints: z.string().trim().min(1).optional().describe("Limits: do not touch, style, scope."),
   worktree: z
     .boolean()
@@ -117,7 +117,7 @@ export function registerDelegateTool(options: RegisterDelegateToolOptions): void
     {
       title: "Delegate",
       description:
-        "Hand work to a Crew tier. thinker: hard design, planning or review (no edits). worker: a well-specified implementation. chore: a mechanical job. The child gets this chat as reference and your brief, runs as your subagent, and you are notified with its final message when it finishes; do not poll. Returns at once with its id. At most 4 children run at once.",
+        "Start a crew subagent. thinker: design, planning or review (no edits). worker: implements a change you have specified. chore: a job that needs no decisions. The child gets this chat as reference and your brief, runs as your subagent, and you are notified with its final message when it finishes; do not poll. Returns at once with its id. At most 4 children run at once.",
       inputSchema: DelegateInput,
       outputSchema: {
         agentId: z.string(),

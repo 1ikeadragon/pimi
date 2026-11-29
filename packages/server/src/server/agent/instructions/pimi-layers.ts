@@ -16,7 +16,7 @@ import { previewText } from "./layer.js";
 
 /** Scopes Pimi's tools and keeps agents from opening a browser to check their own visuals. */
 export const PIMI_SCOPE_INSTRUCTIONS =
-  "Ordinary coding tasks need no Pimi tools. Show a visual by writing its block in the reply: Pimi draws it, so it needs no check. Never open a browser, take a screenshot, load browser tools, or start a server to check or show your own chart or page, unless the user asked for browser work.";
+  "You do not need Pimi tools to read, edit, or run code. To show a chart or diagram, write its block in your reply: Pimi draws it. Do not open a browser, take a screenshot, load browser tools, or start a server to check or show your own chart or page, unless the user asked for browser work.";
 
 // Without its tools an agent asked to delegate or remember improvises: it runs `claude -p` or
 // `codex exec` in a shell, or writes Pimi's memory files by hand. Neither shows up in Pimi.
@@ -40,7 +40,7 @@ function pimiToolsOffInstructions(provider: string, hostToolsEnabled: boolean): 
         "on this host",
         "turn on Enable Pimi tools under Orchestration in this host's settings in Pimi",
       ];
-  return `Pimi's agent tools are turned off ${where}, so you cannot start other agents or providers, use shared memory, or track tasks here. If the user asks for one of these, say that Pimi tools are off ${where} and that they can ${fix}. Do not run claude, codex, opencode, or another agent CLI from a shell instead, and do not write Pimi's memory or task files yourself.`;
+  return `Pimi's agent tools are turned off ${where}, so you cannot start other agents or providers, use shared memory, or track tasks here. If the user asks for one of these, say that Pimi tools are off ${where} and that they can ${fix}. Do not run claude, codex, opencode, or another agent CLI from a shell instead. Do not write Pimi's memory or task files yourself.`;
 }
 
 // Only what an agent must know before it picks a tool lives here. How to use a tool is in that
@@ -64,12 +64,12 @@ export function pimiActionInstructions(input: {
   }
   if (isPimiToolEnabled(policy, "create_agent")) {
     instructions.push(
-      'When the user asks for another agent, a worker, a second opinion, or another provider or model to do or answer something ("ask another agent", "use opencode to", "split this between two agents"), or for parallel workers, call create_agent once per worker, even on your own provider. Your built-in subagent tool (Task or Agent) and agent CLIs run from a shell (claude, codex, opencode, gemini) show the user nothing: never use them for a worker the user asked for or another model\'s answer, only for your own lookups.',
+      'When the user asks for another agent, a worker, a second opinion, parallel workers, or another provider or model ("ask another agent", "use opencode to", "split this between two agents"), call create_agent once per worker. Do this even when the worker runs on your own provider. Do not use your built-in subagent tool (Task or Agent) or an agent CLI in a shell (claude, codex, opencode, gemini) for this: the user cannot see what those do. Use them only for your own lookups.',
     );
   }
   if (isPimiToolEnabled(policy, "create_chat")) {
     instructions.push(
-      'When the user asks to open or start a new chat, or to do something "in a new chat", call create_chat with initialPrompt: that chat is the user\'s own, not your worker.',
+      'When the user asks to open or start a new chat, or to do something "in a new chat", call create_chat with initialPrompt. That chat belongs to the user: its agent is not your subagent and does not report to you.',
     );
   }
   if (isPimiToolEnabled(policy, "suggest_pimi_review")) {
@@ -79,7 +79,7 @@ export function pimiActionInstructions(input: {
   }
   if (isPimiToolEnabled(policy, "browser_show")) {
     instructions.push(
-      "When the user asks to see or open a web page or link, or you want them to look at one (for example a dev server you started), call browser_show with the URL and keep the link in your reply.",
+      "When the user asks to see or open a web page or link, or you want them to look at one (for example a dev server you started), call browser_show with the URL. Also write the link in your reply.",
     );
   }
   return instructions;

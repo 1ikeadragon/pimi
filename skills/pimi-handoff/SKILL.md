@@ -6,28 +6,51 @@ user-invocable: true
 
 # Hand off work
 
-Use the user's request and current conversation to identify the receiving agent, assignment, and constraints. A handoff creates a subagent and reports its result in this chat. Create a Task only when the user asks to track the work.
+Create a subagent that takes over the task, then report its result in this chat. Create a Task only when the user asks to track the work.
 
-## Choose the recipient
+## 1. Pick who gets the work
 
-Read the **pimi** skill. Call `list_profiles` and read the profile notes. Honor the user's requested profile or provider/model; otherwise choose the profile that fits the assignment. Pass it as `profile` to `create_agent`. If no profile fits, discover available providers and models as described in **pimi**.
+Read the **pimi** skill. Call `list_profiles` and read each profile's `notes`.
 
-Use the current chat unless the user requests another location. For a requested worktree, or parallel agents editing the same repository, call `create_chat` with `isolation: "worktree"` first and pass the returned `chatId`.
+- The user named a profile, provider, or model: use it.
+- Otherwise use the profile whose `notes` match the task, and pass it as `profile` to `create_agent`.
+- No profile matches: pick a provider and model with `list_providers` and `list_models`.
 
-## Assign the work
+The subagent runs in this chat unless the user asks for another place. If the user asks for a worktree, or several agents will edit the same repository at once, first call `create_chat` with `isolation: "worktree"` and pass the returned `chatId` to `create_agent`.
+
+## 2. Create the agent
 
 Call `create_agent` with:
 
-- `title`: a short description of the assignment.
-- `provider`: the selected provider/model.
-- `initialPrompt`: what to do next, what is already done, relevant files, unresolved issues, acceptance criteria, and the user's constraints. Include only details that affect the work. Preserve investigate-only, no-edit, no-launch, and commit/publish boundaries explicitly.
-- `inheritContext: true`: attach this chat when the recipient is on this host. The attachment is reference history and may be shortened; keep essential instructions in `initialPrompt`.
-- `notifyOnFinish: true`: receive completion, error, or permission updates.
+- `title`: the task in a few words.
+- `profile` or `provider`: who you picked.
+- `initialPrompt`: the full assignment. Write, in this order:
+  1. What to do next.
+  2. What is already done.
+  3. The paths of the files involved.
+  4. Open problems and what was tried.
+  5. How to tell the work is finished, for example the command that must pass.
+  6. The user's limits, copied in their words: investigate only, no edits, do not start servers, do not commit, do not push.
+- `inheritContext: true`: attaches this chat when the agent runs on this host. The attached chat may be shortened, so every instruction the agent needs must also be in `initialPrompt`.
+- `notifyOnFinish: true`: you get a message when it finishes, fails, or asks for permission.
 
-For another host, omit `inheritContext` and include the necessary context, decisions, and failed attempts in `initialPrompt`. Discover or create the destination chat and pass both `serverId` and `chatId` as described in **pimi**.
+Example `initialPrompt`:
 
-## Follow through
+```
+Fix the retry bug in src/cart.js: fetchPrice passes `attempt` unchanged, so it retries forever.
 
-Use the returned agent ID and chat to link the receiving agent. Continue independent work while waiting for its notification; do not poll. When it finishes, report the result and any unresolved issue here. If it errors or needs permission, report that state without claiming completion.
+Done so far: found the bug on line 4. Nothing is edited yet.
+Files: src/cart.js.
+Finished when: a failing price request stops after 3 retries. Show the command you ran and its output.
+Limits from the user: use a loop, not recursion. No new dependencies. Do not commit.
+```
 
-The recipient remains a subagent until the user detaches it in the app. Do not use CLI or wire-level detach operations.
+For an agent on another host: leave out `inheritContext`, put the decisions made so far and the failed attempts in `initialPrompt`, and pass both `serverId` and `chatId` as the **pimi** skill describes.
+
+## 3. Report the result
+
+Tell the user which agent has the work. Keep working on anything that does not depend on it, or end your turn. Do not poll.
+
+When the notification arrives, report what the agent did and what is still open. If it failed or is waiting for permission, say that. Do not say the work is done.
+
+The agent stays your subagent until the user detaches it in the app. Do not detach it with the CLI.

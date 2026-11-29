@@ -1,48 +1,56 @@
 ---
 name: pimi-committee
-description: Form a committee of two high-reasoning agents to step back, do root cause analysis, and produce a plan. Use when stuck, looping, tunnel-visioning, or facing a hard planning problem.
+description: Ask two agents on different providers to find the root cause and write a plan. Use when stuck, looping, tunnel-visioning, or facing a hard planning problem.
 user-invocable: true
 ---
 
-# Committee Skill
+# Pimi Committee
 
-Two agents from contrasting profiles, fresh context, planning a solution in parallel.
+Create two agents that have not seen this chat, give both the same problem, and report the plan they agree on.
 
-Use the user's request and current conversation as input, including any arguments supplied with the skill invocation.
+Input: the user's request, this conversation, and any arguments.
 
-## Prerequisites
+## 1. Pick two members
 
-Read the **pimi** skill. Call `list_profiles` before choosing committee members. Do not create committee agents until you have read the configured profiles and their `notes`.
+Read the **pimi** skill. Call `list_profiles` and read each profile's `notes` before you create any agent.
 
-Contrast is the point of a committee, so pick profiles from different provider families when possible. Materialize each profile into `create_agent`.
+- The user named profiles or providers: use those.
+- Otherwise pick one profile whose `notes` match planning, research, or finding a root cause, and a second profile on a different provider. Prefer profiles that run a provider's strongest model.
+- Fewer than two profiles match: pick the missing member with `list_providers` and `list_models`, and tell the user.
 
-## Composition
+Pass each profile's id or name as `profile` to `create_agent`.
 
-Two members with different reasoning styles, selected from configured Agent profiles:
+## 2. Write one prompt for both
 
-- one whose notes fit planning, research, or root-cause analysis
-- one contrasting high-reasoning profile from another provider family
+Describe the problem, not your answer:
 
-If the user names profiles, use those. If fewer than two suitable profiles are configured, use Pimi's provider discovery fallback for the missing member and tell the user. Override the selection only when the user explicitly asks for different members.
+- The goal.
+- What goes wrong: the error text, the failing command, or the wrong output.
+- Constraints the user gave.
+- The paths of the files to read.
+- What was already tried and what happened.
 
-## Hard rules
+Leave out your current theory of the cause. End the prompt with this exact text:
 
-- **No edits.** Every prompt to a committee member ends with the no-edits suffix:
+```
+This is analysis only. Do NOT edit, create, or delete any files. Do NOT write code.
+```
 
-  ```
-  This is analysis only. Do NOT edit, create, or delete any files. Do NOT write code.
-  ```
+## 3. Create both agents
 
-- **No inherited chat.** Omit `inheritContext`. A member that reads this chat starts from the reasoning you are stuck in. This is the exception to the rule in **pimi**.
+Call `create_agent` twice in the same turn, with the same prompt and the title `[Committee] <task>`.
 
-- **Trust the finish notification.** Do not poll, send hurry-ups, or interrupt. Models can reason for 15–30 minutes. You can go idle and Pimi will notify you.
+- Do not pass `inheritContext`. A member that reads this chat repeats the reasoning you are stuck in. This is the one exception to the `inheritContext` rule in **pimi**.
+- End your turn and wait for both finish notifications. Do not poll, send reminders, or interrupt. A member can take 15 to 30 minutes.
 
-## Workflow
+## 4. Settle disagreements
 
-1. Write a problem-level prompt: the goal, the symptom, constraints, relevant file paths, and what was tried. Leave out your current theory.
-2. Create both agents in parallel via Pimi with `[Committee] <task>` titles and the same prompt
-3. Wait for both responses
-4. Resolve disagreements by passing their arguments between each other
-5. Keep going until they converge into a response
+Compare the two answers. Where they disagree, send each member the other's argument with `send_agent_prompt` and ask whether it changes their answer. End every follow-up with the same no-edits text. Repeat until both give the same root cause and plan, or until a round changes nothing.
 
-Share the consensus with the user. Summarize where the agents diverged and how they resolved it.
+## 5. Report
+
+Tell the user:
+
+- The root cause and plan both members agree on.
+- Each point where they disagreed and which side won, with the reason.
+- Anything they still disagree on.
