@@ -21,12 +21,113 @@ function sendToHost(message: MermaidRuntimeMessage): void {
   }
 }
 
+/**
+ * The app's Workbench surfaces, text and borders for each scheme, so a diagram sits on the chat
+ * like the rest of the reply instead of in Mermaid's yellow and grey defaults. The chart colors
+ * are the app's series colors, for the pie and the colored sequence parts.
+ */
+const PALETTES = {
+  light: {
+    node: "#f1f1f3",
+    nodeBorder: "#c9c9d0",
+    cluster: "#f7f7f8",
+    clusterBorder: "#d9d9de",
+    text: "#17171a",
+    line: "#5f5f67",
+    labelBackground: "#ffffff",
+    note: "#fff6d6",
+    series: [
+      "#2a78d6",
+      "#eb6834",
+      "#1baf7a",
+      "#eda100",
+      "#e87ba4",
+      "#008300",
+      "#6250d6",
+      "#e34948",
+    ],
+  },
+  dark: {
+    node: "#26262a",
+    nodeBorder: "#46464c",
+    cluster: "#19191c",
+    clusterBorder: "#35353a",
+    text: "#ececef",
+    line: "#9a9aa2",
+    labelBackground: "#111113",
+    note: "#3a3320",
+    series: [
+      "#3987e5",
+      "#d95926",
+      "#199e70",
+      "#c98500",
+      "#d55181",
+      "#008300",
+      "#9085e9",
+      "#e66767",
+    ],
+  },
+} as const;
+
+function themeVariables(colorScheme: "light" | "dark"): Record<string, string | boolean> {
+  const p = PALETTES[colorScheme];
+  const variables: Record<string, string | boolean> = {
+    darkMode: colorScheme === "dark",
+    background: "transparent",
+    fontFamily: "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
+    fontSize: "14px",
+    primaryColor: p.node,
+    primaryBorderColor: p.nodeBorder,
+    primaryTextColor: p.text,
+    secondaryColor: p.cluster,
+    secondaryBorderColor: p.clusterBorder,
+    secondaryTextColor: p.text,
+    tertiaryColor: p.cluster,
+    tertiaryBorderColor: p.clusterBorder,
+    tertiaryTextColor: p.text,
+    mainBkg: p.node,
+    nodeBorder: p.nodeBorder,
+    nodeTextColor: p.text,
+    clusterBkg: p.cluster,
+    clusterBorder: p.clusterBorder,
+    titleColor: p.text,
+    lineColor: p.line,
+    textColor: p.text,
+    edgeLabelBackground: p.labelBackground,
+    noteBkgColor: p.note,
+    noteTextColor: p.text,
+    noteBorderColor: p.clusterBorder,
+    actorBkg: p.node,
+    actorBorder: p.nodeBorder,
+    actorTextColor: p.text,
+    actorLineColor: p.line,
+    signalColor: p.line,
+    signalTextColor: p.text,
+    labelBoxBkgColor: p.cluster,
+    labelBoxBorderColor: p.clusterBorder,
+    labelTextColor: p.text,
+    loopTextColor: p.text,
+    activationBkgColor: p.node,
+    activationBorderColor: p.nodeBorder,
+    sequenceNumberColor: p.labelBackground,
+    pieTitleTextColor: p.text,
+    pieSectionTextColor: p.labelBackground,
+    pieLegendTextColor: p.text,
+    pieStrokeColor: p.labelBackground,
+  };
+  p.series.forEach((color, index) => {
+    variables[`pie${index + 1}`] = color;
+  });
+  return variables;
+}
+
 function initializeMermaid(colorScheme: "light" | "dark"): void {
   mermaid.initialize({
     startOnLoad: false,
     securityLevel: "strict",
     suppressErrorRendering: true,
-    theme: colorScheme === "dark" ? "dark" : "default",
+    theme: "base",
+    themeVariables: themeVariables(colorScheme),
     secure: [
       "secure",
       "securityLevel",
