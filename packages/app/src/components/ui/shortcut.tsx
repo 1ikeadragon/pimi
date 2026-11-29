@@ -66,9 +66,9 @@ function ShortcutBadge({ keys, chord, style, textStyle }: ShortcutBadgeProps): R
 
   return (
     <View style={sequenceStyle}>
-      {displayChord.map(function (combo) {
+      {chordSteps(displayChord).map(function ({ key, combo }) {
         return (
-          <View key={combo.join("+")} style={styles.badge}>
+          <View key={key} style={styles.badge}>
             <View style={styles.badgeBackground} />
             <Text style={textCombinedStyle}>{formatShortcut(combo, shortcutOs)}</Text>
           </View>
@@ -104,3 +104,15 @@ const styles = StyleSheet.create((theme) => ({
     color: theme.colors.foregroundMuted,
   },
 }));
+
+// A chord can press the same key twice (G G), so each step is keyed by its
+// keys and how many times they came before.
+function chordSteps<T extends readonly string[]>(chord: readonly T[]): { key: string; combo: T }[] {
+  const seen = new Map<string, number>();
+  return chord.map((combo) => {
+    const id = combo.join("+");
+    const count = seen.get(id) ?? 0;
+    seen.set(id, count + 1);
+    return { key: `${id}#${count}`, combo };
+  });
+}

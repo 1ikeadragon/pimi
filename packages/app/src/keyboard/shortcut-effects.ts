@@ -11,6 +11,8 @@ import type { KeyboardActionDefinition } from "@/keyboard/keyboard-action-dispat
 import type { ShortcutEffectAction } from "@/keyboard/shortcut-effect-actions";
 import { useKeyboardShortcutsStore } from "@/stores/keyboard-shortcuts-store";
 import { usePanelStore } from "@/stores/panel-store";
+import { openExplorerSidebarView } from "@/workspace-tabs/explorer-sidebar";
+import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
 import type { SidebarShortcutWorkspaceTarget } from "@/utils/sidebar-shortcuts";
 
 export interface ShortcutEffectContext {
@@ -41,6 +43,13 @@ function openNextAttentionChat(ctx: ShortcutEffectContext): boolean {
   return true;
 }
 
+function openActionItems(ctx: ShortcutEffectContext): boolean {
+  const workspaceKey = ctx.active ? buildWorkspaceTabPersistenceKey(ctx.active) : null;
+  if (!workspaceKey) return false;
+  openExplorerSidebarView({ isCompact: ctx.isMobile, workspaceKey, view: "actionItems" });
+  return true;
+}
+
 const EFFECTS: Record<
   ShortcutEffectAction,
   (ctx: ShortcutEffectContext, delta: 1 | -1) => boolean
@@ -48,6 +57,7 @@ const EFFECTS: Record<
   "workspace.navigate.attention": openNextAttentionChat,
   "sidebar.focus": focusChatList,
   "focus.cycle": (ctx, delta) => cycleFocusRegion(delta, ctx.active),
+  "panel.action-items": openActionItems,
   "list.move": (_ctx, delta) => moveListFocus(delta),
   "list.edge": (_ctx, delta) => focusListEdge(delta === 1 ? "last" : "first"),
   "list.open": openFocusedListRow,
