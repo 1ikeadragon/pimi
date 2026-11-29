@@ -1013,6 +1013,10 @@ function DesktopSidebarNavigation({
     () => <SidebarNavRows pimiSection="destinations" onBeforeNavigate={onNavigate} />,
     [onNavigate],
   );
+  const searchField = useMemo(
+    () => <SidebarNavRows pimiSection="actions" onBeforeNavigate={onNavigate} />,
+    [onNavigate],
+  );
   if (controls?.ide) return peekActions;
   if (!pimi) return <SidebarNavRows style={headerStyle} onBeforeNavigate={onNavigate} />;
   return (
@@ -1020,8 +1024,9 @@ function DesktopSidebarNavigation({
       onNavigate={closePeek}
       trailing={peekActions}
       secondaryNavigation={destinations}
+      searchField={searchField}
     >
-      <SidebarNavRows pimiSection="actions" onBeforeNavigate={onNavigate} />
+      <SidebarNavRows pimiSection="create" onBeforeNavigate={onNavigate} />
     </PimiWorkspaceNavigation>
   );
 }

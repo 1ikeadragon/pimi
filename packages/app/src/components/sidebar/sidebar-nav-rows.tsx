@@ -92,14 +92,10 @@ export function SidebarNavRows({
         <SidebarNewWorkspaceRow iconOnly onBeforeNavigate={onBeforeNavigate} />
       ) : null;
     const search = visibleItems.find((item) => item.key === "search");
-    const history = visibleItems.find((item) => item.key === "history");
     return (
       <View ref={groupRef} collapsable={false} style={style}>
         {pimiSection === "actions" ? (
-          <View style={styles.pimiActions}>
-            {search ? <SidebarSearchRow iconOnly /> : null}
-            {history ? <SidebarHistoryRow iconOnly onBeforeNavigate={onBeforeNavigate} /> : null}
-          </View>
+          <View style={styles.pimiActions}>{search ? <SidebarSearchField /> : null}</View>
         ) : (
           visibleItems
             .filter(
@@ -149,7 +145,7 @@ const SELECTED_STATE = { selected: true } as const;
 
 const QUICK_ICON_KEYS = ["history", "automations", "flows", "prompts"] as const;
 
-const SidebarSearchField = memo(function SidebarSearchField() {
+export const SidebarSearchField = memo(function SidebarSearchField() {
   const { t } = useTranslation();
   const shortcutKeys = useShortcutKeys(builtinSidebarNavShortcutAction("search"));
   const setCommandCenterOpen = useKeyboardShortcutsStore((state) => state.setCommandCenterOpen);
@@ -244,7 +240,7 @@ const QUICK_ICONS = {
   },
 } as const;
 
-const SidebarNewWorkspaceRow = memo(function SidebarNewWorkspaceRow({
+export const SidebarNewWorkspaceRow = memo(function SidebarNewWorkspaceRow({
   onBeforeNavigate,
   iconOnly,
 }: SidebarNavRowProps) {
@@ -453,7 +449,7 @@ const BUILTIN_ROWS: Record<BuiltinSidebarNavId, ComponentType<SidebarNavRowProps
 
 const styles = StyleSheet.create((theme) => ({
   pimiActionSelected: { backgroundColor: theme.colors.surfaceSidebarSelected },
-  pimiActions: { flexDirection: "row", alignItems: "center" },
+  pimiActions: { paddingHorizontal: theme.spacing[2], paddingBottom: theme.spacing[1.5] },
   searchLine: {
     flexDirection: "row",
     alignItems: "center",
