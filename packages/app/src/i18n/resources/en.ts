@@ -4636,7 +4636,6 @@ export const en = {
           "ascii-island": "Island",
           auto: "System",
         },
-        asciiGroup: "ASCII",
         asciiCredit: "ASCII backgrounds by @alimdesigner_. Used with permission.",
       },
       skin: {

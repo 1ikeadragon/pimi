@@ -7,6 +7,7 @@ import { useHostBadges } from "@/hosts/use-host-badges";
 import { LabelChips } from "@/labels";
 import { useWorkspaceChatTarget } from "@/labels/workspace-chat";
 import { useTargetLabelIds } from "@/labels/store";
+import { skinRadius } from "@/styles/skin";
 
 /**
  * Which project the workspace belongs to, and which machine it runs on.
@@ -143,7 +144,7 @@ const styles = StyleSheet.create((theme) => ({
     gap: 5,
     height: 22,
     paddingHorizontal: 7,
-    borderRadius: theme.borderRadius.full,
+    borderRadius: skinRadius(theme, 6),
     minWidth: 0,
     flexShrink: 1,
     backgroundColor: theme.colors.surface2,

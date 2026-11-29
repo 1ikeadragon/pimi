@@ -36,6 +36,8 @@ const DRAG_OVERLAY_STYLE: React.CSSProperties = {
 const TOP_RESIZER_STYLE: React.CSSProperties = {
   position: "absolute",
   top: 0,
+  // Without it the strip starts after the titlebar's left padding and overflows the window.
+  left: 0,
   width: "100%",
   height: 4,
   // @ts-expect-error — WebkitAppRegion is not in CSSProperties

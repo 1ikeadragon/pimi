@@ -53,10 +53,13 @@ ${ROOTS} [data-pheading] *${NOT_MONO}{font-family:var(--pimi-heading-font);}
 
 :root[data-skin="pixel"] .${SELECTED_CLASS_NAME}{background-color:var(--colors-foreground) !important;}
 :root[data-skin="pixel"] .${SELECTED_CLASS_NAME} *{color:var(--colors-surface0) !important;}
-:root[data-skin="pixel"] .${SELECTED_CLASS_NAME} ${ICON}{stroke:var(--colors-surface0) !important;}
+:root[data-skin="pixel"] .${SELECTED_CLASS_NAME} :is(${ICON},${ICON} [stroke]:not([stroke="none"])){stroke:var(--colors-surface0) !important;}
+:root[data-skin="pixel"] .${SELECTED_CLASS_NAME} stop{stop-color:var(--colors-foreground) !important;}
+:root[data-skin="terminal"] .${SELECTED_CLASS_NAME} stop{stop-color:var(--colors-accent) !important;}
+:root[data-skin="paper"] .${SELECTED_CLASS_NAME} stop{stop-color:var(--colors-surface-sidebar) !important;}
 :root[data-skin="terminal"] .${SELECTED_CLASS_NAME}{background-color:var(--colors-accent) !important;}
 :root[data-skin="terminal"] .${SELECTED_CLASS_NAME} *{color:var(--colors-accent-foreground) !important;}
-:root[data-skin="terminal"] .${SELECTED_CLASS_NAME} ${ICON}{stroke:var(--colors-accent-foreground) !important;}
+:root[data-skin="terminal"] .${SELECTED_CLASS_NAME} :is(${ICON},${ICON} [stroke]:not([stroke="none"])){stroke:var(--colors-accent-foreground) !important;}
 :root[data-skin="paper"] .${SELECTED_CLASS_NAME}{background-color:transparent !important;box-shadow:inset 0 -1px 0 var(--colors-foreground);}
 `;
 

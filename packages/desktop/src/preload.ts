@@ -53,10 +53,8 @@ interface AttachedBrowserRegistration {
 }
 
 function createPimiAppearanceBridge() {
-  const prefix = "--pimi-appearance=";
-  const initial = process.argv
-    .find((argument) => argument.startsWith(prefix))
-    ?.slice(prefix.length);
+  // Asked on every page load: a value fixed at window creation goes stale on reload.
+  const initial: unknown = ipcRenderer.sendSync("pimi:appearance:get");
   if (!isPimiAppearance(initial)) return undefined;
   let current = initial;
   const subscribers = new Set<(mode: PimiAppearance) => void>();

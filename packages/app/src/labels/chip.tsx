@@ -4,6 +4,7 @@ import { StyleSheet } from "react-native-unistyles";
 import { LABEL_COLORS, type Label, type LabelColor } from "@pimi/protocol/labels";
 import { identityColor } from "@/styles/identity-colors";
 import { SPACING } from "@/styles/theme";
+import { skinRadius } from "@/styles/skin";
 
 /**
  * How far the ground extends past the name on each side.
@@ -66,7 +67,7 @@ const styles = StyleSheet.create((theme) => ({
     flexShrink: 1,
     minWidth: 0,
     paddingHorizontal: LABEL_CHIP_INSET,
-    borderRadius: theme.borderRadius.full,
+    borderRadius: skinRadius(theme, 5),
     backgroundColor: theme.colors.surface3,
   },
   dot: { width: 6, height: 6, borderRadius: theme.borderRadius.full, flexShrink: 0 },
