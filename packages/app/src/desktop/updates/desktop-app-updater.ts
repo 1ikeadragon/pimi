@@ -47,7 +47,6 @@ export interface DesktopAppUpdaterErrorReport {
 export interface DesktopAppUpdaterDeps {
   port: DesktopAppUpdaterPort;
   now(): number;
-  reportInstallError?(report: DesktopAppUpdaterErrorReport): void;
 }
 
 export interface DesktopAppUpdater {
@@ -60,6 +59,7 @@ export interface DesktopAppUpdater {
   }): Promise<DesktopAppUpdateCheckResult | null>;
   installUpdate(options: {
     releaseChannel: DesktopReleaseChannel;
+    reportError?(report: DesktopAppUpdaterErrorReport): void;
   }): Promise<DesktopAppUpdateInstallResult | null>;
 }
 
@@ -294,6 +294,7 @@ export function createDesktopAppUpdater(deps: DesktopAppUpdaterDeps): DesktopApp
 
   async function installUpdate(options: {
     releaseChannel: DesktopReleaseChannel;
+    reportError?(report: DesktopAppUpdaterErrorReport): void;
   }): Promise<DesktopAppUpdateInstallResult | null> {
     commit({
       ...state,
@@ -321,7 +322,7 @@ export function createDesktopAppUpdater(deps: DesktopAppUpdaterDeps): DesktopApp
       return result;
     } catch (error) {
       const message = getErrorMessage(error);
-      deps.reportInstallError?.({
+      options.reportError?.({
         error,
         message: i18n.t("desktop.updates.installError"),
         logLabel: "[DesktopUpdater] Failed to install app update",
