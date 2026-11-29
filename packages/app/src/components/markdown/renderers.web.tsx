@@ -14,7 +14,7 @@ import type {
   LinkRendererProps,
   MarkdownRenderers,
 } from "react-native-enriched-markdown";
-import { StyleSheet, withUnistyles } from "react-native-unistyles";
+import { StyleSheet } from "react-native-unistyles";
 import { useAssistantFileLinkActions, useFileLink } from "@/assistant-file-links";
 import { useForgeShorthand } from "@/git/forge-shorthand";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
@@ -25,51 +25,22 @@ import {
   useContextMenu,
 } from "@/components/ui/context-menu";
 import { i18n } from "@/i18n/i18next";
-import { HighlightedCodeBlock } from "@/components/highlighted-code-block";
 import {
   parseChatView,
   viewFenceOf,
   type ViewFence as ViewFenceName,
 } from "@pimi/protocol/chat-view";
-import type { Theme } from "@/styles/theme";
+import { CodeFence } from "./fence/code";
 import { MermaidFence, MermaidStreamingContext } from "./fence/mermaid";
 import { ViewFence } from "./fence/view";
 import { markdownLinkSource } from "./source";
 import { isHttpUrl } from "@/utils/http-url";
 import { openExternalUrl } from "@/utils/open-external-url";
 
-const ThemedCodeBlock = withUnistyles(HighlightedCodeBlock);
-const codeStyle = (theme: Theme) => ({
-  inheritedStyles: {
-    color: theme.colors.foreground,
-    fontFamily: theme.fontFamily.mono,
-    fontSize: theme.fontSize.code,
-  },
-  textStyle: {
-    backgroundColor: theme.colors.surface1,
-    borderColor: theme.colors.border,
-    borderWidth: 1,
-    borderRadius: 8,
-    padding: 12,
-  },
-});
 function WebCodeBlock({ code, language }: CodeBlockRendererProps) {
   if (language?.toLowerCase() === "mermaid") return <MermaidFence code={code} />;
-  return <StreamingCodeBlock code={code} language={language} />;
+  return <CodeFence code={code} language={language} />;
 }
-function StreamingCodeBlock({ code, language }: Pick<CodeBlockRendererProps, "code" | "language">) {
-  const streaming = useContext(MermaidStreamingContext);
-  return (
-    <ThemedCodeBlock
-      code={code}
-      language={language}
-      streaming={streaming}
-      header
-      uniProps={codeStyle}
-    />
-  );
-}
-
 /** A view block the segment splitter left in the Markdown, such as one that ended invalid. */
 function ViewCodeBlock({ fence, ...props }: CodeBlockRendererProps & { fence: ViewFenceName }) {
   const streaming = useContext(MermaidStreamingContext);
