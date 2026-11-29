@@ -86,7 +86,9 @@ const SetLabelInput = z.strictObject({
     id: z
       .string()
       .min(1)
-      .describe("Agent ID, task ID, or <parentAgentId>:<subagentId> for a provider subagent."),
+      .describe(
+        "Agent ID, task ID, or <parentAgentId>:<subagentId> for a provider subagent. To label the chat you are in, use kind agent with your own agent ID.",
+      ),
   }),
   name: z.string().trim().min(1).max(100).describe("An existing label name."),
   assigned: z.boolean(),
