@@ -3,13 +3,11 @@ import { parseAgentDeepLink } from "@pimi/protocol/agent-deep-link";
 import { navigateToAgent } from "@/utils/navigate-to-agent";
 import { useSessionStore } from "@/stores/session-store";
 import { getDesktopHost } from "@/desktop/host";
-import { openPimiReview, pullRequestUrlToSource } from "@/navigation/pimi-review";
-import { isHttpUrl } from "@/utils/http-url";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "@/i18n/use-translation";
 import { useStableEvent } from "@/hooks/use-stable-event";
 import type { OpenFileDisposition } from "@/workspace/file-open";
-import { openExternalUrl } from "@/utils/open-external-url";
+import { openLink } from "@/links/link-routing";
 import { formatFileLinkTooltipPath } from "./tooltip-path";
 import type { InlinePathTarget } from "./parse";
 import {
@@ -374,20 +372,8 @@ async function dispatchExternalUrl(input: {
     }
     return;
   }
-  // A pull request link opens in Review. Cmd/Ctrl-click and middle-click still reach the system browser.
-  const pullRequest =
-    host?.showPimiWorkspace && current.serverId
-      ? pullRequestUrlToSource(input.url, current.serverId)
-      : null;
-  if (pullRequest) {
-    openPimiReview(pullRequest);
-    return;
-  }
-  if (host?.showPimiWorkspace && isHttpUrl(input.url) && current.onOpenWebUrl) {
-    current.onOpenWebUrl(input.url);
-    return;
-  }
-  await openExternalUrl(input.url);
+  // Settings → Links decides. Cmd/Ctrl-click and middle-click still reach the system browser.
+  await openLink(input.url, { serverId: current.serverId, openInApp: current.onOpenWebUrl });
 }
 
 async function dispatchUnresolvedError(input: {

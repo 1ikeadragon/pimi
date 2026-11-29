@@ -14,7 +14,7 @@ import { isNative } from "@/constants/platform";
 import { PullRequestStateIcon } from "@/git/pull-request-state-icon";
 import { useTranslation } from "@/i18n/use-translation";
 import type { Theme } from "@/styles/theme";
-import { openExternalUrl } from "@/utils/open-external-url";
+import { openLink } from "@/links/link-routing";
 
 const ThemedDraft = withUnistyles(GitPullRequestDraft);
 const mutedMapping = (theme: Theme) => ({
@@ -56,7 +56,7 @@ function triggerStyle({ hovered = false }: PressableStateCallbackType & { hovere
 }
 
 function PullRequestItem({ pr, testID }: { pr: TaskPullRequest; testID: string }): ReactElement {
-  const select = useCallback(() => void openExternalUrl(pr.url), [pr.url]);
+  const select = useCallback(() => void openLink(pr.url), [pr.url]);
   const label = usePullRequestLabel();
   const leading = useMemo(() => <TaskPullRequestIcon state={pr.state} />, [pr.state]);
   return (
@@ -74,7 +74,7 @@ export function TaskPullRequestRow({
   pr: TaskPullRequest;
   testID: string;
 }): ReactElement {
-  const open = useCallback(() => void openExternalUrl(pr.url), [pr.url]);
+  const open = useCallback(() => void openLink(pr.url), [pr.url]);
   const label = usePullRequestLabel();
   return (
     <PressHighlight
@@ -106,7 +106,7 @@ export const TaskPullRequests = memo(function TaskPullRequests({
   const label = usePullRequestLabel();
   const [first] = task.pullRequests;
   const openFirst = useCallback(() => {
-    if (first) void openExternalUrl(first.url);
+    if (first) void openLink(first.url);
   }, [first]);
   if (!first) return null;
   const testID = `task-pr-${task.id}`;

@@ -39,10 +39,26 @@ export type SendBehavior = ActiveTurnBehavior | "queue";
 export type ReleaseChannel = "stable" | "beta";
 export type ServiceUrlBehavior = "ask" | "in-app" | "external";
 export type PullRequestOpenLocation = "main" | "side" | "explorer";
+/** What clicking a web link does. Review applies to pull requests only. */
+export type LinkAction = "review" | "in-app" | "external";
+export type LinkKind = "pullRequest" | "issue" | "local" | "web";
+/** A user rule: links whose host and path match `pattern` take `action`. */
+export interface LinkRule {
+  pattern: string;
+  action: LinkAction;
+}
 /** What a sidebar workspace row shows in the space to the right of its title. */
 export type SidebarWorkspaceTrailing = "diff" | "timestamp" | "none";
 /** How much of an agent's work the chat shows between the user's message and the reply. */
 export type ChatDisplay = "full" | "collapseToolCalls" | "collapseTurns";
+
+export const DEFAULT_LINK_ACTIONS: Record<LinkKind, LinkAction> = {
+  pullRequest: "review",
+  issue: "in-app",
+  local: "in-app",
+  web: "in-app",
+};
+const LinkActionSchema = z.enum(["review", "in-app", "external"]);
 
 const ThemePreferenceSchema = z.enum([
   ...THEME_OPTIONS.map((option) => option.name),
@@ -117,6 +133,10 @@ export interface AppSettings {
   /** Desktop-only preferences for implicit opens into the ordinary side pane. */
   openInSidePane: OpenInSidePanePreferences;
   pullRequestOpenLocation: PullRequestOpenLocation;
+  /** Desktop: what a click does for each kind of web link, unless a rule matches first. */
+  linkActions: Record<LinkKind, LinkAction>;
+  /** Desktop: checked in order before `linkActions`. */
+  linkRules: LinkRule[];
   /** Android: push notifications carry the agent's message (end-to-end encrypted), not generic text. */
   pushPreviews: boolean;
   /** Android: show only the chat name in notifications while the phone is locked. */
@@ -182,6 +202,8 @@ export const DEFAULT_CLIENT_SETTINGS: AppSettings = {
   filePanelAssociations: {},
   openInSidePane: DEFAULT_OPEN_IN_SIDE_PANE_PREFERENCES,
   pullRequestOpenLocation: "explorer",
+  linkActions: DEFAULT_LINK_ACTIONS,
+  linkRules: [],
   pushPreviews: true,
   pushPreviewsHideWhenLocked: false,
 };
@@ -280,6 +302,15 @@ const StoredAppSettingsSchema = z
       })
       .catch(DEFAULT_OPEN_IN_SIDE_PANE_PREFERENCES),
     pullRequestOpenLocation: z.enum(["main", "side", "explorer"]).catch("explorer"),
+    linkActions: z
+      .object({
+        pullRequest: LinkActionSchema.catch(DEFAULT_LINK_ACTIONS.pullRequest),
+        issue: LinkActionSchema.catch(DEFAULT_LINK_ACTIONS.issue),
+        local: LinkActionSchema.catch(DEFAULT_LINK_ACTIONS.local),
+        web: LinkActionSchema.catch(DEFAULT_LINK_ACTIONS.web),
+      })
+      .catch(DEFAULT_LINK_ACTIONS),
+    linkRules: z.array(z.object({ pattern: z.string(), action: LinkActionSchema })).catch([]),
     pushPreviews: z.boolean().catch(true),
     pushPreviewsHideWhenLocked: z.boolean().catch(false),
   })

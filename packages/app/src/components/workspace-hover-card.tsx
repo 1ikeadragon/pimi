@@ -99,7 +99,9 @@ function WorkspaceHoverCardContent({
           {workspace.name}
         </Text>
       </View>
-      {prHint ? <PrBadge hint={prHint} style={styles.cardInfoRow} /> : null}
+      {prHint ? (
+        <PrBadge hint={prHint} serverId={workspace.serverId} style={styles.cardInfoRow} />
+      ) : null}
       {workspace.diffStat ? (
         <View style={styles.cardInfoRow}>
           <ThemedFileDiff size={12} uniProps={foregroundMutedColorMapping} />
