@@ -300,6 +300,7 @@ export const SHORTCUT_HELP_ROW_ORDER: Record<ShortcutSectionId, readonly string[
 };
 
 const SHORTCUT_HELP_LABEL_KEYS: Record<string, string> = {
+  "agent-copy-last-reply": "settings.shortcuts.help.copyLastReply",
   "chat-scroll-top": "settings.shortcuts.help.chatScrollTop",
   "chat-scroll-bottom": "settings.shortcuts.help.chatScrollBottom",
   "chat-scroll-prev-user": "settings.shortcuts.help.chatScrollPrevUser",
@@ -1169,6 +1170,23 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     when: { commandCenter: false, editable: false, terminal: false },
     payload: { type: "delta", delta: 1 },
     help: { id: "chat-scroll-next-user", section: "agent", label: "Next message from you" },
+  },
+
+  {
+    id: "agent-copy-last-reply-cmd-shift-c-mac",
+    action: "agent.copy-last-reply",
+    combo: "Cmd+Shift+C",
+    repeat: false,
+    when: { mac: true, commandCenter: false, terminal: false, editor: false },
+    help: { id: "agent-copy-last-reply", section: "agent", label: "Copy last reply" },
+  },
+  {
+    id: "agent-copy-last-reply-ctrl-shift-c-non-mac",
+    action: "agent.copy-last-reply",
+    combo: "Ctrl+Shift+C",
+    repeat: false,
+    when: { mac: false, commandCenter: false, terminal: false, editor: false },
+    help: { id: "agent-copy-last-reply", section: "agent", label: "Copy last reply" },
   },
 
   {

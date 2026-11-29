@@ -609,6 +609,7 @@ export const AssistantTurnFooter = memo(function AssistantTurnFooter({
         <TurnCopyButton
           getContent={getContent}
           containerStyle={assistantTurnFooterStylesheet.copyButton}
+          testID="turn-copy-reply"
         />
       ) : null}
       {canFork ? <AssistantForkMenu onFork={handleFork} /> : null}
@@ -756,6 +757,7 @@ interface TurnCopyButtonProps {
   containerStyle?: StyleProp<ViewStyle>;
   accessibilityLabel?: string;
   copiedAccessibilityLabel?: string;
+  testID?: string;
 }
 
 export const TurnCopyButton = memo(function TurnCopyButton({
@@ -763,6 +765,7 @@ export const TurnCopyButton = memo(function TurnCopyButton({
   containerStyle,
   accessibilityLabel,
   copiedAccessibilityLabel,
+  testID,
 }: TurnCopyButtonProps) {
   const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
@@ -804,6 +807,7 @@ export const TurnCopyButton = memo(function TurnCopyButton({
     <Pressable
       onPress={handleCopy}
       style={pressableStyle}
+      testID={testID}
       accessibilityRole="button"
       accessibilityLabel={
         copied

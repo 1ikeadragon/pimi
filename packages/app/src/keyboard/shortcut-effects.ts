@@ -5,6 +5,7 @@ import {
   focusChatListRow,
   focusListEdge,
   moveListFocus,
+  copyLastReply,
   openFocusedListRow,
   scrollChat,
 } from "@/keyboard/focus-regions";
@@ -61,6 +62,7 @@ const EFFECTS: Record<
   "panel.action-items": openActionItems,
   "chat.scroll.edge": (_ctx, delta) => scrollChat(delta === 1 ? "bottom" : "top"),
   "chat.scroll.user": (_ctx, delta) => scrollChat(delta === 1 ? "next-user" : "prev-user"),
+  "agent.copy-last-reply": copyLastReply,
   "list.move": (_ctx, delta) => moveListFocus(delta),
   "list.edge": (_ctx, delta) => focusListEdge(delta === 1 ? "last" : "first"),
   "list.open": openFocusedListRow,

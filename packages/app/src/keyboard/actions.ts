@@ -54,6 +54,7 @@ export type KeyboardActionId =
   | "panel.action-items"
   | "chat.scroll.edge"
   | "chat.scroll.user"
+  | "agent.copy-last-reply"
   | "list.move"
   | "list.edge"
   | "list.open"
