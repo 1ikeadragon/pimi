@@ -681,7 +681,7 @@ index abaa2ee..000d8e3 100644
          style: styleSecrets.styles
        } : {}),
 diff --git a/node_modules/react-native-unistyles/lib/commonjs/web/runtime.js b/node_modules/react-native-unistyles/lib/commonjs/web/runtime.js
-index 305fa49..5957aa5 100644
+index 305fa49..ac2cf1c 100644
 --- a/node_modules/react-native-unistyles/lib/commonjs/web/runtime.js
 +++ b/node_modules/react-native-unistyles/lib/commonjs/web/runtime.js
 @@ -35,10 +35,17 @@ class UnistylesRuntime {
@@ -704,8 +704,50 @@ index 305fa49..5957aa5 100644
          return _types.ColorScheme.Dark;
        default:
          return _types.ColorScheme.Unspecified;
+@@ -177,6 +184,23 @@ class UnistylesRuntime {
+     document.documentElement.style.backgroundColor = color;
+   };
+   setImmersiveMode = () => {};
++  // Numeric theme values are written into each class's CSS, so a theme update only reaches a
++  // mounted element when it renders again. Elements subscribe to this revision. One update of
++  // the app's appearance calls updateTheme once per theme, so the bump is batched.
++  themeRevision = 0;
++  themeRevisionListeners = new Set();
++  themeRevisionQueued = false;
++
++  getThemeRevision = () => this.themeRevision;
++
++  subscribeThemeRevision = (listener) => {
++    this.themeRevisionListeners.add(listener);
++
++    return () => {
++      this.themeRevisionListeners.delete(listener);
++    }
++  }
++
+   updateTheme = (themeName, updater) => {
+     const oldTheme = this.services.state.themes.get(themeName);
+     if (!oldTheme) {
+@@ -192,6 +216,17 @@ class UnistylesRuntime {
+       this.services.registry.css.addTheme(themeName, newTheme);
+       this.services.registry.css.recreate();
+     }
++
++    if (this.themeRevisionQueued) {
++      return;
++    }
++
++    this.themeRevisionQueued = true;
++    queueMicrotask(() => {
++      this.themeRevisionQueued = false;
++      this.themeRevision += 1;
++      this.themeRevisionListeners.forEach(listener => listener());
++    });
+   };
+   getTheme = (themeName = this.themeName, CSSVars = false) => {
+     const hasSomeThemes = this.services.state.themes.size > 0;
 diff --git a/node_modules/react-native-unistyles/lib/module/web/runtime.js b/node_modules/react-native-unistyles/lib/module/web/runtime.js
-index 7f13a06..c487bee 100644
+index 7f13a06..2d60746 100644
 --- a/node_modules/react-native-unistyles/lib/module/web/runtime.js
 +++ b/node_modules/react-native-unistyles/lib/module/web/runtime.js
 @@ -31,10 +31,17 @@ export class UnistylesRuntime {
@@ -728,8 +770,50 @@ index 7f13a06..c487bee 100644
          return ColorScheme.Dark;
        default:
          return ColorScheme.Unspecified;
+@@ -173,6 +180,23 @@ export class UnistylesRuntime {
+     document.documentElement.style.backgroundColor = color;
+   };
+   setImmersiveMode = () => {};
++  // Numeric theme values are written into each class's CSS, so a theme update only reaches a
++  // mounted element when it renders again. Elements subscribe to this revision. One update of
++  // the app's appearance calls updateTheme once per theme, so the bump is batched.
++  themeRevision = 0;
++  themeRevisionListeners = new Set();
++  themeRevisionQueued = false;
++
++  getThemeRevision = () => this.themeRevision;
++
++  subscribeThemeRevision = (listener) => {
++    this.themeRevisionListeners.add(listener);
++
++    return () => {
++      this.themeRevisionListeners.delete(listener);
++    }
++  }
++
+   updateTheme = (themeName, updater) => {
+     const oldTheme = this.services.state.themes.get(themeName);
+     if (!oldTheme) {
+@@ -188,6 +212,17 @@ export class UnistylesRuntime {
+       this.services.registry.css.addTheme(themeName, newTheme);
+       this.services.registry.css.recreate();
+     }
++
++    if (this.themeRevisionQueued) {
++      return;
++    }
++
++    this.themeRevisionQueued = true;
++    queueMicrotask(() => {
++      this.themeRevisionQueued = false;
++      this.themeRevision += 1;
++      this.themeRevisionListeners.forEach(listener => listener());
++    });
+   };
+   getTheme = (themeName = this.themeName, CSSVars = false) => {
+     const hasSomeThemes = this.services.state.themes.size > 0;
 diff --git a/node_modules/react-native-unistyles/src/web/runtime.ts b/node_modules/react-native-unistyles/src/web/runtime.ts
-index a16dac0..6519858 100644
+index a16dac0..9067f04 100644
 --- a/node_modules/react-native-unistyles/src/web/runtime.ts
 +++ b/node_modules/react-native-unistyles/src/web/runtime.ts
 @@ -39,10 +39,18 @@ export class UnistylesRuntime {
@@ -753,6 +837,48 @@ index a16dac0..6519858 100644
                  return ColorScheme.Dark
              default:
                  return ColorScheme.Unspecified
+@@ -217,6 +225,23 @@ export class UnistylesRuntime {
+ 
+     setImmersiveMode = () => {}
+ 
++    // Numeric theme values are written into each class's CSS, so a theme update only reaches a
++    // mounted element when it renders again. Elements subscribe to this revision. One update of
++    // the app's appearance calls updateTheme once per theme, so the bump is batched.
++    themeRevision = 0
++    themeRevisionListeners = new Set<VoidFunction>()
++    themeRevisionQueued = false
++
++    getThemeRevision = () => this.themeRevision
++
++    subscribeThemeRevision = (listener: VoidFunction) => {
++        this.themeRevisionListeners.add(listener)
++
++        return () => {
++            this.themeRevisionListeners.delete(listener)
++        }
++    }
++
+     updateTheme = (themeName: AppThemeName, updater: (currentTheme: AppTheme) => AppTheme) => {
+         const oldTheme = this.services.state.themes.get(themeName)
+ 
+@@ -241,6 +266,17 @@ export class UnistylesRuntime {
+             this.services.registry.css.addTheme(themeName, newTheme)
+             this.services.registry.css.recreate()
+         }
++
++        if (this.themeRevisionQueued) {
++            return
++        }
++
++        this.themeRevisionQueued = true
++        queueMicrotask(() => {
++            this.themeRevisionQueued = false
++            this.themeRevision += 1
++            this.themeRevisionListeners.forEach((listener) => listener())
++        })
+     }
+ 
+     getTheme = (themeName = this.themeName, CSSVars = false) => {
 diff --git a/node_modules/react-native-unistyles/android/src/main/java/com/unistyles/NativePlatform+android.kt b/node_modules/react-native-unistyles/android/src/main/java/com/unistyles/NativePlatform+android.kt
 index 0f8d1f0..154a12a 100644
 --- a/node_modules/react-native-unistyles/android/src/main/java/com/unistyles/NativePlatform+android.kt
@@ -990,7 +1116,7 @@ index 454e990..aed78a9 100644
        ...props,
        ...buildUnistylesProps(Component, props, props.ref)
 diff --git a/node_modules/react-native-unistyles/lib/commonjs/core/getClassname.js b/node_modules/react-native-unistyles/lib/commonjs/core/getClassname.js
-index a3f3fa5..d0aeb98 100644
+index a3f3fa5..9ef7979 100644
 --- a/node_modules/react-native-unistyles/lib/commonjs/core/getClassname.js
 +++ b/node_modules/react-native-unistyles/lib/commonjs/core/getClassname.js
 @@ -3,7 +3,8 @@
@@ -1003,7 +1129,7 @@ index a3f3fa5..d0aeb98 100644
  var unistyles = _interopRequireWildcard(require("../web/services"));
  var _utils = require("../web/utils");
  function _interopRequireWildcard(e, t) { if ("function" == typeof WeakMap) var r = new WeakMap(), n = new WeakMap(); return (_interopRequireWildcard = function (e, t) { if (!t && e && e.__esModule) return e; var o, i, f = { __proto__: null, default: e }; if (null === e || "object" != typeof e && "function" != typeof e) return f; if (o = t ? n : r) { if (o.has(e)) return o.get(e); o.set(e, f); } for (const t in e) "default" !== t && {}.hasOwnProperty.call(e, t) && ((i = (o = Object.defineProperty) && Object.getOwnPropertyDescriptor(e, t)) && (i.get || i.set) ? o(f, t, i) : f[t] = e[t]); return f; })(e, t); }
-@@ -25,4 +26,12 @@ const getClassName = (unistyle, forChild) => {
+@@ -25,4 +26,14 @@ const getClassName = (unistyle, forChild) => {
    }, animatedStyles] : undefined;
  };
  exports.getClassName = getClassName;
@@ -1013,6 +1139,8 @@ index a3f3fa5..d0aeb98 100644
 +// before every layout effect, so a component that measures itself on mount sees its styles.
 +const useFlushStyles = () => {
 +  (0, _react.useInsertionEffect)(flushStyles);
++  // Render again after a theme update, so the element asks for its class again.
++  (0, _react.useSyncExternalStore)(unistyles.services.runtime.subscribeThemeRevision, unistyles.services.runtime.getThemeRevision, unistyles.services.runtime.getThemeRevision);
 +};
 +exports.useFlushStyles = useFlushStyles;
  //# sourceMappingURL=getClassname.js.map
@@ -1255,17 +1383,17 @@ index 355d7a1..d701475 100644
        ...props,
        ...buildUnistylesProps(Component, props, props.ref)
 diff --git a/node_modules/react-native-unistyles/lib/module/core/getClassname.js b/node_modules/react-native-unistyles/lib/module/core/getClassname.js
-index 48429df..3075742 100644
+index 48429df..014f41e 100644
 --- a/node_modules/react-native-unistyles/lib/module/core/getClassname.js
 +++ b/node_modules/react-native-unistyles/lib/module/core/getClassname.js
 @@ -1,5 +1,6 @@
  "use strict";
  
-+import { useInsertionEffect } from 'react';
++import { useInsertionEffect, useSyncExternalStore } from 'react';
  import * as unistyles from '../web/services';
  import { checkForAnimated } from '../web/utils';
  export const getClassName = (unistyle, forChild) => {
-@@ -19,4 +20,11 @@ export const getClassName = (unistyle, forChild) => {
+@@ -19,4 +20,13 @@ export const getClassName = (unistyle, forChild) => {
      injectedClassName
    }, animatedStyles] : undefined;
  };
@@ -1275,6 +1403,8 @@ index 48429df..3075742 100644
 +// before every layout effect, so a component that measures itself on mount sees its styles.
 +export const useFlushStyles = () => {
 +  useInsertionEffect(flushStyles);
++  // Render again after a theme update, so the element asks for its class again.
++  useSyncExternalStore(unistyles.services.runtime.subscribeThemeRevision, unistyles.services.runtime.getThemeRevision, unistyles.services.runtime.getThemeRevision);
 +};
  //# sourceMappingURL=getClassname.js.map
 \ No newline at end of file
@@ -1518,16 +1648,16 @@ index 55fd2fc..78256c5 100644
      }
  
 diff --git a/node_modules/react-native-unistyles/src/core/getClassname.ts b/node_modules/react-native-unistyles/src/core/getClassname.ts
-index 2dfab35..285bef5 100644
+index 2dfab35..ebaebc2 100644
 --- a/node_modules/react-native-unistyles/src/core/getClassname.ts
 +++ b/node_modules/react-native-unistyles/src/core/getClassname.ts
 @@ -1,3 +1,5 @@
-+import { useInsertionEffect } from 'react'
++import { useInsertionEffect, useSyncExternalStore } from 'react'
 +
  import type { UnistylesValues } from '../types'
  
  import * as unistyles from '../web/services'
-@@ -16,3 +18,11 @@ export const getClassName = (unistyle: UnistylesValues | undefined | Array<Unist
+@@ -16,3 +18,17 @@ export const getClassName = (unistyle: UnistylesValues | undefined | Array<Unist
  
      return hash ? ([{ $$css: true, hash, injectedClassName }, animatedStyles] as const) : undefined
  }
@@ -1538,6 +1668,12 @@ index 2dfab35..285bef5 100644
 +// before every layout effect, so a component that measures itself on mount sees its styles.
 +export const useFlushStyles = () => {
 +    useInsertionEffect(flushStyles)
++    // Render again after a theme update, so the element asks for its class again.
++    useSyncExternalStore(
++        unistyles.services.runtime.subscribeThemeRevision,
++        unistyles.services.runtime.getThemeRevision,
++        unistyles.services.runtime.getThemeRevision,
++    )
 +}
 diff --git a/node_modules/react-native-unistyles/src/web/css/state.ts b/node_modules/react-native-unistyles/src/web/css/state.ts
 index a0eea57..c66eca8 100644
