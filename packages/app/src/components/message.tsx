@@ -1502,6 +1502,7 @@ const ToolCallBase = memo(function ToolCall({
       target={presentation.target}
       targetMono={presentation.targetMono}
       diffStat={presentation.diffStat}
+      meta={presentation.meta}
       status={shellStatus}
       state={toActivityRowState(status)}
       isExpanded={shouldRenderInline && isExpanded}
