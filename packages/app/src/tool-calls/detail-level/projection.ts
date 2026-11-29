@@ -30,6 +30,9 @@ function visibleToolCallItems(items: StreamItem[]): StreamItem[] {
   const visible = items.filter((item) => {
     if (item.kind !== "tool_call" || item.payload.source !== "agent") return true;
     const data = item.payload.data;
+    // Claude's "Task notification <description>" row: a synthetic completion echo of a Bash/Task
+    // call that already has its own row, so it only adds a second wrench row for one action.
+    if (data.metadata?.source === "claude_task_notification") return false;
     return (
       data.name !== "ExitPlanMode" && !(data.name === "plan_approval" && data.status === "running")
     );
