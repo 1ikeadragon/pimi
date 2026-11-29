@@ -1,6 +1,7 @@
+import { TasksIcon } from "@/components/icons/tasks-icon";
 // Pimi Android navigation for remote-capable app views. PolyForm-Noncommercial-1.0.0.
 import { usePathname } from "expo-router";
-import { LayoutGrid, ListTodo } from "lucide-react-native";
+import { LayoutGrid } from "lucide-react-native";
 import { UsageIcon } from "@/usage/icon";
 import { useCallback } from "react";
 import { Text, View } from "react-native";
@@ -32,7 +33,7 @@ export function PimiMobileNavigation({ onNavigate }: { onNavigate?: () => void }
     <View style={styles.container} testID="pimi-mobile-navigation">
       <Text style={styles.heading}>Pimi</Text>
       <SidebarHeaderRow
-        icon={ListTodo}
+        icon={TasksIcon}
         label="Tasks"
         onPress={openTasks}
         isActive={pathname === PIMI_TASKS_ROUTE}
