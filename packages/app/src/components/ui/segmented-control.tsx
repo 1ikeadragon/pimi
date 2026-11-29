@@ -274,6 +274,8 @@ const styles = StyleSheet.create((theme) => {
       borderWidth: theme.borderWidth[1],
       borderColor: theme.colors.border,
       ...theme.shadow.sm,
+      // Android draws an elevated view over its later siblings, which would cover the labels.
+      elevation: 0,
     },
     segment: {
       flexDirection: "row",
