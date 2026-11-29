@@ -4,6 +4,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -23,15 +24,16 @@ import { useOverviewSummaryLabel } from "@/tool-calls/detail-level/overview/labe
 import { summarizeToolCalls } from "@/tool-calls/detail-level/overview/model";
 import { OverviewToolCallGroupSheet } from "@/tool-calls/detail-level/overview/sheet";
 import { OverviewToolCallDetails } from "@/tool-calls/detail-level/overview/view";
+import { GrowIn } from "./grow-in";
 import { WorkPanel } from "./panel";
 import {
   AGE_MS,
   AGE_OPACITY,
   claimRevealDelay,
   recordLiveBody,
-  stampSeal,
-  revealEntering,
-  stepEntering,
+  setLiveMounted,
+  REVEAL_MS,
+  STEP_MS,
   stepExiting,
 } from "./motion";
 import { LiveNewestStepContext, LiveWaitingStepContext } from "./peek";
@@ -94,13 +96,11 @@ const AnimatedStep = memo(function AnimatedStep({
   }, [opacity, reduceMotion, target]);
   const ageStyle = useAnimatedStyle(() => ({ opacity: opacity.value }));
   return (
-    <Animated.View
-      style={styles.step}
-      entering={reduceMotion || !animateIn ? undefined : stepEntering}
-      exiting={reduceMotion ? undefined : stepExiting}
-    >
-      <Animated.View style={ageStyle}>{children}</Animated.View>
-    </Animated.View>
+    <GrowIn enabled={animateIn} duration={STEP_MS} opacityDuration={200} rise={6}>
+      <Animated.View style={styles.step} exiting={reduceMotion ? undefined : stepExiting}>
+        <Animated.View style={ageStyle}>{children}</Animated.View>
+      </Animated.View>
+    </GrowIn>
   );
 });
 
@@ -128,10 +128,12 @@ function useAnimatedRows(rows: ReactNode, newestIsFirst: boolean): ReactNode[] {
 
 /** Rows that "Show all" adds fade in and rise, staggered, the first ten only. */
 function RevealStep({ children }: { children: ReactNode }) {
-  const reduceMotion = useReducedMotion();
   const [delay] = useState(() => claimRevealDelay());
-  const entering = useMemo(() => (delay === null ? undefined : revealEntering(delay)), [delay]);
-  return <Animated.View entering={reduceMotion ? undefined : entering}>{children}</Animated.View>;
+  return (
+    <GrowIn enabled={delay !== null} grow={false} duration={REVEAL_MS} delay={delay ?? 0} rise={4}>
+      {children}
+    </GrowIn>
+  );
 }
 
 function revealRows(rows: ReactNode): ReactNode[] {
@@ -172,7 +174,10 @@ export const LiveSteps = memo(function LiveSteps({
     (event: LayoutChangeEvent) => recordLiveBody(runId, event.nativeEvent.layout.height),
     [runId],
   );
-  useEffect(() => () => stampSeal(runId), [runId]);
+  useLayoutEffect(() => {
+    setLiveMounted(runId, true);
+    return () => setLiveMounted(runId, false);
+  }, [runId]);
   return (
     <LiveWaitingStepContext.Provider value={waitingId}>
       <View style={styles.wrap} testID="live-tool-call-steps" onLayout={handleLayout}>

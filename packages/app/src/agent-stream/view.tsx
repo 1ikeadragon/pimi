@@ -31,9 +31,9 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import {
+  REVEAL_MS,
+  STEP_MS,
   claimRevealDelay,
-  revealEntering,
-  stepEntering,
   stepExiting,
 } from "@/agent-stream/work-panel/motion";
 import { ChevronDown } from "lucide-react-native";
@@ -103,6 +103,7 @@ import { createStreamPresentation } from "./presentation";
 import { OverviewToolCallGroupView } from "@/tool-calls/detail-level/overview/view";
 import { LiveSteps, LIVE_WINDOW } from "@/agent-stream/work-panel/live-steps";
 import type { GroupableItem } from "@/tool-calls/detail-level/grouping";
+import { GrowIn } from "@/agent-stream/work-panel/grow-in";
 import { WorkPanel, type PanelPosition } from "@/agent-stream/work-panel/panel";
 import { TurnSummaryLine } from "./turn-collapse/summary-line";
 import { type AgentStreamRenderModel, buildAgentStreamRenderModel } from "./model";
@@ -1908,14 +1909,15 @@ function PermissionCardShell({ children }: { children: ReactNode }) {
   }, [flash]);
   const flashStyle = useAnimatedStyle(() => ({ opacity: flash.value }));
   return (
-    <Animated.View
-      style={permissionContainerStyle}
-      entering={reduceMotion ? undefined : stepEntering}
-      exiting={reduceMotion ? undefined : stepExiting}
-    >
-      {children}
-      <Animated.View pointerEvents="none" style={[permissionStyles.flash, flashStyle]} />
-    </Animated.View>
+    <GrowIn duration={STEP_MS} opacityDuration={180} rise={6}>
+      <Animated.View
+        style={permissionContainerStyle}
+        exiting={reduceMotion ? undefined : stepExiting}
+      >
+        {children}
+        <Animated.View pointerEvents="none" style={[permissionStyles.flash, flashStyle]} />
+      </Animated.View>
+    </GrowIn>
   );
 }
 
@@ -2310,13 +2312,10 @@ function StreamItemWrapper({ gapBelow, turnIndent, children }: StreamItemWrapper
  * later mounts in its final state.
  */
 function RevealRow({ style, children }: { style: StyleProp<ViewStyle>; children: ReactNode }) {
-  const reduceMotion = useReducedMotion();
   const [delay] = useState(() => (isWeb ? claimRevealDelay() : null));
-  const entering = useMemo(() => (delay === null ? undefined : revealEntering(delay)), [delay]);
-  if (delay === null || reduceMotion) return <View style={style}>{children}</View>;
   return (
-    <Animated.View style={style} entering={entering}>
-      {children}
-    </Animated.View>
+    <GrowIn enabled={delay !== null} grow={false} duration={REVEAL_MS} delay={delay ?? 0} rise={4}>
+      <View style={style}>{children}</View>
+    </GrowIn>
   );
 }

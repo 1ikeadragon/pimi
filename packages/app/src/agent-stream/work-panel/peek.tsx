@@ -2,7 +2,8 @@ import { createContext, memo, useContext, useEffect, useMemo, useRef, useState }
 import { Text, View } from "react-native";
 import Animated, { useReducedMotion } from "react-native-reanimated";
 import { StyleSheet } from "react-native-unistyles";
-import { peekEntering, peekExiting } from "./motion";
+import { GrowIn } from "./grow-in";
+import { PEEK_MS, peekExiting } from "./motion";
 import type { ToolCallDetail } from "@pimi/protocol/agent-types";
 import { buildLineDiff, parseUnifiedDiff } from "@/utils/tool-call-parsers";
 
@@ -57,16 +58,14 @@ function tailLines(output: string, count: number): string[] {
 function PeekBox({ children, fade }: { children: React.ReactNode; fade?: "top" | "bottom" }) {
   const reduceMotion = useReducedMotion();
   return (
-    <Animated.View
-      style={styles.box}
-      entering={reduceMotion ? undefined : peekEntering}
-      exiting={reduceMotion ? undefined : peekExiting}
-    >
-      {children}
-      {fade ? (
-        <View pointerEvents="none" style={fade === "top" ? styles.fadeTop : styles.fadeBottom} />
-      ) : null}
-    </Animated.View>
+    <GrowIn duration={PEEK_MS} opacityDelay={60} opacityDuration={140}>
+      <Animated.View style={styles.box} exiting={reduceMotion ? undefined : peekExiting}>
+        {children}
+        {fade ? (
+          <View pointerEvents="none" style={fade === "top" ? styles.fadeTop : styles.fadeBottom} />
+        ) : null}
+      </Animated.View>
+    </GrowIn>
   );
 }
 

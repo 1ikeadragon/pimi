@@ -2,14 +2,26 @@ import { ChevronRight, FileSymlink } from "lucide-react-native";
 import {
   memo,
   useCallback,
+  useEffect,
   useMemo,
   useRef,
   useState,
   type ComponentType,
   type ReactNode,
 } from "react";
-import { Text, View, type GestureResponderEvent } from "react-native";
-import Animated, { useReducedMotion } from "react-native-reanimated";
+import {
+  Text,
+  View,
+  type GestureResponderEvent,
+  type StyleProp,
+  type TextStyle,
+} from "react-native";
+import Animated, {
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { DiffStat } from "@/components/diff-stat";
 import { useRetainedPanelActive } from "@/components/retained-panel";
@@ -20,13 +32,8 @@ import { isNative, isWeb } from "@/constants/platform";
 import { useTranslation } from "@/i18n/use-translation";
 import { ICON_SIZE, type Theme } from "@/styles/theme";
 import { useInWorkPanel } from "@/agent-stream/work-panel/panel";
-import {
-  detailEnteringNative,
-  finishEntering,
-  isFreshReveal,
-  markReveal,
-  peekEntering,
-} from "@/agent-stream/work-panel/motion";
+import { GrowIn } from "@/agent-stream/work-panel/grow-in";
+import { FINISH_MS, PEEK_MS, isFreshReveal, markReveal } from "@/agent-stream/work-panel/motion";
 import { ActivityText } from "./activity-text";
 import { useDetailWheelBlocker } from "./use-detail-wheel-blocker";
 
@@ -112,14 +119,23 @@ const ThemedChevron = withUnistyles(ChevronRight, mutedMapping);
 const ThemedOpenFile = withUnistyles(FileSymlink, mutedMapping);
 const ThemedOpenFileHovered = withUnistyles(FileSymlink, foregroundMapping);
 
+function FadeText({ style, text }: { style: StyleProp<TextStyle>; text: string }) {
+  const opacity = useSharedValue(0.35);
+  useEffect(() => {
+    opacity.value = withTiming(1, { duration: FINISH_MS });
+  }, [opacity]);
+  const animated = useAnimatedStyle(() => ({ opacity: opacity.value }));
+  return (
+    <Animated.Text style={[style, animated]} numberOfLines={1}>
+      {text}
+    </Animated.Text>
+  );
+}
+
 function MetaLabel({ text, failed, fade }: { text: string; failed: boolean; fade: boolean }) {
   const style = [styles.meta, styles.metaText, failed && styles.metaFailed];
   if (fade) {
-    return (
-      <Animated.Text style={style} numberOfLines={1} entering={finishEntering}>
-        {text}
-      </Animated.Text>
-    );
+    return <FadeText style={style} text={text} />;
   }
   return (
     <Text style={style} numberOfLines={1}>
@@ -200,9 +216,9 @@ function RowGlyph({
   if (chevronLeading) return <RowChevron visible expanded={expanded} inGlyph />;
   if (fade) {
     return (
-      <Animated.View entering={finishEntering}>
+      <GrowIn grow={false} duration={FINISH_MS} opacityFrom={0.35}>
         <Glyph size={ICON_SIZE.sm} />
-      </Animated.View>
+      </GrowIn>
     );
   }
   return <Glyph size={ICON_SIZE.sm} />;
@@ -350,7 +366,6 @@ function RowDetails({
   useDetailWheelBlocker({ detailRef, enabled: isWeb });
   const handlePointerEnter = useCallback(() => onHoverChange?.(true), [onHoverChange]);
   const handlePointerLeave = useCallback(() => onHoverChange?.(false), [onHoverChange]);
-  const reduceMotion = useReducedMotion();
   const [opened] = useState(() => isFreshReveal());
   const body = (
     <View
@@ -362,14 +377,16 @@ function RowDetails({
       {children}
     </View>
   );
-  if (!opened || reduceMotion) return body;
   return (
-    <Animated.View
-      entering={isWeb ? peekEntering : detailEnteringNative}
+    <GrowIn
+      enabled={opened}
+      grow={isWeb}
+      duration={PEEK_MS}
+      opacityDuration={isWeb ? 140 : 160}
       style={styles.detailReveal}
     >
       {body}
-    </Animated.View>
+    </GrowIn>
   );
 }
 
