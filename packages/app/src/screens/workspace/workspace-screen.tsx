@@ -237,7 +237,7 @@ import { useWorkspaceTerminals } from "@/screens/workspace/terminals/use-workspa
 import type { TerminalProfile } from "@pimi/protocol/messages";
 import { InstructionsSheet } from "@/instructions/instructions-sheet";
 import {
-  WorkspaceHeaderMenuDesktop,
+  WorkspaceActionsMenuProvider,
   WorkspaceHeaderMenuMobile,
 } from "@/screens/workspace/workspace-header-menu";
 import { PluginHeaderButtons } from "@/plugins";
@@ -563,16 +563,6 @@ interface WorkspaceHeaderTitleBarProps {
   currentBranchName: string | null;
   normalizedServerId: string;
   normalizedWorkspaceId: string;
-  showWorkspaceSetup: boolean;
-  importAgentDisabled: boolean;
-  copyPathDisabled: boolean;
-  instructionsDisabled: boolean;
-  onOpenImportSheet: () => void;
-  onCopyWorkspacePath: () => void;
-  onCopyBranchName: () => void;
-  onOpenSetupTab: () => void;
-  onRenameChat: () => void;
-  onShowInstructions: () => void;
   /** False when the chat's own tab, right beside the header, already carries the title. */
   showTitle?: boolean;
 }
@@ -585,19 +575,8 @@ function WorkspaceHeaderTitleBarBase({
   currentBranchName,
   normalizedServerId,
   normalizedWorkspaceId,
-  showWorkspaceSetup,
-  importAgentDisabled,
-  copyPathDisabled,
-  instructionsDisabled,
-  onOpenImportSheet,
-  onCopyWorkspacePath,
-  onCopyBranchName,
-  onOpenSetupTab,
-  onRenameChat,
-  onShowInstructions,
   showTitle = true,
 }: WorkspaceHeaderTitleBarProps) {
-  const actionsInBar = resolveWorkspaceActionPlacement(useWindowLayout()) === "vertical-bar";
   return (
     <View style={styles.headerTitleContainer}>
       {isLoading ? (
@@ -613,25 +592,6 @@ function WorkspaceHeaderTitleBarBase({
             branch={currentBranchName}
             serverId={normalizedServerId}
             workspaceId={normalizedWorkspaceId}
-          />
-        </View>
-      )}
-      {actionsInBar ? null : (
-        <View style={styles.compactHeaderMenuCluster}>
-          <WorkspaceHeaderMenuDesktop
-            serverId={normalizedServerId}
-            workspaceId={normalizedWorkspaceId}
-            currentBranchName={currentBranchName}
-            showWorkspaceSetup={showWorkspaceSetup}
-            importAgentDisabled={importAgentDisabled}
-            copyPathDisabled={copyPathDisabled}
-            instructionsDisabled={instructionsDisabled}
-            onOpenImportSheet={onOpenImportSheet}
-            onCopyWorkspacePath={onCopyWorkspacePath}
-            onCopyBranchName={onCopyBranchName}
-            onOpenSetupTab={onOpenSetupTab}
-            onRenameChat={onRenameChat}
-            onShowInstructions={onShowInstructions}
           />
         </View>
       )}
@@ -3456,33 +3416,13 @@ function WorkspaceScreenContent({
         currentBranchName={currentBranchName}
         normalizedServerId={normalizedServerId}
         normalizedWorkspaceId={normalizedWorkspaceId}
-        showWorkspaceSetup={showWorkspaceSetup}
-        importAgentDisabled={!canOpenImportSheet}
-        copyPathDisabled={!workspaceDirectory}
-        instructionsDisabled={focusedPaneAgentId === null}
-        onOpenImportSheet={openImportSheet}
-        onCopyWorkspacePath={handleCopyWorkspacePath}
-        onCopyBranchName={handleCopyBranchName}
-        onOpenSetupTab={handleOpenSetupTab}
-        onRenameChat={handleOpenRenameChat}
-        onShowInstructions={handleShowInstructions}
       />
     ),
     [
-      canOpenImportSheet,
       currentBranchName,
-      handleCopyBranchName,
-      handleCopyWorkspacePath,
-      handleOpenSetupTab,
-      handleOpenRenameChat,
-      handleShowInstructions,
-      focusedPaneAgentId,
       isWorkspaceHeaderLoading,
       normalizedServerId,
       normalizedWorkspaceId,
-      openImportSheet,
-      showWorkspaceSetup,
-      workspaceDirectory,
       workspaceHeaderSubtitle,
       workspaceHeaderTitle,
       isWorkspaceHeaderSubtitleDistinct,
@@ -3973,6 +3913,26 @@ function WorkspaceScreenContent({
       openMarkdownOutsideDirectory,
     ],
   );
+  const workspaceBody = (
+    <WorkspaceActionsMenuProvider
+      serverId={normalizedServerId}
+      workspaceId={normalizedWorkspaceId}
+      currentBranchName={currentBranchName}
+      showWorkspaceSetup={showWorkspaceSetup}
+      importAgentDisabled={!canOpenImportSheet}
+      copyPathDisabled={!workspaceDirectory}
+      instructionsDisabled={focusedPaneAgentId === null}
+      onOpenImportSheet={openImportSheet}
+      onCopyWorkspacePath={handleCopyWorkspacePath}
+      onCopyBranchName={handleCopyBranchName}
+      onOpenSetupTab={handleOpenSetupTab}
+      onRenameChat={handleOpenRenameChat}
+      onShowInstructions={handleShowInstructions}
+    >
+      {workspaceCenterColumn}
+      {sharedExplorer}
+    </WorkspaceActionsMenuProvider>
+  );
   useEffect(() => {
     if (!isRouteFocused) markdownPathOpener.cancel();
     return () => markdownPathOpener.cancel();
@@ -4018,8 +3978,7 @@ function WorkspaceScreenContent({
               onSplitPane={handleSplitPane}
             >
               {ideWorkspaceTitlebar}
-              {workspaceCenterColumn}
-              {sharedExplorer}
+              {workspaceBody}
             </WorkspaceTabDragScope>
           </FloatingPanelPortalHostNameProvider>
           <FloatingPanelPortalHost name={workspaceFloatingPanelPortalHostName} />
