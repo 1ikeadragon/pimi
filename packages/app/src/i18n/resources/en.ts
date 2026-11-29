@@ -1038,6 +1038,7 @@ export const en = {
         retry: "Retry",
         refresh: "Refresh files",
         refreshing: "Refreshing files",
+        collapseAll: "Collapse all folders",
         hideHiddenFiles: "Hide hidden files",
         showHiddenFiles: "Show hidden files",
       },
@@ -2290,6 +2291,11 @@ export const en = {
           "Kept a pimi command that Pimi didn't install. Remove it yourself to uninstall it.",
       },
     },
+  },
+  ideWorkbench: {
+    explorer: "Explorer",
+    search: "Search",
+    sourceControl: "Source Control",
   },
   ideMode: {
     openInIde: "Open in IDE",

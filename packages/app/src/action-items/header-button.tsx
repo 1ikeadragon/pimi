@@ -7,12 +7,16 @@ import { ToolbarButton } from "@/components/ui/pane-content-toolbar";
 import { useDaemonConfig } from "@/hooks/use-daemon-config";
 import { useTranslation } from "@/i18n/use-translation";
 import type { Theme } from "@/styles/theme";
+import { usePimiWorkbenchMode } from "@/desktop/use-pimi-workbench";
+import { useActionItemsPreferences } from "@/action-items/preferences";
 import { openExplorerSidebarView } from "@/workspace-tabs/explorer-sidebar";
 
 const ThemedActionItemsIcon = withUnistyles(ActionItemsIcon);
 const mutedMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
 
-/** Opens the Explorer on the Action items tab. Hidden while the feature is off for the host. */
+/**
+ * Opens the Explorer on the Action items tab; in IDE Mode, which keeps the sidebar for files, it
+ * opens the card over the chat instead. Hidden while the feature is off for the host. */
 export function ActionItemsHeaderButton({
   serverId,
   workspaceKey,
@@ -24,9 +28,14 @@ export function ActionItemsHeaderButton({
 }) {
   const { t } = useTranslation();
   const { config } = useDaemonConfig(serverId);
+  const ide = usePimiWorkbenchMode(workspaceKey) === "editor";
   const handlePress = useCallback(() => {
+    if (ide) {
+      useActionItemsPreferences.getState().setCollapsed(false);
+      return;
+    }
     openExplorerSidebarView({ isCompact: false, workspaceKey, view: "actionItems" });
-  }, [workspaceKey]);
+  }, [ide, workspaceKey]);
   const featureOff = config?.metadataGeneration.actionItems === false;
   const model = useActionItems({ serverId, agentId, active: !featureOff });
   const items = model.state?.agentId === agentId ? model.state.items : [];
