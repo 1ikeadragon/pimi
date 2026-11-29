@@ -1,4 +1,5 @@
-import { ChevronsDownUp, ListChecks, Pin } from "lucide-react-native";
+import { ActionItemsIcon } from "@/components/icons/action-items-icon";
+import { ChevronsDownUp, Pin } from "lucide-react-native";
 import { useCallback, useEffect, useRef, type ReactElement } from "react";
 import { Text, View, type PressableStateCallbackType } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
@@ -24,7 +25,7 @@ import { buildDeterministicWorkspaceTabId } from "@/workspace-tabs/identity";
 import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
 
 const ACTION_ITEMS_TAB_ID = buildDeterministicWorkspaceTabId({ kind: "action_items" });
-const ThemedListChecks = withUnistyles(ListChecks);
+const ThemedActionItemsIcon = withUnistyles(ActionItemsIcon);
 const ThemedPin = withUnistyles(Pin);
 const ThemedCollapse = withUnistyles(ChevronsDownUp);
 const mutedMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
@@ -196,7 +197,7 @@ function Pill({
         accessibilityLabel={t("actionItems.pillLabel", { count: openCount })}
         testID="action-items-pill"
       >
-        <ThemedListChecks size={14} uniProps={mutedMapping} />
+        <ThemedActionItemsIcon size={14} uniProps={mutedMapping} />
         <Text style={styles.pillText}>{openCount}</Text>
       </PressHighlight>
     </View>

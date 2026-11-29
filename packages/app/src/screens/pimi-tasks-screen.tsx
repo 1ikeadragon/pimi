@@ -1,5 +1,6 @@
+import { TasksIcon } from "@/components/icons/tasks-icon";
 import { useIsFocused } from "expo-router/react-navigation";
-import { ListChecks, Plus } from "lucide-react-native";
+import { Plus } from "lucide-react-native";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import {
   ScrollView,
@@ -31,7 +32,7 @@ import { useTasksViewStore } from "@/tasks/tasks-view-store";
 import { useChatDirectory, type TaskChatDirectory } from "@/tasks/use-chat-directory";
 import { toErrorMessage } from "@/utils/error-messages";
 
-const ThemedListChecks = withUnistyles(ListChecks);
+const ThemedTasksIcon = withUnistyles(TasksIcon);
 const mutedMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
 
 const EMPTY_TASKS: AggregatedTask[] = [];
@@ -198,7 +199,7 @@ function TasksEmpty({ onNew }: { onNew: () => void }): ReactElement {
   return (
     <View style={styles.centered}>
       <View style={styles.emptyState} testID="tasks-empty">
-        <ThemedListChecks size={24} uniProps={mutedMapping} />
+        <ThemedTasksIcon size={24} uniProps={mutedMapping} />
         <View style={styles.emptyText}>
           <Text style={styles.emptyTitle}>{t("tasks.empty.title")}</Text>
           <Text style={styles.emptyDescription}>{t("tasks.empty.description")}</Text>

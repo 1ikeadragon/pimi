@@ -1,3 +1,4 @@
+import { TasksIcon } from "@/components/icons/tasks-icon";
 // Pimi. PolyForm-Noncommercial-1.0.0.
 import { useCallback, useEffect, useMemo, type ReactNode } from "react";
 import { router, useGlobalSearchParams, usePathname } from "expo-router";
@@ -8,7 +9,6 @@ import {
   FileDiff,
   IdCard,
   LayoutGrid,
-  ListTodo,
   MessageSquare,
   NotebookText,
   PanelLeftOpen,
@@ -378,7 +378,7 @@ export function PimiWorkspaceNavigation({
   const workDestinations = [
     {
       label: "Tasks",
-      icon: ListTodo,
+      icon: TasksIcon,
       onPress: showTasks,
       active: !section && inTasks,
     },

@@ -1,4 +1,4 @@
-import { ListChecks } from "lucide-react-native";
+import { ActionItemsIcon } from "@/components/icons/action-items-icon";
 import { useCallback } from "react";
 import { withUnistyles } from "react-native-unistyles";
 import { ToolbarButton } from "@/components/ui/pane-content-toolbar";
@@ -7,7 +7,7 @@ import { useTranslation } from "@/i18n/use-translation";
 import type { Theme } from "@/styles/theme";
 import { openExplorerSidebarView } from "@/workspace-tabs/explorer-sidebar";
 
-const ThemedListChecks = withUnistyles(ListChecks);
+const ThemedActionItemsIcon = withUnistyles(ActionItemsIcon);
 const mutedMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
 
 /** Opens the Explorer on the Action items tab. Hidden while the feature is off for the host. */
@@ -30,7 +30,7 @@ export function ActionItemsHeaderButton({
       onPress={handlePress}
       testID="workspace-action-items-button"
     >
-      <ThemedListChecks size={16} uniProps={mutedMapping} />
+      <ThemedActionItemsIcon size={16} uniProps={mutedMapping} />
     </ToolbarButton>
   );
 }
