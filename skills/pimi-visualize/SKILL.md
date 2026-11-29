@@ -7,18 +7,22 @@ description: Formats of the blocks Pimi chat renders inline in a reply - pimi-ve
 
 Pimi chat renders these fenced code blocks inline in a reply. Pick the first block in this list that fits.
 
-1. pimi-view for any diagram or layout: a flow, steps, a state machine, a decision tree, a sequence of calls, how a repo is organised, what runs where, metrics, progress.
+1. pimi-view for any diagram (flow, steps, state machine, decision tree, sequence of calls, repo tree, what runs where) and a row of numbers or progress bars.
 2. pimi-vega for charts of numbers: line, bar, area, scatter, pie.
 3. pimi-html only when the reader must click, type, or drag.
-4. mermaid only when none of the above can draw it.
+4. mermaid only for a diagram pimi-view has no node for: a gantt chart, an ER diagram, a class diagram.
 Pimi draws the first two in its own colors, fonts, and light and dark themes, at a readable size on a phone. Mermaid text comes out small.
 
-Hard rules: one idea per block. At most 12 boxes in a flow; split bigger ones into two blocks. At most 6 colors in a chart. Label both axes. Name boxes with the real names from the code. Give every flow edge a label of at most 3 words that says what moves along it; put longer notes in the box detail. Leave out direction on a flow, except "down" for a decision tree: Pimi picks the direction that fits the width. Never set colors, fonts, or sizes. Write plain text in every label.
+Hard rules:
+- Flows: at most 12 boxes; split a bigger one into two blocks. Name boxes with the real names from the code. Give every edge a label of at most 3 words that says what moves along it. A label over 28 characters is cut off, and a phone cuts sooner, so put longer notes in the box detail.
+- Sequences: at most 5 participants. A phone gives each one about 60 px, room for one short word.
+- Charts: at most 6 series. Label both axes.
+- All blocks: One diagram or one chart per block. Never set colors, fonts, or sizes. Write plain text in every label.
 
-Which view to use:
+Which view to use (the full list of nodes is below):
 - Flow (what happens, step by step): a flow with kind on each box. Use "user", "agent", "service", "data", "code" so the boxes get icons and colors.
-- Decision tree or logic: a flow with direction down. Use kind decision for each question box, and label each edge from it yes or no.
-- Repo explainer (files, modules, entry points): a tree. Put what each item is for in detail. Use a flow with edges only when the point is which package depends on which.
+- Decision tree or logic: a flow with direction "down". Use kind decision for each question box, and label each edge from it yes or no.
+- Repo explainer (files, modules, entry points): for a repo or folder layout use a tree. Put what each item is for in detail. Use a flow with edges only when the point is which package depends on which.
 - Infra or architecture (services, queues, databases, networks): a flow with lanes. One lane per place something runs (phone, your machine, cloud). Edges that cross lanes are the network calls.
 - Calls between things over time: a sequence.
 
@@ -30,7 +34,7 @@ pimi-view: JSON {"title", "root", optional "id"} where root is a node. Each node
 - progress: label, value, max; optional tone
 - text: content; optional tone, emphasis "normal", "strong" or "subtle"
 - badge: label; optional tone
-- flow: nodes [{id, label, optional detail, lane, kind, tone}], edges [{from, to, optional label}] naming node ids; optional direction "right" or "down" (kept as written; when omitted Pimi picks one from the shape of the graph), lanes [{id, label}]. A kind is one of step, user, agent, service, data, file, queue, tool, code, external, secret, decision. Cycles are allowed; an edge from a node to itself is not
+- flow: nodes [{id, label, optional detail, lane, kind, tone}], edges [{from, to, optional label}] naming node ids; optional direction "down" (only for a decision tree; otherwise leave it out and Pimi picks the one that fits the width), lanes [{id, label}]. A kind is one of step, user, agent, service, data, file, queue, tool, code, external, secret, decision. Cycles are allowed; an edge from a node to itself is not
 - tree: items [{label, optional detail, kind, children}] nested as deep as needed: a folder or module tree. A kind is one of step, user, agent, service, data, file, queue, tool, code, external, secret, decision
 - sequence: participants [{id, label}] in column order, steps in time order. A step is a message {from, to, label, optional reply (true draws a dashed return arrow), tone}, a note {note}, or a group {group, steps}: a labelled frame around a loop, an optional part, or one branch of an alternative. from and to name participant ids and may be the same participant
 A tone is one of neutral, positive, negative, warning. Every text field is plain text: no Markdown, HTML, links, images, or colors. Pimi lays out flows and sequences itself. Put several nodes in a stack, grid, or section to show a diagram next to its numbers.
@@ -46,11 +50,11 @@ Repo tree example:
 ```
 Decision tree example:
 ```pimi-view
-{"title":"Is this argument an option?","root":{"type":"flow","direction":"down","nodes":[{"id":"a","label":"Next argument","kind":"step"},{"id":"b","label":"Starts with a dash?","kind":"decision"},{"id":"c","label":"Known option?","kind":"decision"},{"id":"d","label":"Parse the option","kind":"code","tone":"positive"},{"id":"e","label":"Unknown option error","tone":"negative"},{"id":"f","label":"Keep as a plain argument","kind":"step"}],"edges":[{"from":"a","to":"b"},{"from":"b","to":"c","label":"yes"},{"from":"b","to":"f","label":"no"},{"from":"c","to":"d","label":"yes"},{"from":"c","to":"e","label":"no"}]}}
+{"title":"Is this argument an option?","root":{"type":"flow","direction":"down","nodes":[{"id":"a","label":"Next argument","kind":"step"},{"id":"b","label":"Starts with a dash?","kind":"decision"},{"id":"c","label":"Known option?","kind":"decision"},{"id":"d","label":"Parse the option","kind":"code","tone":"positive"},{"id":"e","label":"Unknown option error","tone":"negative"},{"id":"f","label":"Keep as a plain argument","kind":"step"}],"edges":[{"from":"a","to":"b","label":"check"},{"from":"b","to":"c","label":"yes"},{"from":"b","to":"f","label":"no"},{"from":"c","to":"d","label":"yes"},{"from":"c","to":"e","label":"no"}]}}
 ```
 Infra example (lanes):
 ```pimi-view
-{"title":"What runs where","root":{"type":"flow","lanes":[{"id":"dev","label":"Your machine"},{"id":"cloud","label":"Cloud"}],"nodes":[{"id":"app","label":"Desktop app","kind":"user","lane":"dev"},{"id":"daemon","label":"Daemon","detail":"port 6767","kind":"service","lane":"dev"},{"id":"relay","label":"Relay","detail":"encrypted bytes only","kind":"service","lane":"cloud"},{"id":"queue","label":"Push queue","kind":"queue","lane":"cloud"}],"edges":[{"from":"app","to":"daemon","label":"WebSocket"},{"from":"daemon","to":"relay","label":"outbound TLS"},{"from":"relay","to":"queue"}]}}
+{"title":"What runs where","root":{"type":"flow","lanes":[{"id":"dev","label":"Your machine"},{"id":"cloud","label":"Cloud"}],"nodes":[{"id":"app","label":"Desktop app","kind":"user","lane":"dev"},{"id":"daemon","label":"Daemon","detail":"port 6767","kind":"service","lane":"dev"},{"id":"relay","label":"Relay","detail":"encrypted bytes only","kind":"service","lane":"cloud"},{"id":"queue","label":"Push queue","kind":"queue","lane":"cloud"}],"edges":[{"from":"app","to":"daemon","label":"WebSocket"},{"from":"daemon","to":"relay","label":"outbound TLS"},{"from":"relay","to":"queue","label":"wake request"}]}}
 ```
 Sequence example:
 ```pimi-view
