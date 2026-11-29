@@ -84,7 +84,7 @@ export function createMarkdownStyles(
         fontSize: theme.fontSize.code,
         backgroundColor: theme.colors.surface1,
         borderColor: theme.colors.border,
-        borderRadius: 8,
+        borderRadius: theme.skin.radius.code,
         padding: 12,
       },
       table: {
@@ -108,7 +108,7 @@ export function createMarkdownStyles(
         borderColor: theme.colors.foregroundMuted,
       },
       inlineImage: { size: paragraph.lineHeight },
-      image: { ...block, height: 320, resizeMode: "contain", borderRadius: 8 },
+      image: { ...block, height: 320, resizeMode: "contain", borderRadius: theme.skin.radius.code },
       thematicBreak: { ...block, color: theme.colors.border, height: 1 },
     },
   };

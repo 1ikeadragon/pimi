@@ -377,7 +377,7 @@ const styles = StyleSheet.create((theme) => ({
   radio: {
     width: 14,
     height: 14,
-    borderRadius: 7,
+    borderRadius: theme.borderRadius.full,
     borderWidth: 1,
     borderColor: theme.colors.borderAccent,
   },

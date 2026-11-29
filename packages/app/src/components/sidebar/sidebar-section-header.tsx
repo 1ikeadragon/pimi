@@ -7,6 +7,7 @@ import { useIsCompactFormFactor } from "@/constants/layout";
 import { isNative } from "@/constants/platform";
 import { density } from "@/styles/density";
 
+import { labelCase } from "@/styles/label";
 /** A sidebar section label such as "Pinned" or "Workspaces". A section with `onToggle`
  * collapses from its title; children sit at the trailing edge as its actions. */
 export function SidebarSectionHeader({
@@ -106,6 +107,7 @@ const styles = StyleSheet.create((theme) => ({
     color: theme.colors.foregroundMuted,
     fontSize: theme.fontSize.sm,
     fontWeight: theme.fontWeight.normal,
+    ...labelCase(theme),
   },
   actions: {
     flexDirection: "row",

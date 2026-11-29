@@ -110,6 +110,7 @@ import { useChatContentSearch } from "@/chat-search/use-chat-content-search";
 import { ChatHitSnippet } from "@/chat-search/chat-hit-snippet";
 import { useProviderIcon } from "@/components/provider-icons";
 
+import { skinRadius } from "@/styles/skin";
 const ThemedBottomSheetTextInput = withUnistyles(TextInput, (theme) => ({
   placeholderTextColor: theme.colors.foregroundMuted,
 }));
@@ -1483,7 +1484,7 @@ const styles = StyleSheet.create((theme) => ({
     maxHeight: "80%",
     borderWidth: 1,
     borderColor: theme.colors.border,
-    borderRadius: 12,
+    borderRadius: skinRadius(theme, 12),
     overflow: "hidden",
     backgroundColor: theme.colors.surfaceRaised,
     ...theme.shadow.lg,
@@ -1561,7 +1562,7 @@ const styles = StyleSheet.create((theme) => ({
     backgroundColor: theme.colors.border,
   },
   row: { paddingHorizontal: theme.spacing[4], justifyContent: "center" },
-  activeRow: { backgroundColor: theme.colors.surface2, borderRadius: 7 },
+  activeRow: { backgroundColor: theme.colors.surface2, borderRadius: skinRadius(theme, 7) },
   rowContent: {
     flexDirection: "row",
     alignItems: "center",

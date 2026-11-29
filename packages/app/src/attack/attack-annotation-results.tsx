@@ -75,7 +75,7 @@ const styles = StyleSheet.create((theme) => ({
     borderColor: theme.colors.border,
     backgroundColor: theme.colors.surface1,
   },
-  dot: { width: 8, height: 8, borderRadius: 4, marginTop: 5 },
+  dot: { width: 8, height: 8, borderRadius: theme.borderRadius.full, marginTop: 5 },
   body: { flex: 1, minWidth: 0, gap: 2 },
   label: { color: theme.colors.foreground, fontSize: theme.fontSize.sm },
   status: { color: theme.colors.foregroundMuted, fontSize: theme.fontSize.sm },

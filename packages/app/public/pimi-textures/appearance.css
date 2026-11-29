@@ -1,3 +1,17 @@
+/* The 8-bit skin's chrome font. Pixelify Sans, SIL Open Font License 1.1 (pimi-fonts/PIXELIFY-SANS-OFL.txt). */
+@font-face {
+  font-family: "Pixelify Sans";
+  font-weight: 400;
+  font-display: swap;
+  src: url("/pimi-fonts/pixelify-sans-400.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Pixelify Sans";
+  font-weight: 500 700;
+  font-display: swap;
+  src: url("/pimi-fonts/pixelify-sans-700.woff2") format("woff2");
+}
+
 /* Shared by Pimi's desktop shell and its loopback workspace. */
 :root[data-appearance] {
   --pimi-ink: url("/pimi-textures/blush.svg");

@@ -12,6 +12,8 @@ export const CONSOLE_CSP = [
   // data: attack screenshots and project icons, blob: workspace images and attachments,
   // http(s): browser-tab favicons.
   "img-src 'self' data: blob: http: https:",
+  // The 8-bit skin's bundled font (public/pimi-fonts).
+  "font-src 'self'",
   // The Tide video backdrop and plugin theme videos.
   "media-src 'self' blob:",
   // ws: and wss: are user-entered hosts and relays; raw.githubusercontent.com is the changelog;

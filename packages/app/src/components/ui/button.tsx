@@ -21,7 +21,7 @@ import type {
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { createControlGeometry } from "@/components/ui/control-geometry";
 import type { Theme } from "@/styles/theme";
-import { PRESS_CLASS_NAME, PRESS_SCALE } from "@/styles/motion";
+import { BUTTON_CLASS_NAME, PRESS_CLASS_NAME, SOLID_BUTTON_CLASS_NAME } from "@/styles/motion";
 import { isNative } from "@/constants/platform";
 
 /** `xs` is for chips and in-row actions, `sm` for bars and cards, `md` for forms and dialogs. */
@@ -94,9 +94,10 @@ const styles = StyleSheet.create((theme) => {
       justifyContent: "center",
       gap: 6,
       borderRadius: theme.borderRadius.lg,
-      borderWidth: 1,
+      borderWidth: theme.skin.border.control,
       borderColor: "transparent",
-      _web: { _classNames: PRESS_CLASS_NAME },
+      borderStyle: theme.skin.dashed ? "dashed" : "solid",
+      _web: { _classNames: [PRESS_CLASS_NAME, BUTTON_CLASS_NAME] },
     },
     xs: { ...geometry.buttonXs },
     md: { ...geometry.buttonMd },
@@ -107,11 +108,13 @@ const styles = StyleSheet.create((theme) => {
     primary: {
       backgroundColor: theme.colors.foreground,
       borderColor: theme.colors.foreground,
+      _web: { _classNames: SOLID_BUTTON_CLASS_NAME },
     },
     primaryHovered: { opacity: 0.9 },
     accent: {
       backgroundColor: theme.colors.accent,
       borderColor: theme.colors.accent,
+      _web: { _classNames: SOLID_BUTTON_CLASS_NAME },
     },
     accentHovered: {
       backgroundColor: theme.colors.accentBright,
@@ -136,10 +139,13 @@ const styles = StyleSheet.create((theme) => {
       opacity: 0.85,
     },
     pressedWeb: {
-      transform: [{ scale: PRESS_SCALE }],
+      transform: [{ scale: theme.skin.pressScale }, { translateY: theme.skin.pressOffset }],
     },
     pressedGhostWeb: {
-      transform: [{ scale: 0.96 }],
+      transform: [
+        { scale: theme.skin.pressScale < 1 ? theme.skin.pressScale - 0.01 : 1 },
+        { translateY: theme.skin.pressOffset },
+      ],
     },
     disabled: {
       opacity: theme.opacity[50],
@@ -148,6 +154,8 @@ const styles = StyleSheet.create((theme) => {
       color: theme.colors.foreground,
       ...geometry.buttonTextMd,
       fontWeight: theme.fontWeight.medium,
+      textTransform: theme.skin.labelUpper ? "uppercase" : "none",
+      letterSpacing: theme.skin.labelUpper ? theme.skin.labelTracking : 0,
     },
     textSm: {
       ...geometry.buttonTextSm,

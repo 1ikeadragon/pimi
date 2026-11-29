@@ -5,6 +5,7 @@ import { StyleSheet } from "react-native-unistyles";
 import type { UsageBreakdownRow } from "@pimi/protocol/messages";
 import { formatTokens, timezoneOffsetMinutes } from "./format";
 
+import { skinRadius } from "@/styles/skin";
 const DAY_MS = 86_400_000;
 const CELL = 12;
 const GAP = 3;
@@ -253,7 +254,7 @@ const styles = StyleSheet.create((theme) => ({
     left: 0,
     width: MONTH_LABEL_WIDTH,
   },
-  cell: { width: CELL, height: CELL, borderRadius: 2 },
+  cell: { width: CELL, height: CELL, borderRadius: skinRadius(theme, 2) },
   future: { backgroundColor: "transparent" },
   legend: {
     flexDirection: "row",

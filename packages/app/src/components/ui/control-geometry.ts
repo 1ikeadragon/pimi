@@ -1,4 +1,5 @@
 import type { StyleProp, ViewStyle } from "react-native";
+import { skinRadius } from "@/styles/skin";
 import { ICON_SIZE, ICON_STROKE_WIDTH, ICON_STROKE_WIDTH_LARGE, type Theme } from "@/styles/theme";
 import {
   bySizing,
@@ -389,7 +390,7 @@ export function resolveControlInteractionStyles(
 }
 
 export function createControlGeometry(theme: Theme) {
-  const controlBorderWidth = theme.borderWidth[1];
+  const controlBorderWidth = theme.skin.border.control;
   const fieldTextSmLineHeight = fieldLineHeight(theme.fontSize.sm);
   const fieldTextMdLineHeight = fieldLineHeight(theme.fontSize.base);
   const fieldControlSm = {
@@ -423,17 +424,17 @@ export function createControlGeometry(theme: Theme) {
     buttonXs: {
       minHeight: BUTTON_XS_HEIGHT,
       paddingHorizontal: 8,
-      borderRadius: 6,
+      borderRadius: theme.skin.radius.buttonXs,
     },
     buttonSm: {
       minHeight: CONTROL_HEIGHTS.sm,
       paddingHorizontal: 10,
-      borderRadius: 7,
+      borderRadius: theme.skin.radius.buttonSm,
     },
     buttonMd: {
       minHeight: CONTROL_HEIGHTS.md,
       paddingHorizontal: 12,
-      borderRadius: 8,
+      borderRadius: theme.skin.radius.buttonMd,
     },
     // A button with only an icon is a square of its size's height.
     buttonIconOnlyXs: { width: BUTTON_XS_HEIGHT, paddingHorizontal: 0 },
@@ -494,12 +495,12 @@ export function createControlGeometry(theme: Theme) {
     segmentedSegmentSm: {
       minHeight: mapLayout(SEGMENTED_HEIGHTS.sm, (height) => height - SEGMENTED_INSET * 2),
       paddingHorizontal: theme.spacing[2],
-      borderRadius: 5,
+      borderRadius: skinRadius(theme, 5),
     },
     segmentedSegmentMd: {
       minHeight: mapLayout(SEGMENTED_HEIGHTS.md, (height) => height - SEGMENTED_INSET * 2),
       paddingHorizontal: theme.spacing[3],
-      borderRadius: 5,
+      borderRadius: skinRadius(theme, 5),
     },
     segmentedLabelSm: {
       fontSize: theme.fontSize.sm - 1,

@@ -20,6 +20,7 @@ import {
 import { useContributedThemes } from "./provider";
 import { isPimiAndroid } from "@/utils/pimi-mobile";
 
+import { skinRadius } from "@/styles/skin";
 type BuiltInThemePreference = Exclude<AppSettings["theme"], typeof PLUGIN_THEME_PREFERENCE>;
 
 // System leads the grid because it is the default.
@@ -469,13 +470,13 @@ const styles = StyleSheet.create((theme) => ({
   },
   previewLine: {
     height: 4,
-    borderRadius: 2,
+    borderRadius: theme.borderRadius.full,
     opacity: 0.6,
   },
   previewTitle: {
     width: "55%",
     height: 5,
-    borderRadius: 2,
+    borderRadius: skinRadius(theme, 2),
   },
   sidebarLineWide: { width: "100%" },
   sidebarLineNarrow: { width: "60%" },
@@ -487,7 +488,7 @@ const styles = StyleSheet.create((theme) => ({
     alignSelf: "flex-end",
     width: "45%",
     height: 10,
-    borderRadius: 5,
+    borderRadius: theme.borderRadius.full,
   },
   systemDarkHalf: {
     position: "absolute",

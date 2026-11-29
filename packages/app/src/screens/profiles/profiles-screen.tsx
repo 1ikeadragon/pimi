@@ -19,6 +19,7 @@ import { useHostRuntimeIsConnected, useHosts } from "@/runtime/host-runtime";
 import { buildProfileEditorRoute } from "@/utils/host-routes";
 import { profileUsageKey, useProfileUsage, type ProfileUsage } from "./use-profile-usage";
 
+import { skinRadius } from "@/styles/skin";
 export function ProfilesScreen(): ReactElement {
   const isFocused = useIsFocused();
   if (!isFocused) {
@@ -283,7 +284,7 @@ const styles = StyleSheet.create((theme) => ({
     gap: theme.spacing[3],
     height: 44,
     paddingHorizontal: theme.spacing[3],
-    borderRadius: 7,
+    borderRadius: skinRadius(theme, 7),
   },
   cardHovered: {
     backgroundColor: theme.colors.surface2,
@@ -301,7 +302,7 @@ const styles = StyleSheet.create((theme) => ({
     paddingHorizontal: 6,
     height: 20,
     justifyContent: "center",
-    borderRadius: 5,
+    borderRadius: skinRadius(theme, 5),
     backgroundColor: theme.colors.surface3,
   },
   tagText: {

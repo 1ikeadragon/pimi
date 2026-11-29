@@ -104,6 +104,7 @@ import { SidebarAgentListSkeleton } from "./sidebar-agent-list-skeleton";
 import { SidebarCalloutSlot } from "./sidebar-callout-slot";
 import { SidebarWorkspaceList } from "./sidebar-workspace-list";
 
+import { skinRadius } from "@/styles/skin";
 type SidebarTheme = ReturnType<typeof useUnistyles>["theme"];
 
 /** The footer icon line's inset; the overflow layout counts it as space the buttons can't use. */
@@ -1185,7 +1186,7 @@ const styles = StyleSheet.create((theme) => ({
   pimiSidebarInset: {
     marginHorizontal: 6,
     marginBottom: 8,
-    borderRadius: 14,
+    borderRadius: skinRadius(theme, 14),
     borderWidth: 1,
     borderColor: theme.colors.border,
     backgroundColor: theme.colors.surfaceSidebar,

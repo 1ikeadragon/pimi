@@ -53,6 +53,7 @@ import type { Theme } from "@/styles/theme";
 import { inlineUnistylesStyle } from "@/styles/unistyles-inline-style";
 import { useCanvasDragConnect, type CanvasDragLine } from "./automation-canvas-input";
 
+import { skinRadius } from "@/styles/skin";
 // Module-scope themed icons so menu `leading` props are stable elements.
 const ThemedBot = withUnistyles(Bot);
 const ThemedSplit = withUnistyles(Split);
@@ -727,7 +728,7 @@ const styles = StyleSheet.create((theme) => {
       height: NODE_HEIGHT,
       flexDirection: "row",
       overflow: "hidden",
-      borderRadius: 8,
+      borderRadius: skinRadius(theme, 8),
       borderWidth: 1.5,
       backgroundColor: theme.colors.surface1,
     },

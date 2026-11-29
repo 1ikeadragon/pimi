@@ -351,7 +351,12 @@ const styles = StyleSheet.create((theme) => ({
   toolRow: { gap: theme.spacing[1] },
   toolHead: { flexDirection: "row", justifyContent: "space-between", gap: theme.spacing[3] },
   toolName: { flexShrink: 1, color: theme.colors.foreground, fontSize: theme.fontSize.sm },
-  track: { height: 6, borderRadius: 3, backgroundColor: theme.colors.surface3, overflow: "hidden" },
+  track: {
+    height: 6,
+    borderRadius: theme.borderRadius.full,
+    backgroundColor: theme.colors.surface3,
+    overflow: "hidden",
+  },
   fill: {
     height: "100%",
     borderRadius: theme.borderRadius.full,

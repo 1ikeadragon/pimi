@@ -59,6 +59,7 @@ import { useTranslation } from "@/i18n/use-translation";
 import type { Theme } from "@/styles/theme";
 import { formatTokens, formatUsd } from "@/usage/overview/format";
 
+import { skinRadius } from "@/styles/skin";
 const ThemedKebab = withUnistyles(MoreVertical);
 const ThemedPencil = withUnistyles(Pencil);
 const ThemedListPlus = withUnistyles(ListPlus);
@@ -748,7 +749,7 @@ const styles = StyleSheet.create((theme) => ({
   add: {
     marginHorizontal: 10,
     marginBottom: 6,
-    borderRadius: 7,
+    borderRadius: skinRadius(theme, 7),
     borderWidth: 1,
     borderColor: theme.colors.border,
     backgroundColor: theme.colors.surface2,

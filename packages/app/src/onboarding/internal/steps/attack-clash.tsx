@@ -139,7 +139,7 @@ const styles = StyleSheet.create((theme) => ({
     position: "absolute",
     width: 6,
     height: 6,
-    borderRadius: 3,
+    borderRadius: theme.borderRadius.full,
     backgroundColor: theme.colors.accent,
     opacity: 0,
   },

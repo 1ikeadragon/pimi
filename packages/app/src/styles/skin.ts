@@ -363,6 +363,7 @@ export interface SkinTokens {
   labelUpper: number;
   labelSmallCaps: number;
   labelTracking: number;
+  pressScale: number;
   pressOffset: number;
 }
 
@@ -394,6 +395,7 @@ export function skinTokens(skin: Skin): SkinTokens {
     labelUpper: skin.type.labelCase === "upper" ? 1 : 0,
     labelSmallCaps: skin.type.labelCase === "small-caps" ? 1 : 0,
     labelTracking: skin.type.labelTracking,
+    pressScale: skin.motion.pressScale,
     pressOffset: skin.motion.pressOffset,
   };
 }

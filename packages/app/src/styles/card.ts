@@ -9,9 +9,9 @@ import { StyleSheet } from "react-native-unistyles";
 export const cardStyles = StyleSheet.create((theme) => ({
   surface: {
     backgroundColor: theme.colors.surfaceRaised,
-    borderWidth: theme.borderWidth[1],
+    borderWidth: theme.skin.border.frame,
     borderColor: theme.colors.border,
-    borderRadius: theme.borderRadius.xl,
+    borderRadius: theme.skin.radius.card,
     padding: theme.spacing[2],
     gap: theme.spacing[1],
   },

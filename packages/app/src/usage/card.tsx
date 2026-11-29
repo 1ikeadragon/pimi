@@ -352,7 +352,7 @@ const styles = StyleSheet.create((theme) => ({
   statusDot: {
     width: 8,
     height: 8,
-    borderRadius: 4,
+    borderRadius: theme.borderRadius.full,
     backgroundColor: theme.colors.foregroundMuted,
   },
   statusDotAvailable: {

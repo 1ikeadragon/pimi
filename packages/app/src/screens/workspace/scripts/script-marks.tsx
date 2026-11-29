@@ -7,6 +7,7 @@ import type { WorkspaceDescriptor } from "@/stores/session-store";
 import type { WorkspaceScriptLinkKind } from "@/utils/workspace-script-links";
 import { scriptStatus, scriptToneColorMapping } from "./script-status";
 
+import { skinRadius } from "@/styles/skin";
 const ThemedGlobe = withUnistyles(Globe);
 const ThemedSquareTerminal = withUnistyles(SquareTerminal);
 
@@ -63,7 +64,7 @@ const styles = StyleSheet.create((theme) => ({
   exitBadge: {
     paddingHorizontal: theme.spacing[1.5],
     paddingVertical: 1,
-    borderRadius: 2,
+    borderRadius: skinRadius(theme, 2),
     backgroundColor: theme.colors.surface2,
   },
   exitBadgeText: {
