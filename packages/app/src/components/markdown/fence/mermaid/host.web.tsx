@@ -16,8 +16,7 @@ import type { MarkdownFenceRendererProps } from "./types";
 import { useOpenChatVisualInTab } from "../open-in-tab";
 import { MermaidIframeRuntime, type MermaidRenderedMessage } from "./iframe-runtime.web";
 import { useMermaidRenderModel } from "./use-render-model";
-import { getDiagramBoxStyle } from "./presentation";
-import { MIN_FIT_SCALE } from "../view/flow-layout";
+import { MIN_FIT_SCALE, getDiagramBoxStyle } from "./presentation";
 
 interface MermaidFenceHostImplProps extends MarkdownFenceRendererProps {
   colorScheme?: "light" | "dark";
@@ -73,19 +72,14 @@ function MermaidFenceHostImpl({
   const ganttWidth = GANTT_SOURCE.test(code)
     ? Math.max(columnWidth - padding * 2, GANTT_MIN_WIDTH)
     : null;
-  // A diagram wider than the column is drawn smaller to fit it, so the box takes the height the
-  // drawing ends up with. At the diagram's full height a phone shows a small drawing in a tall
-  // empty box.
-  // A diagram that would shrink below MIN_FIT_SCALE to fit keeps that scale and scrolls sideways
-  // instead, as the flow view does.
+  // The box takes the drawing's own proportions at the scale it is shown: down to MIN_FIT_SCALE to
+  // fit the column, scrolling sideways below that, and no taller than MAX_PREVIEW_HEIGHT, where it
+  // gets narrower instead. A box wider or taller than the drawing leaves it small and off-centre.
   const columnInnerWidth = columnWidth - padding * 2;
-  const scrollWidth =
-    visible && columnInnerWidth > 0 && visible.width * MIN_FIT_SCALE > columnInnerWidth
-      ? Math.ceil(visible.width * MIN_FIT_SCALE)
-      : null;
-  const fixedWidth = ganttWidth ?? scrollWidth;
+  const box = previewBox(visible, columnInnerWidth);
+  const fixedWidth = ganttWidth ?? box.width;
   const runtimeHeight = Math.max(
-    fittedDiagramHeight(visible, fixedWidth ?? columnInnerWidth) + padding * 2,
+    (ganttWidth === null ? box.height : fittedDiagramHeight(visible, ganttWidth)) + padding * 2,
     1,
   );
   const actions = useMemo(
@@ -112,7 +106,7 @@ function MermaidFenceHostImpl({
     () => [
       getDiagramBoxStyle(textStyle),
       containerStyle,
-      { height: Math.min(runtimeHeight, MAX_PREVIEW_HEIGHT), minHeight: MIN_DIAGRAM_BOX_HEIGHT },
+      { height: runtimeHeight, minHeight: MIN_DIAGRAM_BOX_HEIGHT },
       fixedWidth === null ? null : { width: fixedWidth + padding * 2 },
     ],
     [fixedWidth, padding, runtimeHeight, textStyle],
@@ -177,6 +171,24 @@ function MermaidFenceHostImpl({
   );
 }
 
+function previewBox(
+  diagram: { width: number; height: number } | null,
+  available: number,
+): { width: number | null; height: number } {
+  if (!diagram) return { width: null, height: 240 };
+  const fit = available > 0 ? Math.min(1, available / diagram.width) : 1;
+  const scale = Math.max(fit, MIN_FIT_SCALE);
+  const width = Math.ceil(diagram.width * scale);
+  const height = Math.ceil(diagram.height * scale);
+  if (height > MAX_PREVIEW_HEIGHT) {
+    return {
+      width: Math.ceil((diagram.width * MAX_PREVIEW_HEIGHT) / diagram.height),
+      height: MAX_PREVIEW_HEIGHT,
+    };
+  }
+  return { width: width > available ? width : null, height };
+}
+
 function fittedDiagramHeight(
   diagram: { width: number; height: number } | null,
   available: number,
@@ -193,7 +205,7 @@ const MEASURING_SIZE = { width: 240, height: 240 };
  * with `overflow: hidden`, so a shorter box leaves the buttons half-clipped and unclickable.
  */
 const MIN_DIAGRAM_BOX_HEIGHT = 56;
-const MAX_PREVIEW_HEIGHT = 480;
+const MAX_PREVIEW_HEIGHT = 640;
 const boundaryStyle: React.CSSProperties = { display: "contents" };
 /** A diagram that starts with `gantt`, after any front matter, directive or comment lines. */
 const GANTT_SOURCE = /^\s*gantt\b/m;

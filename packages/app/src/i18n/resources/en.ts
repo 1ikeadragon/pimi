@@ -812,6 +812,7 @@ export const en = {
       drawing: "Drawing chart...",
       openInTab: "Open in tab",
       openInTabLabel: "Open visual in tab",
+      scrollSideways: "Scroll sideways to see the rest",
       sort: {
         ascending: "{{column}}, sorted ascending",
         descending: "{{column}}, sorted descending",

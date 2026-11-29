@@ -46,3 +46,13 @@ export function parseBlockJson(source: string): unknown {
     return JSON.parse(repaired);
   }
 }
+
+/** Why a block's source is not JSON, in the engine's own words, or null when it parses. */
+export function blockJsonError(source: string): string | null {
+  try {
+    parseBlockJson(source);
+    return null;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+}
