@@ -4075,7 +4075,6 @@ export const en = {
       authorizeHint:
         "Changing secrets or approving commands asks for the passphrase. Agents cannot do this.",
       setup: {
-        title: "Vault",
         lead: "Agents use secrets without seeing them. You approve each new command.",
         touchId: "Unlock with Touch ID on this Mac",
         submit: "Turn on Vault",

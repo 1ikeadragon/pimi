@@ -3,7 +3,6 @@ import { Text, View } from "react-native";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { StyleSheet } from "react-native-unistyles";
 import { VAULT_MIN_PASSPHRASE_LENGTH } from "@pimi/protocol/vault/types";
-import { SettingsCard } from "@/components/settings";
 import { Switch } from "@/components/ui/switch";
 import { useDaemonConfig } from "@/hooks/use-daemon-config";
 import { useTranslation } from "@/i18n/use-translation";
@@ -54,10 +53,9 @@ export function SetupCard({ serverId, enabled }: SetupCardProps) {
     <SettingAnchor id={enabled ? undefined : "vault.enabled"}>
       <View style={styles.stack} testID="vault-setup">
         <View style={styles.lead}>
-          <Text style={settingsStyles.rowTitle}>{t("settings.vault.setup.title")}</Text>
           <Text style={settingsStyles.rowHint}>{t("settings.vault.setup.lead")}</Text>
         </View>
-        <SettingsCard>
+        <View style={styles.form}>
           <SecretInputForm
             label={t("settings.vault.passphrase")}
             confirmLabel={t("settings.vault.passphraseConfirm")}
@@ -68,6 +66,7 @@ export function SetupCard({ serverId, enabled }: SetupCardProps) {
             onSubmit={turnOn.mutate}
             onEdit={turnOn.reset}
             testID="vault-create"
+            flush
           >
             {canUseTouchId ? (
               <View style={styles.touchId}>
@@ -81,7 +80,7 @@ export function SetupCard({ serverId, enabled }: SetupCardProps) {
               </View>
             ) : null}
           </SecretInputForm>
-        </SettingsCard>
+        </View>
         <Text style={settingsStyles.rowHint}>{t("settings.vault.setup.lossWarning")}</Text>
       </View>
     </SettingAnchor>
@@ -91,5 +90,6 @@ export function SetupCard({ serverId, enabled }: SetupCardProps) {
 const styles = StyleSheet.create((theme) => ({
   stack: { marginBottom: theme.spacing[6], gap: theme.spacing[3] },
   lead: { gap: theme.spacing[1] },
+  form: { gap: theme.spacing[3] },
   touchId: { flexDirection: "row", alignItems: "center", gap: theme.spacing[3] },
 }));
