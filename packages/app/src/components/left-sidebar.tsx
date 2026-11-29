@@ -1231,6 +1231,8 @@ const styles = StyleSheet.create((theme) => ({
     minHeight: mapLayout(density.iconButton, (height) => height + theme.spacing[1.5] * 2),
     paddingHorizontal: FOOTER_ROW_PADDING,
     paddingVertical: theme.spacing[1.5],
+    borderTopWidth: 1,
+    borderTopColor: theme.colors.border,
   },
   // Pushes Help and Settings to the end of the icon line.
   footerSpacer: {

@@ -1,7 +1,7 @@
 import { router, useGlobalSearchParams, usePathname } from "expo-router";
 import {
   MessageSquareText,
-  Rocket,
+  Zap,
   History,
   Plus,
   Search,
@@ -219,7 +219,7 @@ const QUICK_ICONS = {
     open: () => router.push(buildSessionsRoute()),
   },
   automations: {
-    icon: Rocket,
+    icon: Zap,
     testID: "sidebar-automations",
     isActive: ({ pathname }: { pathname: string }) => pathname.includes("/automations"),
     open: () => router.push(buildAutomationsRoute()),
@@ -381,7 +381,7 @@ function SidebarAutomationsRow({ onBeforeNavigate }: SidebarNavRowProps) {
 
   return (
     <SidebarHeaderRow
-      icon={Rocket}
+      icon={Zap}
       label={t(builtinSidebarNavLabelKey("automations"))}
       onPress={handlePress}
       isActive={pathname.includes("/automations")}

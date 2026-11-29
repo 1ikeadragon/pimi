@@ -13,7 +13,7 @@ import {
   Keyboard,
   PanelLeft,
   Plus,
-  Rocket,
+  Zap,
   Server,
   Settings,
 } from "lucide-react-native";
@@ -51,7 +51,7 @@ const ThemedFolderPlus = withUnistyles(FolderPlus, (theme) => ({
 const ThemedHistory = withUnistyles(History, (theme) => ({
   color: theme.colors.foregroundMuted,
 }));
-const ThemedRocket = withUnistyles(Rocket, (theme) => ({
+const ThemedZap = withUnistyles(Zap, (theme) => ({
   color: theme.colors.foregroundMuted,
 }));
 const ThemedTasksIcon = withUnistyles(TasksGlyph, (theme) => ({
@@ -91,7 +91,7 @@ function HistoryIcon({ size }: CommandCenterIconProps) {
 }
 
 function AutomationsIcon({ size }: CommandCenterIconProps) {
-  return <ThemedRocket size={size} strokeWidth={2.2} />;
+  return <ThemedZap size={size} strokeWidth={2.2} />;
 }
 
 function TasksIcon({ size }: CommandCenterIconProps) {

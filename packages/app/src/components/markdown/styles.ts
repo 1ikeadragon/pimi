@@ -89,6 +89,12 @@ export function createMarkdownStyles(
       },
       table: {
         ...paragraph,
+        fontSize: theme.fontSize.base - 1,
+        lineHeight: Math.round((theme.fontSize.base - 1) * 1.5),
+        borderWidth: 1,
+        borderRadius: 8,
+        cellPaddingHorizontal: 10,
+        cellPaddingVertical: 6,
         borderColor: theme.colors.border,
         headerBackgroundColor: theme.colors.surface1,
         headerTextColor: theme.colors.foregroundMuted,

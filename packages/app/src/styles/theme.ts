@@ -630,7 +630,7 @@ export const SPACING = {
 
 export const FONT_SIZE = {
   code: 12,
-  content: 15,
+  content: 14,
   sm: 12,
   base: 14,
   lg: 16,
@@ -641,7 +641,7 @@ export const FONT_SIZE = {
 } as const;
 
 /** Prose line height as a multiple of the font size (chat text, composer input). */
-export const CONTENT_LINE_HEIGHT_RATIO = 1.55;
+export const CONTENT_LINE_HEIGHT_RATIO = 1.57;
 
 export const LINE_HEIGHT = {
   diff: 22,
