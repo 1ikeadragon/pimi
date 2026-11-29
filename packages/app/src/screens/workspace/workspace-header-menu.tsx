@@ -1,5 +1,5 @@
 import type { WorkspaceCompactHeaderActions } from "./adaptive-workspace-chrome";
-import React, { useCallback, useMemo, type ReactNode } from "react";
+import React, { createContext, useCallback, useContext, useMemo, type ReactNode } from "react";
 import { View } from "react-native";
 import { useRouter, type Href } from "expo-router";
 import { useTranslation } from "@/i18n/use-translation";
@@ -22,11 +22,11 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  type MenuPageDefinition,
 } from "@/components/ui/dropdown-menu";
 import {
   extraMutedIconColorMapping,
   iconButtonChromeGlyphSize,
-  iconButtonChromeStyle,
   useIconButtonChromeStyle,
 } from "@/components/ui/icon-button-chrome";
 import { TerminalProfileIcon } from "@/components/terminal-profile-icon";
@@ -131,6 +131,7 @@ function WorkspaceHeaderWorkspaceActionItems({
   const { t } = useTranslation();
   return (
     <>
+      <DropdownMenuLabel>{t("workspace.header.actions.sectionChat")}</DropdownMenuLabel>
       <DropdownMenuItem
         testID="workspace-header-rename-chat"
         leading={MENU_RENAME_ICON}
@@ -140,6 +141,16 @@ function WorkspaceHeaderWorkspaceActionItems({
       </DropdownMenuItem>
       {labelsTrigger}
       {taskRows}
+      <DropdownMenuItem
+        testID="workspace-header-instructions"
+        leading={MENU_INSTRUCTIONS_ICON}
+        disabled={instructionsDisabled}
+        onSelect={onShowInstructions}
+      >
+        {t("workspace.header.actions.instructions")}
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+      <DropdownMenuLabel>{t("workspace.header.actions.sectionWorkspace")}</DropdownMenuLabel>
       <DropdownMenuItem
         testID="workspace-header-copy-path"
         leading={MENU_COPY_ICON}
@@ -165,48 +176,36 @@ function WorkspaceHeaderWorkspaceActionItems({
       >
         {t("workspace.header.actions.importSession")}
       </DropdownMenuItem>
-      <DropdownMenuItem
-        testID="workspace-header-instructions"
-        leading={MENU_INSTRUCTIONS_ICON}
-        disabled={instructionsDisabled}
-        onSelect={onShowInstructions}
-      >
-        {t("workspace.header.actions.instructions")}
-      </DropdownMenuItem>
       <VaultMenuItem serverId={serverId} leading={MENU_VAULT_ICON} />
       {showWorkspaceSetup ? (
-        <>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem
-            testID="workspace-header-show-setup"
-            leading={MENU_SETTINGS_ICON}
-            onSelect={onOpenSetupTab}
-          >
-            {t("workspace.header.actions.showSetup")}
-          </DropdownMenuItem>
-        </>
+        <DropdownMenuItem
+          testID="workspace-header-show-setup"
+          leading={MENU_SETTINGS_ICON}
+          onSelect={onOpenSetupTab}
+        >
+          {t("workspace.header.actions.showSetup")}
+        </DropdownMenuItem>
       ) : null}
     </>
   );
 }
 
-function workspaceHeaderMenuButtonStyle({
-  hovered,
-  pressed,
-  open,
-}: {
-  hovered: boolean;
-  pressed: boolean;
-  open: boolean;
-}) {
-  return iconButtonChromeStyle({ size: "large", state: { hovered, pressed, open } });
+interface WorkspaceActionsMenuValue {
+  pages: readonly MenuPageDefinition[];
+  items: ReactNode;
 }
 
+const WorkspaceActionsMenuContext = createContext<WorkspaceActionsMenuValue | null>(null);
+
 /**
- * Wide layouts make tabs from the tab strip's `+` menu, so this one carries workspace actions only.
+ * Wide layouts have one ⋯ menu, the pane toolbar's. The workspace screen owns the chat and
+ * workspace handlers, so it provides them here and the toolbar renders them as sections above the
+ * pane's own split actions.
  */
-export function WorkspaceHeaderMenuDesktop(props: WorkspaceHeaderWorkspaceActions) {
-  const { t } = useTranslation();
+export function WorkspaceActionsMenuProvider({
+  children,
+  ...props
+}: WorkspaceHeaderWorkspaceActions & { children: ReactNode }) {
   const { serverId, workspaceId, ...actions } = props;
   const labelMenu = useChatLabelMenu(serverId, workspaceId);
   const taskMenu = useChatTaskMenu(serverId, workspaceId);
@@ -214,26 +213,70 @@ export function WorkspaceHeaderMenuDesktop(props: WorkspaceHeaderWorkspaceAction
     () => [...labelMenu.pages, ...taskMenu.pages],
     [labelMenu.pages, taskMenu.pages],
   );
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        testID="workspace-header-menu-trigger"
-        style={workspaceHeaderMenuButtonStyle}
-        accessibilityRole="button"
-        accessibilityLabel={t("workspace.header.actions.workspaceActions")}
-      >
-        <WorkspaceHeaderMenuTriggerIcon />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" width={220} testID="workspace-header-menu" pages={pages}>
+  const {
+    currentBranchName,
+    showWorkspaceSetup,
+    importAgentDisabled,
+    copyPathDisabled,
+    instructionsDisabled,
+    onOpenImportSheet,
+    onCopyWorkspacePath,
+    onCopyBranchName,
+    onOpenSetupTab,
+    onRenameChat,
+    onShowInstructions,
+  } = actions;
+  const labelsTrigger = labelMenu.trigger;
+  const taskRows = taskMenu.rows;
+  const value = useMemo(
+    () => ({
+      pages,
+      items: (
         <WorkspaceHeaderWorkspaceActionItems
-          {...actions}
           serverId={serverId}
-          labelsTrigger={labelMenu.trigger}
-          taskRows={taskMenu.rows}
+          labelsTrigger={labelsTrigger}
+          taskRows={taskRows}
+          currentBranchName={currentBranchName}
+          showWorkspaceSetup={showWorkspaceSetup}
+          importAgentDisabled={importAgentDisabled}
+          copyPathDisabled={copyPathDisabled}
+          instructionsDisabled={instructionsDisabled}
+          onOpenImportSheet={onOpenImportSheet}
+          onCopyWorkspacePath={onCopyWorkspacePath}
+          onCopyBranchName={onCopyBranchName}
+          onOpenSetupTab={onOpenSetupTab}
+          onRenameChat={onRenameChat}
+          onShowInstructions={onShowInstructions}
         />
-      </DropdownMenuContent>
-    </DropdownMenu>
+      ),
+    }),
+    [
+      pages,
+      serverId,
+      labelsTrigger,
+      taskRows,
+      currentBranchName,
+      showWorkspaceSetup,
+      importAgentDisabled,
+      copyPathDisabled,
+      instructionsDisabled,
+      onOpenImportSheet,
+      onCopyWorkspacePath,
+      onCopyBranchName,
+      onOpenSetupTab,
+      onRenameChat,
+      onShowInstructions,
+    ],
   );
+  return (
+    <WorkspaceActionsMenuContext.Provider value={value}>
+      {children}
+    </WorkspaceActionsMenuContext.Provider>
+  );
+}
+
+export function useWorkspaceActionsMenu(): WorkspaceActionsMenuValue | null {
+  return useContext(WorkspaceActionsMenuContext);
 }
 
 interface HeaderMenuProfileItemProps {

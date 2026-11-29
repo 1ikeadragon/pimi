@@ -54,7 +54,14 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+} from "@/components/ui/dropdown-menu";
+import { useWorkspaceActionsMenu } from "./workspace-header-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useShortcutKeys } from "@/hooks/use-shortcut-keys";
 import { WORKSPACE_SECONDARY_HEADER_HEIGHT, useIsCompactFormFactor } from "@/constants/layout";
@@ -278,6 +285,77 @@ function WorkspaceNewTabButton({
   return placement === "inline" ? <View style={styles.inlineAddButton}>{menu}</View> : menu;
 }
 
+function PaneMoreMenu({
+  splitActions,
+  actionsMenu,
+}: {
+  splitActions: { onSplitRight?: () => void; onSplitDown?: () => void } | null;
+  actionsMenu: ReturnType<typeof useWorkspaceActionsMenu>;
+}) {
+  const { t } = useTranslation();
+  const splitRightKeys = useShortcutKeys("workspace-pane-split-right");
+  const splitDownKeys = useShortcutKeys("workspace-pane-split-down");
+  const splitRightLeading = useMemo(
+    () => <ThemedColumns2 size={TAB_RAIL_GLYPH_SIZE} uniProps={extraMutedColorMapping} />,
+    [],
+  );
+  const splitDownLeading = useMemo(
+    () => <ThemedRows2 size={TAB_RAIL_GLYPH_SIZE} uniProps={extraMutedColorMapping} />,
+    [],
+  );
+  const splitRightTrailing = useMemo(
+    () => (splitRightKeys ? <Shortcut chord={splitRightKeys} /> : null),
+    [splitRightKeys],
+  );
+  const splitDownTrailing = useMemo(
+    () => (splitDownKeys ? <Shortcut chord={splitDownKeys} /> : null),
+    [splitDownKeys],
+  );
+  return (
+    <DropdownMenu>
+      <ToolbarButton
+        kind="menu"
+        label={t("workspace.git.actions.moreActions")}
+        testID="workspace-split-pane-menu"
+      >
+        <ThemedEllipsis size={TAB_RAIL_GLYPH_SIZE} uniProps={extraMutedColorMapping} />
+      </ToolbarButton>
+      <DropdownMenuContent
+        side="bottom"
+        align="end"
+        offset={4}
+        width={220}
+        testID="workspace-split-pane-menu-content"
+        pages={actionsMenu?.pages}
+      >
+        {actionsMenu?.items}
+        {splitActions ? (
+          <>
+            {actionsMenu ? <DropdownMenuSeparator /> : null}
+            <DropdownMenuLabel>{t("workspace.header.actions.sectionPane")}</DropdownMenuLabel>
+            <DropdownMenuItem
+              leading={splitRightLeading}
+              trailing={splitRightTrailing}
+              testID="workspace-split-pane-right"
+              onSelect={splitActions.onSplitRight}
+            >
+              {t("workspace.tabs.actions.splitRight")}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              leading={splitDownLeading}
+              trailing={splitDownTrailing}
+              testID="workspace-split-pane-down"
+              onSelect={splitActions.onSplitDown}
+            >
+              {t("workspace.tabs.actions.splitDown")}
+            </DropdownMenuItem>
+          </>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 function WorkspacePaneToolbarActions({
   panePanelKinds,
   host,
@@ -310,27 +388,12 @@ function WorkspacePaneToolbarActions({
   onTogglePaneMaximized?: () => void;
 }) {
   const { t } = useTranslation();
-  const splitRightKeys = useShortcutKeys("workspace-pane-split-right");
-  const splitDownKeys = useShortcutKeys("workspace-pane-split-down");
   const splitActionsVisible = showSplitActions && Boolean(onSplitRight && onSplitDown);
-  const splitRightLeading = useMemo(
-    () => <ThemedColumns2 size={TAB_RAIL_GLYPH_SIZE} uniProps={extraMutedColorMapping} />,
-    [],
-  );
-  const splitDownLeading = useMemo(
-    () => <ThemedRows2 size={TAB_RAIL_GLYPH_SIZE} uniProps={extraMutedColorMapping} />,
-    [],
-  );
-  const splitRightTrailing = useMemo(
-    () => (splitRightKeys ? <Shortcut chord={splitRightKeys} /> : null),
-    [splitRightKeys],
-  );
-  const splitDownTrailing = useMemo(
-    () => (splitDownKeys ? <Shortcut chord={splitDownKeys} /> : null),
-    [splitDownKeys],
-  );
+  const splitActions = useMemo(() => ({ onSplitRight, onSplitDown }), [onSplitRight, onSplitDown]);
   const maximizeActionVisible = showMaximizeAction && Boolean(onTogglePaneMaximized);
-  if (!showNewTabButton && !splitActionsVisible && !maximizeActionVisible && !onHidePane) {
+  const actionsMenu = useWorkspaceActionsMenu();
+  const moreMenuVisible = splitActionsVisible || actionsMenu !== null;
+  if (!showNewTabButton && !moreMenuVisible && !maximizeActionVisible && !onHidePane) {
     return null;
   }
 
@@ -365,40 +428,11 @@ function WorkspacePaneToolbarActions({
           )}
         </ToolbarButton>
       ) : null}
-      {splitActionsVisible && onSplitRight && onSplitDown ? (
-        <DropdownMenu>
-          <ToolbarButton
-            kind="menu"
-            label={t("workspace.git.actions.moreActions")}
-            testID="workspace-split-pane-menu"
-          >
-            <ThemedEllipsis size={TAB_RAIL_GLYPH_SIZE} uniProps={extraMutedColorMapping} />
-          </ToolbarButton>
-          <DropdownMenuContent
-            side="bottom"
-            align="end"
-            offset={4}
-            width={220}
-            testID="workspace-split-pane-menu-content"
-          >
-            <DropdownMenuItem
-              leading={splitRightLeading}
-              trailing={splitRightTrailing}
-              testID="workspace-split-pane-right"
-              onSelect={onSplitRight}
-            >
-              {t("workspace.tabs.actions.splitRight")}
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              leading={splitDownLeading}
-              trailing={splitDownTrailing}
-              testID="workspace-split-pane-down"
-              onSelect={onSplitDown}
-            >
-              {t("workspace.tabs.actions.splitDown")}
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+      {moreMenuVisible ? (
+        <PaneMoreMenu
+          splitActions={splitActionsVisible ? splitActions : null}
+          actionsMenu={actionsMenu}
+        />
       ) : null}
       {onHidePane ? (
         <ToolbarButton

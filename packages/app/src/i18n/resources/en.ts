@@ -1251,6 +1251,9 @@ export const en = {
     header: {
       actions: {
         workspaceActions: "Chat actions",
+        sectionChat: "Chat",
+        sectionWorkspace: "Workspace",
+        sectionPane: "Pane",
         workspaceActionsUnhealthy: "Chat actions, a service is unhealthy",
         newAgent: "New agent",
         newTerminal: "New terminal",
