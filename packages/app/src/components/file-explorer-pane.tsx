@@ -446,6 +446,7 @@ function TreeRowItemBase({
           <Text
             style={[
               styles.entryName,
+              ide && styles.ideEntryName,
               workspaceTreeRowStyles.name,
               isHovered && workspaceTreeRowStyles.nameHovered,
               changeMark?.kind === "file" && styles[FILE_STATE_PRESENTATION[changeMark.state].tone],
@@ -1960,10 +1961,11 @@ const styles = StyleSheet.create((theme) => ({
     top: 0,
     bottom: 0,
     width: 1,
-    backgroundColor: theme.colors.borderWindow,
-    opacity: 0.7,
+    backgroundColor: theme.colors.border,
   },
+  ideEntryName: { fontSize: 13 },
   ideHeaderTitle: {
+    paddingLeft: 12,
     flex: 1,
     minWidth: 0,
     color: theme.colors.foreground,

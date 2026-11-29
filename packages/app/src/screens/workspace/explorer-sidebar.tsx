@@ -265,6 +265,7 @@ const styles = StyleSheet.create((theme) => ({
     paddingLeft: theme.spacing[3],
   },
   ideTitle: {
+    paddingLeft: theme.spacing[3],
     flex: 1,
     minWidth: 0,
     color: theme.colors.foregroundMuted,
