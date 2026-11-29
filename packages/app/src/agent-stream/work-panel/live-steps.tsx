@@ -1,4 +1,13 @@
-import { Children, isValidElement, memo, useEffect, useMemo, useRef, type ReactNode } from "react";
+import {
+  Children,
+  isValidElement,
+  memo,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { View } from "react-native";
 import Animated, {
   useAnimatedStyle,
@@ -14,7 +23,14 @@ import { summarizeToolCalls } from "@/tool-calls/detail-level/overview/model";
 import { OverviewToolCallGroupSheet } from "@/tool-calls/detail-level/overview/sheet";
 import { OverviewToolCallDetails } from "@/tool-calls/detail-level/overview/view";
 import { WorkPanel } from "./panel";
-import { AGE_MS, AGE_OPACITY, stepEntering, stepExiting } from "./motion";
+import {
+  AGE_MS,
+  AGE_OPACITY,
+  claimRevealDelay,
+  revealEntering,
+  stepEntering,
+  stepExiting,
+} from "./motion";
 import { LiveNewestStepContext, LiveWaitingStepContext } from "./peek";
 
 /** How many steps the live panel shows: the running one and the two before it. */
@@ -107,6 +123,22 @@ function useAnimatedRows(rows: ReactNode, newestIsFirst: boolean): ReactNode[] {
   });
 }
 
+/** Rows that "Show all" adds fade in and rise, staggered, the first ten only. */
+function RevealStep({ children }: { children: ReactNode }) {
+  const reduceMotion = useReducedMotion();
+  const [delay] = useState(() => claimRevealDelay());
+  const entering = useMemo(() => (delay === null ? undefined : revealEntering(delay)), [delay]);
+  return <Animated.View entering={reduceMotion ? undefined : entering}>{children}</Animated.View>;
+}
+
+function revealRows(rows: ReactNode): ReactNode[] {
+  return Children.toArray(rows).map((row, index) => (
+    <RevealStep key={isValidElement(row) && row.key !== null ? String(row.key) : index}>
+      {row}
+    </RevealStep>
+  ));
+}
+
 const SHEET_ICON = <PimiMascot size={20} />;
 
 /**
@@ -136,7 +168,9 @@ export const LiveSteps = memo(function LiveSteps({
     <LiveWaitingStepContext.Provider value={waitingId}>
       <View style={styles.wrap} testID="live-tool-call-steps">
         {all ? (
-          <OverviewToolCallDetails>{renderCalls(window, false)}</OverviewToolCallDetails>
+          <OverviewToolCallDetails>
+            {revealRows(renderCalls(window, false))}
+          </OverviewToolCallDetails>
         ) : (
           <LiveNewestStepContext.Provider value={newestId}>
             <WorkPanel>{animatedRows}</WorkPanel>

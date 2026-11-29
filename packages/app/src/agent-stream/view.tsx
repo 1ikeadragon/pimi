@@ -30,7 +30,12 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
-import { stepEntering, stepExiting } from "@/agent-stream/work-panel/motion";
+import {
+  claimRevealDelay,
+  revealEntering,
+  stepEntering,
+  stepExiting,
+} from "@/agent-stream/work-panel/motion";
 import { ChevronDown } from "lucide-react-native";
 import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
 import { openExplorerSidebarView } from "@/workspace-tabs/explorer-sidebar";
@@ -2293,8 +2298,25 @@ function StreamItemWrapper({ gapBelow, turnIndent, children }: StreamItemWrapper
     return <View style={wrapperStyle}>{children}</View>;
   }
   return (
-    <View style={wrapperStyle}>
+    <RevealRow style={wrapperStyle}>
       <WorkPanel position={turnIndent}>{children}</WorkPanel>
-    </View>
+    </RevealRow>
+  );
+}
+
+/**
+ * A row of an opened turn. If the click that opened the turn just stamped, the first ten rows
+ * fade in and rise 4px with an 18ms stagger. Decided once at mount, web only; a row scrolled in
+ * later mounts in its final state.
+ */
+function RevealRow({ style, children }: { style: StyleProp<ViewStyle>; children: ReactNode }) {
+  const reduceMotion = useReducedMotion();
+  const [delay] = useState(() => (isWeb ? claimRevealDelay() : null));
+  const entering = useMemo(() => (delay === null ? undefined : revealEntering(delay)), [delay]);
+  if (delay === null || reduceMotion) return <View style={style}>{children}</View>;
+  return (
+    <Animated.View style={style} entering={entering}>
+      {children}
+    </Animated.View>
   );
 }

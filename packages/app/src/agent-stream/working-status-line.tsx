@@ -1,4 +1,5 @@
 import React, { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { markReveal } from "@/agent-stream/work-panel/motion";
 import { Text, View, type LayoutChangeEvent } from "react-native";
 import Animated, {
   Easing,
@@ -236,10 +237,14 @@ const ShowAllButton = memo(function ShowAllButton({
 }) {
   const { t } = useTranslation();
   const label = t(expanded ? "agentStream.working.hideSteps" : "agentStream.working.showSteps");
+  const press = useCallback(() => {
+    markReveal();
+    onPress();
+  }, [onPress]);
   return (
     <PressHighlight
       style={stylesheet.showAll}
-      onPress={onPress}
+      onPress={press}
       accessibilityRole="button"
       accessibilityLabel={label}
       testID="turn-working-toggle"
