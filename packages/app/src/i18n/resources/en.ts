@@ -4712,6 +4712,8 @@ export const en = {
       },
       help: {
         openProject: "Open project",
+        actionItems: "Action items",
+        composerSlash: "Slash command",
         goChats: "Chat list",
         goActionItems: "Action items",
         goReview: "Changes",
@@ -4719,7 +4721,7 @@ export const en = {
         goHistory: "History",
         goAutomations: "Automations",
         goSettings: "Settings",
-        goNewChat: "New chat",
+        goNewChat: "Next chat that needs you",
         listDown: "Move down",
         listUp: "Move up",
         listOpen: "Open",
