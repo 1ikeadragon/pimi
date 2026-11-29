@@ -33,7 +33,7 @@ import {
   FLOW_TEXT_INSET,
   FLOW_TILE_SIZE,
   FLOW_TILE_STRIP,
-  buildFlowScene,
+  flowSceneFor,
   hitTestFlow,
   type FlowBox,
   type FlowLane,
@@ -417,7 +417,7 @@ export function FlowView({ node }: { node: FlowNode }) {
   const [width, setWidth] = useState(0);
   const container = useRef<View>(null);
   const onScreen = useFlowOnScreen(container);
-  const scene = useMemo(() => buildFlowScene(node, width), [node, width]);
+  const scene = useMemo(() => flowSceneFor(node, width), [node, width]);
   const { inspected, inspect } = useInspection(scene.targets);
   const measure = useCallback(({ nativeEvent }: LayoutChangeEvent) => {
     const measured = Math.floor(nativeEvent.layout.width);
