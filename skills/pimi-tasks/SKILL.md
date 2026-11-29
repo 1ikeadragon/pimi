@@ -18,7 +18,7 @@ Example: the user says "put 'write tests for cart total' on my list". Call `crea
 All labels come from one list shared by chats, subagents, and tasks.
 
 1. Call `list_pimi_labels` to get the exact names.
-2. If the label does not exist and the user asked for it, call `create_pimi_label` with `name` and `color`.
+2. If the label does not exist and the user asked for it, call `create_pimi_label` with `name` and `color`. `color` is one of these names: violet, sky, emerald, orange, pink, indigo, teal, red, amber, blue.
 3. Call `set_pimi_label` with `target`, `name`, and `assigned` (`true` adds, `false` removes).
 
 `target` is `{ kind, id }`:
