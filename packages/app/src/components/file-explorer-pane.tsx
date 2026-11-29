@@ -187,7 +187,7 @@ interface TreeRowItemProps {
   onCollapseDirectory?: (path: string) => void;
   onRenameEntry: (entry: ExplorerEntry) => void;
   onDuplicateEntry: (entry: ExplorerEntry) => void;
-  onDeleteEntry: (entry: ExplorerEntry) => void;
+  onDeleteEntry: (entry: ExplorerEntry, permanent?: boolean) => void;
   testID?: string;
 }
 
@@ -421,6 +421,10 @@ function TreeRowItemBase({
     onDeleteEntry(entry);
   }, [onDeleteEntry, entry]);
 
+  const handleDeletePermanently = useCallback(() => {
+    onDeleteEntry(entry, true);
+  }, [onDeleteEntry, entry]);
+
   return (
     <ContextMenu>
       <ContextMenuTrigger
@@ -477,6 +481,7 @@ function TreeRowItemBase({
         onRename={handleRename}
         onDuplicate={handleDuplicate}
         onDelete={handleDelete}
+        onDeletePermanently={handleDeletePermanently}
         testIDPrefix={testID}
         pluginContext={menuContext}
       />
@@ -919,14 +924,18 @@ function FileExplorerPaneBase({
   );
 
   const handleDeleteEntry = useCallback(
-    async (entry: ExplorerEntry) => {
+    async (entry: ExplorerEntry, permanent = false) => {
       const confirmed = await confirmDialog({
         title:
           entry.kind === "directory"
             ? t("workspace.fileActions.confirmDelete.folderTitle")
             : t("workspace.fileActions.confirmDelete.fileTitle"),
-        message: t("workspace.fileActions.confirmDelete.message", { name: entry.name }),
-        confirmLabel: t("workspace.fileActions.confirmDelete.confirm"),
+        message: permanent
+          ? t("workspace.fileActions.confirmDelete.permanentMessage", { name: entry.name })
+          : t("workspace.fileActions.confirmDelete.message", { name: entry.name }),
+        confirmLabel: permanent
+          ? t("workspace.fileActions.confirmDelete.permanentConfirm")
+          : t("workspace.fileActions.confirmDelete.confirm"),
         cancelLabel: t("workspace.fileActions.confirmDelete.cancel"),
         destructive: true,
       });
@@ -934,7 +943,7 @@ function FileExplorerPaneBase({
         return;
       }
       try {
-        const payload = await deleteEntry(entry.path);
+        const payload = await deleteEntry(entry.path, { permanent });
         if (!payload) {
           return;
         }
@@ -1683,7 +1692,7 @@ function TreeRowDispatcher({
   onCollapseDirectory?: (path: string) => void;
   onRenameEntry: (entry: ExplorerEntry) => void;
   onDuplicateEntry: (entry: ExplorerEntry) => void;
-  onDeleteEntry: (entry: ExplorerEntry) => void;
+  onDeleteEntry: (entry: ExplorerEntry, permanent?: boolean) => void;
 }) {
   const entry = row.entry;
   const depth = row.depth;

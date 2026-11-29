@@ -1007,12 +1007,15 @@ export const en = {
       rename: "Rename",
       duplicate: "Duplicate",
       revert: "Discard changes",
-      delete: "Delete",
+      delete: "Move to Trash",
+      deletePermanently: "Delete permanently",
       confirmDelete: {
         fileTitle: "Delete file?",
         folderTitle: "Delete folder?",
-        message: '"{{name}}" will be permanently deleted.',
-        confirm: "Delete",
+        message: '"{{name}}" will be moved to the Trash.',
+        confirm: "Move to Trash",
+        permanentMessage: '"{{name}}" will be permanently deleted. This cannot be undone.',
+        permanentConfirm: "Delete permanently",
         cancel: "Cancel",
       },
       confirmRevert: {

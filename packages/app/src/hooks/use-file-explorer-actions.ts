@@ -260,11 +260,15 @@ export function useFileExplorerActions(params: { serverId: string } & FileExplor
   );
 
   const deleteEntry = useCallback(
-    async (path: string) => {
+    async (path: string, options?: { permanent?: boolean }) => {
       if (!client || !normalizedWorkspaceRoot) {
         return null;
       }
-      const payload = await client.deleteFileEntry({ cwd: normalizedWorkspaceRoot, path });
+      const payload = await client.deleteFileEntry({
+        cwd: normalizedWorkspaceRoot,
+        path,
+        permanent: options?.permanent,
+      });
       if (payload.success) {
         await requestDirectoryListing(parentExplorerPath(path), {
           recordHistory: false,
