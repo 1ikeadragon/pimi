@@ -488,10 +488,10 @@ export function buildDarkSemanticColors(tint: DarkThemeConfig) {
     ...darkChartColors,
 
     terminal: {
-      background: tint.surface0,
+      background: tint.surface1,
       foreground,
       cursor: foreground,
-      cursorAccent: tint.surface0,
+      cursorAccent: tint.surface1,
       selectionBackground: "rgba(255, 255, 255, 0.2)",
       selectionForeground: foreground,
       black: tint.terminalBlack,
