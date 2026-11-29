@@ -135,7 +135,7 @@ export const hostConnectionsSettings = defineSettingsPage(
 
 export const hostTrustSettings = defineSettingsPage(
   { kind: "host", section: "trust" },
-  ({ t, isDesktopApp }) => [
+  ({ t, isDesktopApp, isLocalDaemon }) => [
     {
       id: "trust.browserTools",
       title: BROWSER_TOOLS_TITLE,
@@ -155,7 +155,7 @@ export const hostTrustSettings = defineSettingsPage(
         "updates",
       ],
     },
-    isDesktopApp
+    isDesktopApp && !isLocalDaemon
       ? {
           id: "trust.agentAccess",
           title: t("settings.host.agentAccess.title"),

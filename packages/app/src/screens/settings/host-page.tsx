@@ -59,7 +59,6 @@ import {
 import type { ConnectionProbeState } from "@/utils/connection-selection";
 import { ProvidersSection } from "@/screens/settings/providers-section";
 import { SupplyChainSection } from "@/screens/settings/supply-chain-section";
-import { VaultSummaryRow } from "@/screens/settings/vault/vault-summary-row";
 import { HostAppearanceSection } from "@/screens/settings/host-appearance-section";
 import { SettingsSection } from "@/components/settings/headings/settings-section";
 import { useSessionStore } from "@/stores/session-store";
@@ -403,9 +402,6 @@ export function HostTrustPage({ serverId }: { serverId: string }) {
 
   return (
     <View>
-      <SettingsSection title={t("settings.trust.secrets")}>
-        <VaultSummaryRow serverId={serverId} />
-      </SettingsSection>
       {isConnected ? (
         <>
           <SettingsSection title={t("settings.trust.browser")}>
