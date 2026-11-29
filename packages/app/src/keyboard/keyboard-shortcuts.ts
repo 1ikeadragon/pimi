@@ -821,7 +821,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     },
   },
 
-  // --- Pane management (mac only) ---
+  // --- Pane management ---
   {
     id: "workspace-pane-split-right-cmd-backslash",
     action: "workspace.pane.split.right",
@@ -937,6 +937,130 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     action: "workspace.pane.close",
     combo: "Cmd+Shift+W",
     when: { mac: true, commandCenter: false },
+    help: {
+      id: "workspace-pane-close",
+      section: "tabs-panes",
+      label: "Close pane",
+    },
+  },
+  // Windows and Linux. Ctrl+Shift+Arrow selects words there, so pane focus uses
+  // Ctrl+Alt+Arrow. The arrow rows also work inside the terminal: they are the
+  // keyboard way out of it.
+  {
+    id: "workspace-pane-split-right-ctrl-backslash",
+    action: "workspace.pane.split.right",
+    combo: "Ctrl+\\",
+    when: { mac: false, commandCenter: false, terminal: false },
+    help: {
+      id: "workspace-pane-split-right",
+      section: "tabs-panes",
+      label: "Split pane right",
+    },
+  },
+  {
+    id: "workspace-pane-split-down-ctrl-shift-backslash",
+    action: "workspace.pane.split.down",
+    combo: "Ctrl+Shift+\\",
+    when: { mac: false, commandCenter: false, terminal: false },
+    help: {
+      id: "workspace-pane-split-down",
+      section: "tabs-panes",
+      label: "Split pane down",
+    },
+  },
+  {
+    id: "workspace-pane-focus-left-ctrl-alt-left",
+    action: "workspace.pane.focus.left",
+    combo: "Ctrl+Alt+ArrowLeft",
+    when: { mac: false, commandCenter: false },
+    help: {
+      id: "workspace-pane-focus-left",
+      section: "tabs-panes",
+      label: "Focus pane left",
+    },
+  },
+  {
+    id: "workspace-pane-focus-right-ctrl-alt-right",
+    action: "workspace.pane.focus.right",
+    combo: "Ctrl+Alt+ArrowRight",
+    when: { mac: false, commandCenter: false },
+    help: {
+      id: "workspace-pane-focus-right",
+      section: "tabs-panes",
+      label: "Focus pane right",
+    },
+  },
+  {
+    id: "workspace-pane-focus-up-ctrl-alt-up",
+    action: "workspace.pane.focus.up",
+    combo: "Ctrl+Alt+ArrowUp",
+    when: { mac: false, commandCenter: false },
+    help: {
+      id: "workspace-pane-focus-up",
+      section: "tabs-panes",
+      label: "Focus pane up",
+    },
+  },
+  {
+    id: "workspace-pane-focus-down-ctrl-alt-down",
+    action: "workspace.pane.focus.down",
+    combo: "Ctrl+Alt+ArrowDown",
+    when: { mac: false, commandCenter: false },
+    help: {
+      id: "workspace-pane-focus-down",
+      section: "tabs-panes",
+      label: "Focus pane down",
+    },
+  },
+  {
+    id: "workspace-pane-move-tab-left-ctrl-alt-shift-left",
+    action: "workspace.pane.move-tab.left",
+    combo: "Ctrl+Alt+Shift+ArrowLeft",
+    when: { mac: false, commandCenter: false },
+    help: {
+      id: "workspace-pane-move-tab-left",
+      section: "tabs-panes",
+      label: "Move tab left",
+    },
+  },
+  {
+    id: "workspace-pane-move-tab-right-ctrl-alt-shift-right",
+    action: "workspace.pane.move-tab.right",
+    combo: "Ctrl+Alt+Shift+ArrowRight",
+    when: { mac: false, commandCenter: false },
+    help: {
+      id: "workspace-pane-move-tab-right",
+      section: "tabs-panes",
+      label: "Move tab right",
+    },
+  },
+  {
+    id: "workspace-pane-move-tab-up-ctrl-alt-shift-up",
+    action: "workspace.pane.move-tab.up",
+    combo: "Ctrl+Alt+Shift+ArrowUp",
+    when: { mac: false, commandCenter: false },
+    help: {
+      id: "workspace-pane-move-tab-up",
+      section: "tabs-panes",
+      label: "Move tab up",
+    },
+  },
+  {
+    id: "workspace-pane-move-tab-down-ctrl-alt-shift-down",
+    action: "workspace.pane.move-tab.down",
+    combo: "Ctrl+Alt+Shift+ArrowDown",
+    when: { mac: false, commandCenter: false },
+    help: {
+      id: "workspace-pane-move-tab-down",
+      section: "tabs-panes",
+      label: "Move tab down",
+    },
+  },
+  {
+    id: "workspace-pane-close-ctrl-shift-w",
+    action: "workspace.pane.close",
+    combo: "Ctrl+Shift+W",
+    when: { mac: false, commandCenter: false },
     help: {
       id: "workspace-pane-close",
       section: "tabs-panes",
@@ -1433,11 +1557,12 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
     },
   },
 
-  // --- Theme stepping, in Settings → Appearance order ---
+  // --- Theme stepping, in Settings → Appearance order. No default key: the
+  // arrows belong to panes. Still in the palette, and bindable in Settings. ---
   {
     id: "theme-prev-cmd-alt-left-mac",
     action: "theme.step",
-    combo: "Cmd+Alt+ArrowLeft",
+    combo: "",
     when: { mac: true, commandCenter: false },
     payload: { type: "delta", delta: -1 },
     help: {
@@ -1449,7 +1574,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
   {
     id: "theme-prev-ctrl-alt-left-non-mac",
     action: "theme.step",
-    combo: "Ctrl+Alt+ArrowLeft",
+    combo: "",
     when: { mac: false, commandCenter: false, terminal: false },
     payload: { type: "delta", delta: -1 },
     help: {
@@ -1461,7 +1586,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
   {
     id: "theme-next-cmd-alt-right-mac",
     action: "theme.step",
-    combo: "Cmd+Alt+ArrowRight",
+    combo: "",
     when: { mac: true, commandCenter: false },
     payload: { type: "delta", delta: 1 },
     help: {
@@ -1473,7 +1598,7 @@ const SHORTCUT_BINDINGS: readonly ShortcutBinding[] = [
   {
     id: "theme-next-ctrl-alt-right-non-mac",
     action: "theme.step",
-    combo: "Ctrl+Alt+ArrowRight",
+    combo: "",
     when: { mac: false, commandCenter: false, terminal: false },
     payload: { type: "delta", delta: 1 },
     help: {
