@@ -172,7 +172,7 @@ export function RecapShipped({ serverId, range }: { serverId: string; range: Rec
 
 const styles = StyleSheet.create((theme) => ({
   card: {
-    flex: 1,
+    flexGrow: 1,
     minWidth: 0,
     borderColor: theme.colors.border,
     borderWidth: theme.borderWidth[1],

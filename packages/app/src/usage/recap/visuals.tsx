@@ -431,7 +431,7 @@ const CHART_HEIGHT = 96;
 
 const styles = StyleSheet.create((theme) => ({
   card: {
-    flex: 1,
+    flexGrow: 1,
     borderColor: theme.colors.border,
     borderWidth: theme.borderWidth[1],
     borderRadius: theme.borderRadius.lg,
@@ -451,7 +451,7 @@ const styles = StyleSheet.create((theme) => ({
   },
   aside: { color: theme.colors.foregroundMuted, fontSize: theme.fontSize.sm },
   tile: {
-    flex: 1,
+    flexGrow: 1,
     gap: theme.spacing[1],
     paddingVertical: theme.spacing[3],
     paddingHorizontal: theme.spacing[4],

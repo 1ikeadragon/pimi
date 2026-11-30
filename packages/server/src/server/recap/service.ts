@@ -9,8 +9,10 @@ const StoredNarrativeSchema = RecapNarrativeSchema.extend({ id: z.string() });
 type StoredNarrative = z.infer<typeof StoredNarrativeSchema>;
 
 // A written narrative is kept per period so reopening Recap does not pay for the model again.
+// `ledger_` marks narratives written from the usage ledger; ones written from Pimi chats alone
+// describe different numbers and are no longer shown.
 function narrativeId(range: RecapRange): string {
-  return `${range.startMs}_${range.endMs}`;
+  return `ledger_${range.startMs}_${range.endMs}`;
 }
 
 function withoutId(stored: StoredNarrative): RecapNarrative {
