@@ -2,6 +2,15 @@
 
 [Upstream release history and contributor credits](https://github.com/1ikeadragon/pimi/blob/9eb9f9e9fe879845e4c398b066ef03a60ecc74d9/CHANGELOG.md#0153---2026-11-06)
 
+## 0.17.79 - 2026-11-30
+
+- IDE Mode: terminals open in a panel under the editor, with only maximize and close. The terminal and Chat toggles sit in the editor's header. The activity bar keeps Usage, hosts and Settings at the bottom.
+- IDE Mode's chat pane drops the Review button, and Action items is a single icon.
+- The empty composer's caret is the same height as the text.
+- Recap covers every Claude Code, Codex and OpenCode session on the host, in Pimi or not, with prompts charted by hour and day. Changes and plans still come from Pimi chats only.
+- Library: Skills lists every skill on the host from the Claude Code, Codex and shared agent folders. The Flows and Prompts pages are gone, and Profiles and shared Memory are pages in Settings.
+- Usage reads prompt text for Claude Code, Codex and OpenCode, and labels prompts that an agent sent.
+
 ## 0.17.78 - 2026-11-30
 
 - macOS updates open without the "Pimi couldn't be verified" prompt. The updater checks the release checksum, signature and version, then clears the download flag. Updating from 0.17.77 or older still asks once.
