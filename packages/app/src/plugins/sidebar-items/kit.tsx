@@ -2,6 +2,7 @@ import type { SidebarRowProps } from "@pimi/plugin/client/ui";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { SidebarHeaderRow } from "@/components/sidebar/sidebar-header-row";
 import { SidebarSeparator as AppSidebarSeparator } from "@/components/sidebar/sidebar-separator";
 import { parsePluginIcon, pluginIconComponent } from "../icons";
@@ -12,7 +13,16 @@ import { useSidebarItemFrame } from "./frame";
  * makes that row the popover anchor: the capture-phase responder check runs before the pressed
  * child claims the touch (native and web), and returns false so the child still handles it.
  */
-export function SidebarRow({ id, icon, label, onPress, active, trailing }: SidebarRowProps) {
+export function SidebarRow({
+  id,
+  icon,
+  label,
+  onPress,
+  active,
+  trailing,
+  badge,
+  status,
+}: SidebarRowProps) {
   const frame = useSidebarItemFrame("SidebarRow");
   const { anchorTo, offerAnchor, releaseAnchor } = frame;
   const rowRef = useRef<View | null>(null);
@@ -35,6 +45,10 @@ export function SidebarRow({ id, icon, label, onPress, active, trailing }: Sideb
     anchorTo(rowRef.current);
     onPress();
   }, [anchorTo, onPress]);
+  const trailingContent = useMemo(
+    () => trailing ?? (badge === undefined ? undefined : <RowBadge badge={badge} />),
+    [trailing, badge],
+  );
   return (
     <View ref={rowRef} collapsable={false} onStartShouldSetResponderCapture={anchorHere}>
       <SidebarHeaderRow
@@ -42,12 +56,17 @@ export function SidebarRow({ id, icon, label, onPress, active, trailing }: Sideb
         label={label ?? frame.title}
         onPress={handlePress}
         isActive={active}
-        trailing={trailing}
+        trailing={trailingContent}
+        statusTone={status}
         testID={id ? `${frame.testID}-${id}` : frame.testID}
         variant={frame.section === "footer" ? "inline" : "compact"}
       />
     </View>
   );
+}
+
+function RowBadge({ badge }: { badge: string | number }) {
+  return <StatusBadge label={String(badge)} variant="muted" size="xs" />;
 }
 
 /** The sidebar's separator line, run edge to edge across the section like the app's own. */

@@ -1,4 +1,5 @@
 import { useAddHost } from "@/hosts/add-host";
+import { Slot } from "@/extension-points";
 import type {
   CreateAgentRequestOptions,
   CreateWorkspaceRequestOptions,
@@ -1742,6 +1743,7 @@ export function NewWorkspaceScreen({
         title={t("newWorkspace.title")}
         chooseProject={chooseProject}
         formStack={formStack}
+        serverId={selectedServerId}
         onImportSession={importSession.open}
       >
         {composer}
@@ -1805,12 +1807,19 @@ function ShortcutHintLine() {
   );
 }
 
+/** The `home.top` slot. The context object is memoized so plugin items do not re-render for nothing. */
+function HomeTopSlot({ serverId }: { serverId: string | null }) {
+  const context = useMemo(() => ({ serverId }), [serverId]);
+  return <Slot id="home.top" context={context} />;
+}
+
 function NewWorkspaceLayout({
   isCompact,
   fullscreen,
   title,
   chooseProject,
   formStack,
+  serverId,
   onImportSession,
   children,
 }: {
@@ -1820,6 +1829,7 @@ function NewWorkspaceLayout({
   title: string;
   chooseProject?: boolean;
   formStack: ReactNode;
+  serverId: string | null;
   onImportSession: () => void;
   children: ReactNode;
 }) {
@@ -1829,11 +1839,13 @@ function NewWorkspaceLayout({
   // the composer, where the thumb is.
   const setupFields = isCompact ? (
     <>
+      <HomeTopSlot serverId={serverId} />
       <View style={styles.compactSetupSpace} pointerEvents="none" />
       {formStack}
     </>
   ) : (
     <>
+      <HomeTopSlot serverId={serverId} />
       <View style={styles.composerTitleContainer} pointerEvents="none">
         <Text style={styles.composerTitle}>{title}</Text>
         {chooseProject ? (

@@ -184,6 +184,7 @@ import { createAgentMcpServer } from "./agent/mcp-server.js";
 import { ProjectMemory } from "./project-memory.js";
 import { readEnvScrubNames, removeEnvNames } from "./vault/env-scrub.js";
 import { QuickUnlock } from "./vault/quick-unlock.js";
+import { VaultError } from "./vault/errors.js";
 import { VaultService } from "./vault/service.js";
 import { BitwardenCli } from "./vault/sources/bitwarden-cli.js";
 import { VAULT_INSTRUCTIONS } from "./agent/tools/vault-tools.js";
@@ -2486,6 +2487,26 @@ export async function createPimiDaemon(
               nestedChanges,
             );
             pluginRuntime.bindPimiSessionHost(wsServer);
+            const pluginNotifier = wsServer;
+            pluginRuntime.bindHost({
+              notify: (pluginId, notification) =>
+                pluginNotifier.sendPluginNotification(pluginId, notification),
+              // The grant is a consent record in daemon config, checked on every read.
+              secretValue: (pluginId, name) => {
+                if (!daemonConfigStore.get().plugins?.[pluginId]?.secrets?.includes(name)) {
+                  return undefined;
+                }
+                try {
+                  const value = vaultService.secretValue(name);
+                  void vaultService.markUsed([name], null);
+                  return value;
+                } catch (error) {
+                  if (error instanceof VaultError && error.code === "not_found") return undefined;
+                  throw error;
+                }
+              },
+              redact: (text) => vaultService.redact(text),
+            });
             await pluginRuntime.start();
             providerSnapshotManager.settlePluginProviders();
             restartRecovery.resumePending();

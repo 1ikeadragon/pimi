@@ -133,6 +133,7 @@ export declare function useClientStorage(): PluginClientStorage;
 export { usePimi } from "./pimi-context.js";
 export { useAgent, useWorkspace } from "./client-state.js";
 export { useRpc, useSubscription, type PluginSubscriptionState } from "./rpc-context.js";
+export { useTopic } from "./use-topic.js";
 export type {
   PluginSubscribeOptions,
   PluginSubscriptionClosed,

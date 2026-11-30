@@ -10,7 +10,7 @@
  * bodies are fixed per kind; with it the push is data-only and the phone decrypts and posts it.
  *
  * - POST /push/register   {token, serverId, handle?} -> {handle}   (handle present rotates the token)
- * - POST /push/send       {handle, kind, id, title?, workspaceId?, enc?} -> {ok}       (410 = handle gone, prune it)
+ * - POST /push/send       {handle, kind, id, title?, workspaceId?, enc?, pluginId?, screenId?, params?} -> {ok}       (410 = handle gone, prune it)
  * - POST /push/unregister {handle}                   -> {ok}
  *
  * Google hosts are hardcoded; token_uri from the key file is ignored; redirects are refused.
@@ -55,11 +55,13 @@ const SERVER_ID_PATTERN = /^[\w.-]{1,128}$/;
 const ID_PATTERN = /^[\w-]{1,128}$/;
 // Sealed preview from the daemon: AEAD ciphertext only; the service forwards it without reading it.
 const ENC_PATTERN = /^[A-Za-z0-9_-]{40,1600}$/;
+// JSON object of string params for a plugin screen; ids only, forwarded without being read.
+const MAX_PARAMS_CHARS = 512;
 const MAX_TITLE_INPUT = 512;
 const MAX_TITLE_CHARS = 80;
 const PROJECT_ID_PATTERN = /^[a-z][a-z0-9-]{3,62}$/;
 
-export type PushKind = "agent_finished" | "agent_permission" | "terminal";
+export type PushKind = "agent_finished" | "agent_permission" | "terminal" | "plugin";
 
 const KIND_BODIES: Record<PushKind, { body: string; reason: string; tagPrefix: string }> = {
   agent_finished: { body: "An agent finished.", reason: "finished", tagPrefix: "agent" },
@@ -73,6 +75,7 @@ const KIND_BODIES: Record<PushKind, { body: string; reason: string; tagPrefix: s
     reason: "attention",
     tagPrefix: "terminal",
   },
+  plugin: { body: "A plugin has an update.", reason: "plugin", tagPrefix: "plugin" },
 };
 
 export interface PushServiceOptions {
@@ -368,6 +371,40 @@ function requireString(body: Record<string, unknown>, key: string, pattern: RegE
   return value;
 }
 
+/**
+ * Plugin screen target of a plugin push: ids and a JSON params string, forwarded unread. Other
+ * kinds must not carry these fields, and a plugin push never carries a clear title.
+ */
+function parsePluginOpen(
+  body: Record<string, unknown>,
+  kind: string,
+  title: string | null,
+): { pluginId?: string; screenId?: string; params?: string } {
+  const present = ["pluginId", "screenId", "params"].some((key) => body[key] !== undefined);
+  if (kind !== "plugin") {
+    if (present) throw new HttpError(400, "invalid_body");
+    return {};
+  }
+  if (title !== null) throw new HttpError(400, "invalid_body");
+  if (!present) return {};
+  const pluginId = requireString(body, "pluginId", ID_PATTERN);
+  const screenId = requireString(body, "screenId", ID_PATTERN);
+  if (body.params === undefined) return { pluginId, screenId };
+  const params = requireString(body, "params", new RegExp(`^.{1,${MAX_PARAMS_CHARS}}$`, "s"));
+  return { pluginId, screenId, params };
+}
+
+function buildTarget(
+  tagPrefix: string,
+  id: string,
+  workspaceId: string | null,
+  open: { pluginId?: string; screenId?: string; params?: string },
+): SendMessageInput["target"] {
+  if (tagPrefix === "agent") return { agentId: id };
+  if (tagPrefix === "plugin") return { id, ...open };
+  return { terminalId: id, ...(workspaceId ? { workspaceId } : {}) };
+}
+
 export interface PushService {
   server: Server;
   listen(): Promise<{ host: string; port: number }>;
@@ -377,7 +414,10 @@ export interface PushService {
 interface SendMessageInput {
   token: string;
   serverId: string;
-  target: { agentId: string } | { terminalId: string; workspaceId?: string };
+  target:
+    | { agentId: string }
+    | { terminalId: string; workspaceId?: string }
+    | { id: string; pluginId?: string; screenId?: string; params?: string };
   reason: string;
   notificationTag: string;
   title: string | null;
@@ -671,7 +711,17 @@ export function createPushService(options: PushServiceOptions): PushService {
 
   async function handleSend(req: IncomingMessage, ip: string): Promise<Record<string, unknown>> {
     if (!sendIpLimiter.allow(ip, Date.now())) throw new HttpError(429, "rate_limited");
-    const body = await readJsonBody(req, ["handle", "kind", "id", "title", "workspaceId", "enc"]);
+    const body = await readJsonBody(req, [
+      "handle",
+      "kind",
+      "id",
+      "title",
+      "workspaceId",
+      "enc",
+      "pluginId",
+      "screenId",
+      "params",
+    ]);
     const handle = requireString(body, "handle", HANDLE_PATTERN);
     const kind = body.kind;
     if (typeof kind !== "string" || !Object.prototype.hasOwnProperty.call(KIND_BODIES, kind)) {
@@ -683,9 +733,9 @@ export function createPushService(options: PushServiceOptions): PushService {
     const workspaceId =
       body.workspaceId === undefined ? null : requireString(body, "workspaceId", ID_PATTERN);
     const enc = body.enc === undefined ? null : requireString(body, "enc", ENC_PATTERN);
-    if (enc !== null && ((kind !== "agent_finished" && kind !== "agent_permission") || title)) {
-      throw new HttpError(400, "invalid_body");
-    }
+    const sealable = kind === "agent_finished" || kind === "agent_permission" || kind === "plugin";
+    if (enc !== null && (!sealable || title)) throw new HttpError(400, "invalid_body");
+    const open = parsePluginOpen(body, kind, title);
     const hash = sha256Hex(handle);
     const entry = entries.get(hash);
     const now = Date.now();
@@ -701,10 +751,7 @@ export function createPushService(options: PushServiceOptions): PushService {
 
     const spec = KIND_BODIES[kind as PushKind];
     const notificationTag = `${spec.tagPrefix}:${id}`;
-    const target =
-      spec.tagPrefix === "agent"
-        ? { agentId: id }
-        : { terminalId: id, ...(workspaceId ? { workspaceId } : {}) };
+    const target = buildTarget(spec.tagPrefix, id, workspaceId, open);
     const message = buildSendMessage({
       token: entry.token,
       serverId: entry.serverId,

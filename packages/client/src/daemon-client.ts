@@ -6914,6 +6914,17 @@ export class DaemonClient {
     return this.managePlugin("disable", pluginId);
   }
 
+  /** Replaces the vault secret names a plugin may read. The connection must be a vault operator. */
+  async setPluginSecrets(pluginId: string, names: string[]): Promise<PluginListItem> {
+    const requestId = this.createRequestId();
+    const payload = await this.sendCorrelatedSessionRequest({
+      requestId,
+      message: { type: "plugin.secrets.set.request", requestId, pluginId, names },
+      responseType: "plugin.secrets.set.response",
+    });
+    return payload.plugin;
+  }
+
   async removePlugin(pluginId: string): Promise<void> {
     const requestId = this.createRequestId();
     await this.sendCorrelatedSessionRequest({

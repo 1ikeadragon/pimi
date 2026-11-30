@@ -78,7 +78,7 @@ function openClientPanel(input: {
   action.openPanel(panelId, { location: options.location });
 }
 
-function createClientNavigation(
+export function createClientNavigation(
   installation: InstalledPlugin,
   state: ReturnType<typeof createPluginClientStateSource>,
 ): PluginNavigation {

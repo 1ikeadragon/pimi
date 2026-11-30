@@ -2,6 +2,13 @@
 
 [Upstream release history and contributor credits](https://github.com/1ikeadragon/pimi/blob/9eb9f9e9fe879845e4c398b066ef03a60ecc74d9/CHANGELOG.md#0153---2026-11-06)
 
+## Unreleased
+
+- Plugins can add native dashboards: `MetricCard`, `LineChart`, `Chart`, `Sparkline`, `Card`, `Badge` and `ProgressBar` in the UI kit, live data from a server topic with `useTopic`, and history kept with `server.timeSeries`.
+- Plugins can send notifications that arrive in the app and as phone push, and open a plugin screen when tapped.
+- Plugins can read their own secrets from the vault, register an agent tool every agent can call by name, add a `/command` that works in a new chat, and put items on the home screen, the sidebar header, the chat tab menu and workspace panels.
+- The `run-monitor` example plugin watches a training run: a status dot in the sidebar, a loss chart, a notification when the run ends, and a tool agents can ask for status.
+
 ## 0.17.81 - 2026-11-30
 
 - Spaces is an infinite canvas. Draw with a pen, boxes, ellipses, diamonds, arrows, lines and text, pick from six colors, and double-click empty space for a sticky note. Arrows stick to the shapes they connect, and shapes drawn near each other become one drawing.

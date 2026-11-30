@@ -33,8 +33,31 @@ import {
   type ListUsageReportsOptions,
   UsageSourceRegistry,
 } from "./usage-sources/index.js";
+import type { PluginNotification } from "@pimi/plugin/server";
+import { VaultSecretNameSchema } from "@pimi/protocol/vault/types";
 import type { UsageScope } from "@pimi/plugin/server/usage";
 import type { PluginUsageSourceMetadata } from "./plugin-process-protocol.js";
+
+/** What the daemon does for plugin children. Bound late: the vault is built after PluginService. */
+export interface PluginHostPort {
+  notify(pluginId: string, notification: PluginNotification): Promise<void>;
+  /** `undefined` when the plugin was not granted `name` or no such secret exists; throws `VaultError` when the vault is locked or disabled. */
+  secretValue(pluginId: string, name: string): string | undefined;
+  /** Masks vault secret values in plugin output before it is stored or logged. */
+  redact?(text: string): string;
+}
+
+const RESTART_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 16_000, 30_000];
+const MAX_RESTARTS = 5;
+const RESTART_WINDOW_MS = 5 * 60_000;
+const RESTART_RESET_UPTIME_MS = 60_000;
+
+interface RestartState {
+  crashes: number[];
+  timer: ReturnType<typeof setTimeout> | null;
+  /** When the last restart came up; a plugin that stays up long enough starts a fresh count. */
+  startedAt: number;
+}
 
 const BUILTIN_PROVIDER_ID_SET: ReadonlySet<string> = new Set(BUILTIN_PROVIDER_IDS);
 
@@ -66,6 +89,7 @@ interface PluginRuntimePort {
   stopAll(): Promise<void>;
   subscribe(listener: (pluginId: string, error?: string) => void): () => void;
   bindPimiSessionHost(sessionHost: Parameters<PluginRuntime["bindPimiSessionHost"]>[0]): void;
+  bindHost?(host: PluginHostPort): void;
 }
 
 interface PluginServiceDependencies {
@@ -107,6 +131,7 @@ export class PluginService {
     { kind: "disable" | "remove"; completion: Promise<void> }
   >();
   private started = false;
+  private readonly restarts = new Map<string, RestartState>();
   private readonly settingsListeners = new Set<(pluginId: string, settingsId: string) => void>();
 
   constructor(
@@ -137,7 +162,10 @@ export class PluginService {
     this.runtime.subscribe((pluginId, error) => {
       this.removeProviderRegistrations(pluginId);
       this.removeUsageSources(pluginId);
-      if (error) this.errors.set(pluginId, error);
+      if (error) {
+        this.errors.set(pluginId, error);
+        this.scheduleRestart(pluginId);
+      }
       this.notify(pluginId);
     });
   }
@@ -201,6 +229,24 @@ export class PluginService {
 
   bindPimiSessionHost(sessionHost: Parameters<PluginRuntime["bindPimiSessionHost"]>[0]): void {
     this.runtime.bindPimiSessionHost(sessionHost);
+  }
+
+  bindHost(port: PluginHostPort): void {
+    this.runtime.bindHost?.(port);
+  }
+
+  /**
+   * Replaces the vault secret names `pluginId` may read. This is a consent record in daemon config,
+   * not a boundary: code running as the same user can edit the config file.
+   */
+  async setSecretGrants(pluginId: string, names: readonly string[]): Promise<void> {
+    this.requireSource(pluginId);
+    const unique = [...new Set(names.map((name) => VaultSecretNameSchema.parse(name)))].sort();
+    await this.patchSource(pluginId, ({ secrets: _previous, ...source }) => ({
+      ...source,
+      ...(unique.length > 0 ? { secrets: unique } : {}),
+    }));
+    this.notify(pluginId);
   }
 
   getProviderRegistrations(): readonly ProviderRegistration[] {
@@ -286,6 +332,7 @@ export class PluginService {
           item.remote = item.installation.identity.remote;
           item.commit = item.installation.currentRevision;
         }
+        if (source.secrets) item.secrets = [...source.secrets];
         const error = this.errors.get(id);
         if (error && item.status === "failed") item.error = error;
         return item;
@@ -467,6 +514,7 @@ export class PluginService {
         throw new Error("Plugins are globally disabled");
       }
       this.errors.delete(pluginId);
+      this.clearRestart(pluginId);
       await this.stopPlugin(pluginId);
       await this.startExplicit(pluginId, source.path);
       this.notify(pluginId);
@@ -477,6 +525,7 @@ export class PluginService {
   async enablePlugin(pluginId: string): Promise<PluginListItem> {
     await this.patchSource(pluginId, (source) => ({ ...source, enabled: true }));
     this.errors.delete(pluginId);
+    this.clearRestart(pluginId);
     return this.enqueue(async () => {
       // Cancellation persistence uses the store queue, so it never waits behind a blocked start.
       await this.pendingOperations.get(pluginId)?.completion.catch(() => {});
@@ -490,6 +539,7 @@ export class PluginService {
   }
 
   async disablePlugin(pluginId: string): Promise<PluginListItem> {
+    this.clearRestart(pluginId);
     const operation = {
       kind: "disable",
       completion: this.patchSource(pluginId, (source) => ({ ...source, enabled: false })),
@@ -512,6 +562,7 @@ export class PluginService {
 
   async removePlugin(pluginId: string): Promise<void> {
     this.requireSource(pluginId);
+    this.clearRestart(pluginId);
     const operation = { kind: "remove", completion: this.removeSource(pluginId) } as const;
     this.pendingOperations.set(pluginId, operation);
     try {
@@ -546,6 +597,7 @@ export class PluginService {
 
   async stopAllPlugins(): Promise<void> {
     this.globalStartsBlocked = true;
+    this.clearAllRestarts();
     const stopping = this.stopAll();
     await this.enqueue(async () => {
       await stopping;
@@ -556,6 +608,7 @@ export class PluginService {
   private handleGlobalSwitch(enabled: boolean): void {
     if (!enabled) {
       this.globalStartsBlocked = true;
+      this.clearAllRestarts();
       const stopping = this.stopConfiguredPlugins();
       for (const id of Object.keys(this.configStore.get().plugins ?? {})) this.notify(id);
       void this.enqueue(async () => {
@@ -570,6 +623,63 @@ export class PluginService {
         this.notify(pluginId);
       }
     }).catch((error) => this.logger.error({ err: error }, "Failed to enable plugins"));
+  }
+
+  private clearAllRestarts(): void {
+    for (const state of this.restarts.values()) if (state.timer) clearTimeout(state.timer);
+    this.restarts.clear();
+  }
+
+  private clearRestart(pluginId: string): void {
+    const state = this.restarts.get(pluginId);
+    if (state?.timer) clearTimeout(state.timer);
+    this.restarts.delete(pluginId);
+  }
+
+  private isRunning(pluginId: string): boolean {
+    return this.runtime.catalog().some((plugin) => plugin.id === pluginId);
+  }
+
+  /**
+   * Restarts a plugin whose process died: after 1, 2, 4, 8, 16 s, giving up on the sixth crash
+   * inside five minutes. Built-ins run in-process and never come here. An intentional stop removes
+   * the plugin from the runtime before its process closes, so it never reaches this method with an
+   * error; a still-running plugin (an error from elsewhere) is skipped.
+   */
+  private scheduleRestart(pluginId: string): void {
+    if (this.builtinPluginIds.has(pluginId) || !this.canPublish(pluginId)) return;
+    if (this.isRunning(pluginId)) return;
+    const now = Date.now();
+    const state = this.restarts.get(pluginId) ?? { crashes: [], timer: null, startedAt: 0 };
+    this.restarts.set(pluginId, state);
+    if (state.timer) clearTimeout(state.timer);
+    state.timer = null;
+    if (state.startedAt > 0 && now - state.startedAt >= RESTART_RESET_UPTIME_MS) state.crashes = [];
+    state.crashes = state.crashes.filter((at) => now - at < RESTART_WINDOW_MS);
+    state.crashes.push(now);
+    const attempt = state.crashes.length;
+    const cause = this.errors.get(pluginId) ?? `Plugin process exited: ${pluginId}`;
+    if (attempt > MAX_RESTARTS) {
+      this.errors.set(pluginId, `${cause}; restart it from the Plugins page`);
+      return;
+    }
+    const delay = RESTART_DELAYS_MS[Math.min(attempt - 1, RESTART_DELAYS_MS.length - 1)]!;
+    this.errors.set(
+      pluginId,
+      `${cause}; restarting in ${delay / 1000}s (attempt ${attempt}/${MAX_RESTARTS})`,
+    );
+    state.timer = setTimeout(() => {
+      state.timer = null;
+      void this.enqueue(async () => {
+        if (this.restarts.get(pluginId) !== state) return;
+        if (!this.canPublish(pluginId) || this.isRunning(pluginId)) return;
+        await this.startConfigured(pluginId);
+        if (this.isRunning(pluginId)) state.startedAt = Date.now();
+        else if (this.errors.has(pluginId)) this.scheduleRestart(pluginId);
+        this.notify(pluginId);
+      }).catch((error) => this.logger.error({ err: error, pluginId }, "Failed to restart plugin"));
+    }, delay);
+    state.timer.unref();
   }
 
   private async startConfigured(pluginId: string, publishTurn?: Promise<unknown>): Promise<void> {

@@ -9,6 +9,8 @@ import type { ShortcutKey } from "@/utils/format-shortcut";
 
 type SidebarHeaderRowVariant = "header" | "compact" | "inline";
 
+export type SidebarRowStatusTone = "neutral" | "positive" | "negative" | "warning";
+
 export type SidebarRowIcon = ComponentType<{ size: number; color: string }>;
 
 interface SidebarHeaderRowProps {
@@ -40,6 +42,8 @@ interface SidebarHeaderRowProps {
   leading?: ReactNode;
   /** Indents the row under a disclosure row. */
   indent?: boolean;
+  /** A colored dot on the icon's corner. */
+  statusTone?: SidebarRowStatusTone;
 }
 
 export function SidebarHeaderRow({
@@ -56,6 +60,7 @@ export function SidebarHeaderRow({
   rowRef,
   leading,
   indent = false,
+  statusTone,
 }: SidebarHeaderRowProps) {
   const [isHovered, setIsHovered] = useState(false);
   const handlePointerEnter = useCallback(() => setIsHovered(true), []);
@@ -96,14 +101,25 @@ export function SidebarHeaderRow({
           aria-selected={isActive}
           style={styles.button}
         >
-          {leading ?? (
-            <RowIcon
-              icon={icon}
-              variant={variant}
-              iconSize={iconSize}
-              highlighted={isHighlighted}
-            />
-          )}
+          {leading ??
+            (statusTone ? (
+              <View>
+                <RowIcon
+                  icon={icon}
+                  variant={variant}
+                  iconSize={iconSize}
+                  highlighted={isHighlighted}
+                />
+                <StatusDot tone={statusTone} />
+              </View>
+            ) : (
+              <RowIcon
+                icon={icon}
+                variant={variant}
+                iconSize={iconSize}
+                highlighted={isHighlighted}
+              />
+            ))}
           <Text style={styles.label}>{label}</Text>
         </Pressable>
         {right === null ? null : (
@@ -148,7 +164,32 @@ function RowIcon({
   );
 }
 
+function StatusDot({ tone }: { tone: SidebarRowStatusTone }) {
+  // Read at render: Unistyles styles must not be collected at module scope.
+  const byTone = {
+    neutral: styles.dotNeutral,
+    positive: styles.dotPositive,
+    negative: styles.dotNegative,
+    warning: styles.dotWarning,
+  };
+  return <View style={[styles.dot, byTone[tone]]} />;
+}
+
 const styles = StyleSheet.create((theme) => ({
+  dot: {
+    position: "absolute",
+    top: -2,
+    right: -2,
+    width: 7,
+    height: 7,
+    borderRadius: theme.borderRadius.full,
+    borderWidth: 1,
+    borderColor: theme.colors.surfaceSidebar,
+  },
+  dotNeutral: { backgroundColor: theme.colors.foregroundMuted },
+  dotPositive: { backgroundColor: theme.colors.statusSuccess },
+  dotNegative: { backgroundColor: theme.colors.statusDanger },
+  dotWarning: { backgroundColor: theme.colors.statusWarning },
   container: {
     height: {
       xs: HEADER_INNER_HEIGHT_MOBILE,

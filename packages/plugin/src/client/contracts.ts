@@ -392,6 +392,17 @@ export type PluginClientSlashCommandContribution<Text extends PluginText = strin
   | (PluginClientSlashCommandBase<Text> & {
       context: "agent";
       onSubmit(context: PluginAgentCommandContext & { args: string }): void | Promise<void>;
+    })
+  /** Available in every composer, including a new chat with no workspace or agent yet. */
+  | (PluginClientSlashCommandBase<Text> & {
+      context: "any";
+      onSubmit(context: {
+        args: string;
+        serverId: string;
+        workspaceId?: string;
+        agentId?: string;
+        navigation: PluginNavigation;
+      }): void | Promise<void>;
     });
 
 export type SettingsState<Schema extends ZodType> = (

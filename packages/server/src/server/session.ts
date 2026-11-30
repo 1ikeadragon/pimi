@@ -570,6 +570,7 @@ export interface SessionOptions {
     enablePlugin(pluginId: string): Promise<import("@pimi/protocol/messages").PluginListItem>;
     disablePlugin(pluginId: string): Promise<import("@pimi/protocol/messages").PluginListItem>;
     removePlugin(pluginId: string): Promise<void>;
+    setSecretGrants(pluginId: string, names: string[]): Promise<void>;
     subscribe(listener: (pluginId: string) => void): () => void;
     subscribeSettings?(listener: (pluginId: string, settingsId: string) => void): () => void;
     catalog(): Array<{
@@ -2544,7 +2545,7 @@ export class Session {
       this.dispatchProviderMessage(msg) ??
       this.dispatchOrchestrationSkillsMessage(msg) ??
       this.dispatchPluginDirectoryMessage(msg) ??
-      this.dispatchPluginMessage(msg) ??
+      this.dispatchPluginMessage(msg, source) ??
       this.dispatchPluginRpcMessage(msg) ??
       this.dispatchHostServiceMessage(msg, source) ??
       this.dispatchMiscMessage(msg);
@@ -2715,7 +2716,10 @@ export class Session {
     }
   }
 
-  private dispatchPluginMessage(msg: SessionInboundMessage): Promise<void> | undefined {
+  private dispatchPluginMessage(
+    msg: SessionInboundMessage,
+    source?: object,
+  ): Promise<void> | undefined {
     if (msg.type === "plugin.list.request") {
       return (this.pluginRuntime?.listPlugins() ?? Promise.resolve([])).then((plugins) => {
         this.emit({
@@ -2773,6 +2777,25 @@ export class Session {
         this.emit({ type: "plugin.remove.response", payload: { requestId: msg.requestId } });
         return undefined;
       });
+    }
+    if (msg.type === "plugin.secrets.set.request") {
+      const runtime = this.pluginRuntime;
+      if (!runtime) throw new Error("Plugin service is unavailable");
+      // Grants decide which vault secrets a plugin can read, so they are operator-only like the
+      // vault's own grants: an agent must not be able to hand itself a secret.
+      this.vaultSession.requireOperator(source);
+      return runtime
+        .setSecretGrants(msg.pluginId, msg.names)
+        .then(() => runtime.listPlugins())
+        .then((plugins) => {
+          const plugin = plugins.find((entry) => entry.id === msg.pluginId);
+          if (!plugin) throw new Error(`Plugin ${msg.pluginId} is not installed`);
+          this.emit({
+            type: "plugin.secrets.set.response",
+            payload: { requestId: msg.requestId, plugin },
+          });
+          return undefined;
+        });
     }
     if (msg.type === "plugin.catalog.get.request") {
       const cached = new Map(
@@ -9626,6 +9649,7 @@ function sessionEventCategory(message: SessionOutboundMessage): SessionEventSubs
     case "agent.provider_subagents.update":
     case "agent.background_work.update":
     case "terminal_attention_required":
+    case "plugin.notification":
     case "activity_log":
       return message.type;
     case "status":

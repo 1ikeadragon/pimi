@@ -53,6 +53,20 @@ export function serializeAgentTool(tool: AgentToolDefinition): AgentToolMetadata
 export class PluginAgentTools {
   private readonly agents = new Map<string, AgentToolDefinition[]>();
   private readonly calls = new Map<string, { agentId: string; controller: AbortController }>();
+  private readonly staticTools: AgentToolDefinition[] = [];
+
+  /** A tool every agent gets while the plugin runs. Registered before the plugin reports ready. */
+  registerStatic(tool: AgentToolDefinition): void {
+    serializeAgentTool(tool);
+    if (this.staticTools.some((existing) => existing.name === tool.name)) {
+      throw new Error(`Duplicate agent tool: ${tool.name}`);
+    }
+    this.staticTools.push(tool);
+  }
+
+  staticCatalog(): AgentToolMetadata[] {
+    return this.staticTools.map(serializeAgentTool);
+  }
 
   attach(agentId: string, tools: AgentToolDefinition[]): AgentToolMetadata[] {
     const names = new Set<string>();
@@ -92,7 +106,8 @@ export class PluginAgentTools {
     const controller = new AbortController();
     this.calls.set(requestId, { agentId: agent.id, controller });
     try {
-      const tool = this.agents.get(agent.id)?.find((definition) => definition.name === name);
+      const matches = (definition: AgentToolDefinition) => definition.name === name;
+      const tool = this.agents.get(agent.id)?.find(matches) ?? this.staticTools.find(matches);
       if (!tool) throw new Error(`Agent tool not attached: ${name}`);
       const parsed = await tool.input.parseAsync(input);
       controller.signal.throwIfAborted();

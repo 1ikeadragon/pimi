@@ -25,11 +25,11 @@ Pick the contribution that matches the request. Each row names the registration,
 
 | Contribution            | Registration                                                                       | Use it when                                                                                                                                                                                                                     | Reference                                                                                                  |
 | ----------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| Screen and sidebar item | `addScreen` + `addSidebarHeaderItem`/`addSidebarFooterItem`                        | A full screen of plugin UI, or sidebar header or footer rows that open a screen or popover                                                                                                                                      | reference.md → Screens and sidebar items                                                                   |
+| Screen and sidebar item | `addScreen` + `addSidebarHeaderItem`/`addSidebarFooterItem`                        | A full screen of plugin UI, or sidebar header or footer rows that open a screen or popover; `SidebarRow` takes `badge` and `status`                                                                                             | reference.md → Screens and sidebar items                                                                   |
 | Workspace panel         | `addWorkspacePanel`                                                                | UI that lives as a tab beside agents, terminals, files, and diffs; `locations: ["explorer"]` for the Explorer                                                                                                                   | reference.md → Workspace panels                                                                            |
 | File panel              | `addFilePanel`                                                                     | View or edit a matching file inside the file tab through its file handle                                                                                                                                                        | reference.md → File panels; `plugin-examples/pdf-panel`, `plugin-examples/markdown-panel`                  |
 | Command Center item     | `addCommandCenterItem`                                                             | A global, workspace, or agent action reachable from ⌘K                                                                                                                                                                          | reference.md → Command Center items                                                                        |
-| Client slash command    | `addSlashCommand`                                                                  | A `/command args` in the composer that runs plugin code instead of prompting the agent                                                                                                                                          | reference.md → Slash commands                                                                              |
+| Client slash command    | `addSlashCommand`                                                                  | A `/command args` in the composer that runs plugin code instead of prompting the agent; `context: "any"` also works in a new chat                                                                                               | reference.md → Slash commands                                                                              |
 | Composer pill           | `addComposerPill`                                                                  | A per-agent button in the composer track bar next to Tasks and Subagents                                                                                                                                                        | reference.md → Composer pills                                                                              |
 | Timeline transformer    | `addTimelineTransformer` + `addTimelineRenderer`                                   | Replace, explode, or hide a built-in timeline item, including while it streams                                                                                                                                                  | reference.md → Timeline items; `plugin-examples/timeline-items`, `plugin-examples/inline-thinking`         |
 | Timeline row            | `pimi.agents.ref(id).timeline.append(...)`                                         | Push a plugin-owned row into an agent timeline from a server handler and update it later                                                                                                                                        | reference.md → Append a timeline row from the daemon                                                       |
@@ -37,13 +37,19 @@ Pick the contribution that matches the request. Each row names the registration,
 | Composer draft access   | `client.composer`                                                                  | Read or edit the draft text, selection, and annotation attachments of the chat composer the user last used; `onKeyDown` for web and desktop key shortcuts                                                                       | reference.md → Composer draft access; `plugin-examples/annotation-chips`                                   |
 | Attachment renderer     | `client.addAttachmentRenderer`                                                     | Replace how a draft annotation draws in the composer (`kind: "annotation"` only); Pimi falls back to the default pill when it throws or the plugin is off                                                                       | reference.md → Attachment renderers; `plugin-examples/annotation-chips`                                    |
 | Component override      | `overrideComponent` / `wrapComponent` (`client.unstable.*` for raw props)          | Change how a built-in part of Pimi looks: chat messages, the sidebar, settings pages, the composer, diffs, the file tree. One replacement per point, every wrapper applies; a layer that throws falls back to Pimi's own        | reference.md → Change the app's UI; `plugin-examples/ui-overrides`                                         |
-| Slot and menu item      | `addToSlot` / `addMenuItem`                                                        | Add UI at a named place, or an item to the file tree or workspace menu, without replacing anything                                                                                                                              | reference.md → Change the app's UI                                                                         |
+| Slot and menu item      | `addToSlot` / `addMenuItem`                                                        | Add UI at a named place (`home.top` is the top of the home screen), or an item to the file tree, workspace, or workspace tab menu, without replacing anything                                                                   | reference.md → Change the app's UI                                                                         |
 | Keyboard shortcut       | `shortcut` on `addCommandCenterItem`                                               | Bind a Command Center item to a chord such as `mod+alt+m`; the user can rebind it in Settings                                                                                                                                   | reference.md → Command Center items; `plugin-examples/repo-map`                                            |
 | Host hooks and storage  | `useWorkspaces`, `useTheme`, `useNavigation`, `useClientStorage`, `server.storage` | Read live workspaces, agents, theme, route and git state from any plugin component; keep per-plugin data                                                                                                                        | reference.md → Host hooks; Server storage                                                                  |
 | Repository data         | `pimi.files`, `pimi.git`, `pimi.search`                                            | Read files, git status, diffs, commits, and search from the daemon in client or server code; a whole-repo visualization starts here                                                                                             | reference.md → Repository data; `plugin-examples/repo-map`                                                 |
 | Theme                   | `addTheme`                                                                         | A light or dark palette under Settings → Appearance                                                                                                                                                                             | reference.md → Contribute a theme; `plugin-examples/catppuccin`                                            |
 | Plugin RPC              | `defineRpc` + `server.handle` + `useRpc`                                           | Daemon-side work that is not a normal Pimi operation: vendor APIs, credentials, local files                                                                                                                                     | reference.md → Add plugin-specific backend behavior                                                        |
 | Plugin subscription     | `defineSubscription` + `server.handle` + `useSubscription`                         | A daemon handler that pushes events while a surface listens: watchers, tails, live media; a top-level `Uint8Array` rides as binary                                                                                              | reference.md → Stream events from the daemon; `plugin-examples/diff-watch`, `plugin-examples/media-stream` |
+| Published topic         | `defineTopic` + `server.publish` + `useTopic`                                      | One value (job state, a count) that every screen, panel, and sidebar row shows live; late clients get the last value                                                                                                            | reference.md → Topics                                                                                      |
+| Notification            | `server.notifications.send`                                                        | Tell the user something finished or failed: OS notification on desktop, push on Android; a tap can open a plugin screen                                                                                                         | reference.md → Notifications                                                                               |
+| Vault secret            | `server.secrets.get`                                                               | A token for a vendor API; the user grants the secret name on the Plugins page first                                                                                                                                             | reference.md → Secrets                                                                                     |
+| Time series             | `server.timeSeries`                                                                | Metric history for a chart; survives restarts                                                                                                                                                                                   | reference.md → Time series; `plugin-examples/run-monitor`                                                  |
+| Always-on agent tool    | `server.registerAgentTool`                                                         | A tool every agent can call, with no hook                                                                                                                                                                                       | reference.md → Always-on agent tools                                                                       |
+| Cards and charts        | `Card`, `Badge`, `ProgressBar`, `Sparkline`, `MetricCard`, `LineChart`, `Chart`    | Show numbers and trends in a screen or panel, in the app theme                                                                                                                                                                  | reference.md → Cards, badges, and charts; `plugin-examples/run-monitor`                                    |
 | Notification hooks      | `server.addHook`                                                                   | Observe agent and workspace lifecycle, inspect ended turns, and answer permission requests: `agent.turn.after`, `agent.permission.before`, `workspace.create.after`, …                                                          | [Hooks](https://github.com/1ikeadragon/pimi/blob/main/public-docs/plugins/hooks.md#hooks)                  |
 | Request-changing hooks  | `server.addHook`                                                                   | `agent.create.before` edits saved config; `agent.open.before` contributes launch-only `env`, `tools`, `mcpServers` on every open; `workspace.create.before` chooses isolation; `worktree.create.before` chooses branch and path | [Hooks](https://github.com/1ikeadragon/pimi/blob/main/public-docs/plugins/hooks.md#hooks)                  |
 | Pimi SDK                | `usePimi()` / handler `{ pimi }`                                                   | Normal Pimi operations: workspaces, agents, providers, config                                                                                                                                                                   | reference.md → Use the Pimi SDK                                                                            |
@@ -373,6 +379,66 @@ function Greeting() {
 Inputs and outputs are validated on both sides. A top-level `Uint8Array` input or output (declared `z.instanceof(Uint8Array)`) crosses as binary; a nested one fails validation. For a stream of events, use `defineSubscription` and `useSubscription`; see [subscriptions](https://github.com/1ikeadragon/pimi/blob/main/public-docs/plugins/reference.md#subscriptions). Backend handlers receive the same `PimiApi` as `{ pimi }`; their IPC-backed daemon session lives exactly as long as the subprocess. Backend code can use Node APIs and installed dependencies. Keep credentials, filesystem access, shell commands, and vendor API calls in the handler rather than the client surface.
 
 Use TanStack Query for async request state, caching, and mutations.
+
+### Monitor an external job
+
+Use this to watch something outside Pimi, such as a training run or a deploy: poll it in the
+daemon, keep the numbers, show them, and tell the user when it ends. The finished plugin is
+`plugin-examples/run-monitor`; copy its layout.
+
+1. Define one topic and one history RPC in `shared/`. The server publishes the topic; every surface reads it.
+2. In `index.server.ts`, start a `setTimeout` loop and clear it in the cleanup.
+3. Each round: read the token with `server.secrets.get`, fetch, `timeSeries.append` the number, `publish` the state.
+4. Call `notifications.send` only when the state changes (running to finished or failed), not on every poll. Put ids in `open.params`, never secrets.
+5. Register `server.registerAgentTool` so every agent can ask for the status.
+6. In the client, read the topic with `useTopic`, draw `MetricCard` and `LineChart`, and set `badge` and `status` on the `SidebarRow`.
+
+```ts
+// shared/contracts.ts
+export const runStatus = defineTopic({
+  name: "run.status",
+  value: z.object({
+    state: z.enum(["running", "finished", "failed"]),
+    metric: z.number().nullable(),
+  }),
+});
+
+// index.server.ts
+const metric = server.timeSeries<{ metric: number }>("metric");
+let last: string | undefined;
+async function poll() {
+  const token = await server.secrets.get("RUNS_API_KEY"); // undefined until the user grants it
+  const run = await (await fetch(url, { headers: { authorization: `Bearer ${token}` } })).json();
+  if (typeof run.loss === "number") await metric.append({ metric: run.loss });
+  server.publish(runStatus, { state: run.state, metric: run.loss ?? null });
+  if (last === "running" && run.state !== "running") {
+    await server.notifications.send({
+      id: `run-${run.state}-${Date.now()}`,
+      title: `Run ${run.state}`,
+      body: "Open the run.",
+      open: { screenId: "monitor" },
+    });
+  }
+  last = run.state;
+}
+```
+
+```tsx
+// client: the same topic drives the screen and the sidebar row
+const status = useTopic(runStatus); // undefined until the first value
+const series = useMemo(() => [{ name: "loss", points }], [points]); // keep it stable
+<MetricCard label="Loss" value={String(status?.metric ?? "-")} tone="positive" />;
+<LineChart series={series} x="time" yTitle="Loss" />;
+<SidebarRow icon="Activity" badge={running} status="warning" onPress={open} />;
+```
+
+Things to tell the user:
+
+- Before `secrets.get` works, they open **Settings > Plugins > Vault secrets** on the plugin and grant the secret name. The Vault must be unlocked; a locked Vault makes `get` reject, so catch it and show the message.
+- Phone push works on Android only and needs a relay with plugin push. On desktop it is an OS notification.
+- A time series is for about one point per second or slower.
+- `useTopic` and `LineChart` need a stable object (`useMemo`), or they redraw every render.
+- Typecheck with `npm run typecheck`, then `pimi plugin reload <id>`. Do not restart the daemon.
 
 ### Register hooks
 

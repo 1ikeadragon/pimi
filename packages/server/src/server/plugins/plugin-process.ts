@@ -1,8 +1,11 @@
+import { randomUUID } from "node:crypto";
 import { PluginAgentTools } from "./agent-tools.js";
 import { PluginHookHandlers } from "./lifecycle/index.js";
 import { evaluateBundle } from "./bundle-evaluator.js";
 import {
+  PluginNotificationSchema,
   PluginProcessRequestSchema,
+  type PluginHostCall,
   type PluginProcessMessage,
   type PluginProcessRequest,
 } from "./plugin-process-protocol.js";
@@ -13,7 +16,9 @@ import type {
   PluginSubscriptionContract,
 } from "@pimi/plugin";
 import type {
+  AgentToolDefinition,
   PluginHandlerContext,
+  PluginNotification,
   PluginServerContext,
   PluginServerContribution,
 } from "@pimi/plugin/server";
@@ -38,9 +43,13 @@ import { createPluginClientId } from "./plugin-session-identity.js";
 
 import { PluginSettingsStore } from "./settings/index.js";
 import { PluginDataStorage } from "./storage.js";
+import { PluginTimeSeriesStore } from "./time-series.js";
+import { PluginTopics, TOPIC_SUBSCRIPTION } from "./topics.js";
 import { readPluginProviderIcon } from "./provider-icon.js";
 import { initializeEnvironmentProxy } from "../network/index.js";
 import { startChildNetworkReporter } from "../network/activity.js";
+const HOST_CALL_TIMEOUT_MS = 30_000;
+
 function describeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -82,6 +91,15 @@ export function createPluginWorker(options: {
     send({ type: "hooks.changed", hooks: hooks.catalog() });
   }, agentTools);
   const handlers = new Map<string, RegisteredRpc>();
+  const topics = new PluginTopics();
+  const hostCalls = new Map<
+    string,
+    {
+      resolve: (value: string | undefined) => void;
+      reject: (error: Error) => void;
+      timeout: ReturnType<typeof setTimeout>;
+    }
+  >();
   const subscriptions = new PluginSubscriptionHandlers({ send, sendAndWait });
   const providers = new Map<string, ProviderRegistration>();
   const usageSources = new Map<string, UsageSourceRegistration>();
@@ -104,6 +122,49 @@ export function createPluginWorker(options: {
     });
   }
 
+  // Asks the daemon to act for this plugin. The answer may be a secret value: never log it.
+  function hostCall(call: PluginHostCall): Promise<string | undefined> {
+    if (stopping) return Promise.reject(new Error("Plugin is stopping"));
+    const requestId = randomUUID();
+    return new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        hostCalls.delete(requestId);
+        reject(new Error(`Pimi did not answer ${call.kind} in time`));
+      }, HOST_CALL_TIMEOUT_MS);
+      hostCalls.set(requestId, { resolve, reject, timeout });
+      send({ type: "host.call", requestId, call });
+    });
+  }
+
+  function settleHostCall(
+    message: Extract<PluginProcessRequest, { type: "host.result" | "host.error" }>,
+  ): void {
+    const pending = hostCalls.get(message.requestId);
+    if (!pending) return;
+    hostCalls.delete(message.requestId);
+    clearTimeout(pending.timeout);
+    if (message.type === "host.result") pending.resolve(message.value);
+    else pending.reject(new Error(message.error));
+  }
+
+  const notifications = {
+    async send(notification: PluginNotification): Promise<void> {
+      await hostCall({
+        kind: "notifications.send",
+        notification: PluginNotificationSchema.parse(notification),
+      });
+    },
+  };
+
+  const secrets = {
+    get(name: string): Promise<string | undefined> {
+      if (typeof name !== "string" || !name) {
+        return Promise.reject(new TypeError("Secret name must be a non-empty string"));
+      }
+      return hostCall({ kind: "secrets.get", name });
+    },
+  };
+
   function jsonTransportValue<Value>(value: Value): Value {
     const encoded = JSON.stringify(value);
     if (encoded === undefined) throw new Error("Provider value is not JSON-serializable");
@@ -114,6 +175,9 @@ export function createPluginWorker(options: {
     const normalized = method.trim();
     if (!/^[a-z][a-z0-9._-]*$/.test(normalized)) {
       throw new Error(`Invalid plugin RPC method: ${method}`);
+    }
+    if (normalized.startsWith("pimi.")) {
+      throw new Error(`Plugin RPC methods cannot start with "pimi.": ${method}`);
     }
     if (handlers.has(normalized) || subscriptions.has(normalized)) {
       throw new Error(`Duplicate plugin RPC method: ${normalized}`);
@@ -327,6 +391,8 @@ export function createPluginWorker(options: {
     const dataDirectory = message.dataDirectory;
     if (dataDirectory) await mkdir(dataDirectory, { recursive: true });
     const storage = dataDirectory ? new PluginDataStorage(dataDirectory) : null;
+    const series = dataDirectory ? new PluginTimeSeriesStore(dataDirectory) : null;
+    subscriptions.register(TOPIC_SUBSCRIPTION, topics.handle);
     const contributedCleanup = contribute({
       get dataDirectory() {
         if (!dataDirectory) throw new Error("Plugin data directory is unavailable");
@@ -336,6 +402,14 @@ export function createPluginWorker(options: {
         if (!storage) throw new Error("Plugin storage is unavailable");
         return storage;
       },
+      get timeSeries() {
+        if (!series) throw new Error("Plugin data directory is unavailable");
+        return series.open.bind(series) as PluginServerContext["timeSeries"];
+      },
+      notifications,
+      secrets,
+      publish: (topic, value) => topics.publish(topic, value),
+      registerAgentTool: (tool: AgentToolDefinition) => agentTools.registerStatic(tool),
       handle,
       registerProvider,
       registerUsageSource,
@@ -362,6 +436,7 @@ export function createPluginWorker(options: {
       methods: [...handlers.keys()].sort(),
       subscriptions: subscriptions.catalog(),
       hooks: hooks.catalog(),
+      tools: agentTools.staticCatalog(),
       providers: [...providers.values()]
         .sort((left, right) => left.id.localeCompare(right.id))
         .map(providerMetadata),
@@ -377,6 +452,11 @@ export function createPluginWorker(options: {
       .catch((error) => console.error("Plugin API cleanup failed", error));
     hooks.close();
     agentTools.close();
+    for (const [requestId, pending] of hostCalls) {
+      clearTimeout(pending.timeout);
+      pending.reject(new Error("Plugin is stopping"));
+      hostCalls.delete(requestId);
+    }
     subscriptions.releaseAll();
     for (const pending of pendingProviderConnections.values()) pending.tombstoned = true;
     const currentCleanup = cleanup;
@@ -442,8 +522,12 @@ export function createPluginWorker(options: {
     message: PluginProcessRequest,
   ): message is Extract<
     PluginProcessRequest,
-    { type: "tool.call" | "tool.cancel" | "tools.detach" }
+    { type: "tool.call" | "tool.cancel" | "tools.detach" | "host.result" | "host.error" }
   > {
+    if (message.type === "host.result" || message.type === "host.error") {
+      settleHostCall(message);
+      return true;
+    }
     if (message.type === "tools.detach") {
       agentTools.detach(message.agentId);
       return true;

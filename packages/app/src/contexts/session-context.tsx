@@ -499,6 +499,7 @@ function SessionProviderInternal({ children, serverId, client }: SessionProvider
       [
         "agent_attention_required",
         "terminal_attention_required",
+        "plugin.notification",
         "agent_permission_request",
         "agent_permission_resolved",
         "agent.provider_subagents.update",
@@ -693,6 +694,27 @@ function SessionProviderInternal({ children, serverId, client }: SessionProvider
       });
     });
 
+    const unsubPluginNotification = onFeed("plugin.notification", (message) => {
+      if (message.type !== "plugin.notification" || !message.payload.shouldNotify) return;
+      const { pluginId, id, title, body, open } = message.payload;
+      void sendOsNotification({
+        identifier: `plugin:${pluginId}:${id}`,
+        title,
+        body,
+        // Same shape as the push payload: ids only, params as a JSON string.
+        data: {
+          serverId,
+          pluginId,
+          ...(open
+            ? {
+                screenId: open.screenId,
+                ...(open.params ? { params: JSON.stringify(open.params) } : {}),
+              }
+            : {}),
+        },
+      });
+    });
+
     return () => {
       void feeds
         .release()
@@ -708,6 +730,7 @@ function SessionProviderInternal({ children, serverId, client }: SessionProvider
       unsubTranscription();
       unsubVoiceInputState();
       unsubTerminalAttention();
+      unsubPluginNotification();
     };
   }, [
     client,

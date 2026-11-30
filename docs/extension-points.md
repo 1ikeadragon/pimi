@@ -39,4 +39,4 @@ Drop `<Slot id context/>` where plugin UI belongs and add the id and its context
 
 ## What is not a point yet
 
-The `workspace-tab` menu (tab context menu items) is not wired, and neither are the terminal, browser pane, and markdown renderer. The `panel` point is one id for every panel kind: `panelPoint` in `workspace-pane-content.tsx` makes one wrapped component per kind and caches it, because a new component per render would remount the panel.
+The `workspace-tab` menu is wired for the desktop tab context menu only (`workspace-desktop-tabs-row.tsx`); the phone has no tab menu. The `home.top` slot renders at the top of the new-chat screen (`new-workspace-screen.tsx`), which is the home screen. The terminal, browser pane, and markdown renderer are not points. The `panel` point is one id for every panel kind: `panelPoint` in `workspace-pane-content.tsx` makes one wrapped component per kind and caches it, because a new component per render would remount the panel.

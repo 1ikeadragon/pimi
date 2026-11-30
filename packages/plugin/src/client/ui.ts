@@ -149,6 +149,51 @@ export interface ExternalLinkProps {
 }
 export declare const ExternalLink: ComponentType<ExternalLinkProps>;
 
+export type Tone = "neutral" | "positive" | "negative" | "warning";
+export declare const Card: ComponentType<{
+  title?: string;
+  subtitle?: string;
+  children: ReactNode;
+  testID?: string;
+}>;
+export declare const Badge: ComponentType<{ label: string; tone?: Tone }>;
+export declare const ProgressBar: ComponentType<{
+  label: string;
+  value: number;
+  /** Default 1, which shows a percentage. */
+  max?: number;
+  tone?: Tone;
+}>;
+export declare const Sparkline: ComponentType<{
+  values: readonly number[];
+  width?: number;
+  height?: number;
+  tone?: Tone;
+}>;
+export declare const MetricCard: ComponentType<{
+  label: string;
+  value: string;
+  delta?: string;
+  hint?: string;
+  tone?: Tone;
+  trend?: readonly number[];
+}>;
+/** Vega-Lite only, self-contained (no url/href). Keep `spec` referentially stable (useMemo). */
+export declare const Chart: ComponentType<{ spec: Record<string, unknown>; fallback?: ReactNode }>;
+export interface LineChartSeries {
+  name: string;
+  points: readonly { x: number; y: number }[];
+}
+/** Keep `series` referentially stable (useMemo): the chart redraws when it changes. */
+export declare const LineChart: ComponentType<{
+  series: readonly LineChartSeries[];
+  /** "time" reads x as epoch milliseconds. Default "linear". */
+  x?: "time" | "linear";
+  xTitle?: string;
+  yTitle?: string;
+  height?: number;
+}>;
+
 export type SidebarIcon = PluginIcon;
 export interface SidebarRowProps {
   /**
@@ -164,6 +209,10 @@ export interface SidebarRowProps {
   active?: boolean;
   /** Right slot. Renders beside the row's pressable, so a button here presses on its own. */
   trailing?: ReactNode;
+  /** Count or short text at the right edge. Ignored when `trailing` is set. */
+  badge?: string | number;
+  /** Colored dot beside the icon. */
+  status?: Tone;
 }
 /** A sidebar navigation row. Render it from a sidebar item's `Component`. */
 export declare const SidebarRow: ComponentType<SidebarRowProps>;

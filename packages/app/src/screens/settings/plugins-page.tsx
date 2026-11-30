@@ -1,5 +1,6 @@
 import { formatPluginInstallation } from "@pimi/protocol/plugin-source-reference";
 import { PluginSettingsButton } from "@/plugins/settings";
+import { PluginSecretsRow } from "@/screens/settings/plugin-secrets-row";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "@/i18n/use-translation";
 import { Text, View } from "react-native";
@@ -184,6 +185,7 @@ function PluginRow({
   pendingAction,
   onAction,
   onOpenLogs,
+  onSecretsChanged,
 }: {
   plugin: PluginListItem;
   serverId: string;
@@ -192,6 +194,7 @@ function PluginRow({
   pendingAction?: PluginRowAction;
   onAction(action: PluginRowAction, plugin: PluginListItem): void;
   onOpenLogs(plugin: PluginListItem): void;
+  onSecretsChanged(): void;
 }) {
   const { t } = useTranslation();
   const toggle = useCallback(
@@ -229,30 +232,33 @@ function PluginRow({
     plugin.enabled ? "settings.plugins.actions.disable" : "settings.plugins.actions.enable",
   )}`;
   return (
-    <SettingsRow
-      label={name}
-      labelAccessory={statusBadge}
-      hint={hint}
-      error={clientError ?? plugin.error}
-      testID={`plugin-row-${plugin.id}`}
-    >
-      <View style={styles.pluginControls} accessibilityLabel={`${name} ${statusLabel}`}>
-        <PluginSettingsButton serverId={serverId} pluginId={plugin.id} />
-        <Switch
-          value={plugin.enabled}
-          onValueChange={toggle}
-          disabled={pending}
-          accessibilityLabel={toggleLabel}
-        />
-        <PluginActionsMenu
-          plugin={plugin}
-          pending={pending}
-          pendingAction={pendingAction}
-          onAction={onAction}
-          onOpenLogs={onOpenLogs}
-        />
-      </View>
-    </SettingsRow>
+    <>
+      <SettingsRow
+        label={name}
+        labelAccessory={statusBadge}
+        hint={hint}
+        error={clientError ?? plugin.error}
+        testID={`plugin-row-${plugin.id}`}
+      >
+        <View style={styles.pluginControls} accessibilityLabel={`${name} ${statusLabel}`}>
+          <PluginSettingsButton serverId={serverId} pluginId={plugin.id} />
+          <Switch
+            value={plugin.enabled}
+            onValueChange={toggle}
+            disabled={pending}
+            accessibilityLabel={toggleLabel}
+          />
+          <PluginActionsMenu
+            plugin={plugin}
+            pending={pending}
+            pendingAction={pendingAction}
+            onAction={onAction}
+            onOpenLogs={onOpenLogs}
+          />
+        </View>
+      </SettingsRow>
+      <PluginSecretsRow serverId={serverId} plugin={plugin} onChanged={onSecretsChanged} />
+    </>
   );
 }
 
@@ -503,6 +509,7 @@ export function HostPluginsPage({ serverId }: { serverId: string }) {
                 pendingAction={pending ? pluginRowAction(mutation.variables?.action) : undefined}
                 onAction={action}
                 onOpenLogs={setLogsPlugin}
+                onSecretsChanged={retry}
               />
             );
           })
