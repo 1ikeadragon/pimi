@@ -127,7 +127,76 @@ function HeaderCell({
   );
 }
 
-export function TableView({ node }: { node: TableNode }) {
+function TableRow({
+  cells,
+  rowKey,
+  selected,
+  onRowPress,
+  columns,
+  labels,
+  alignEnd,
+}: {
+  cells: readonly Cell[];
+  rowKey: string | undefined;
+  selected: boolean;
+  onRowPress?: (key: string) => void;
+  columns: readonly ColumnFit[];
+  labels: TableNode["columns"];
+  alignEnd: readonly boolean[];
+}) {
+  const press = useCallback(() => {
+    if (rowKey !== undefined) onRowPress?.(rowKey);
+  }, [onRowPress, rowKey]);
+  const content = cells.map((cell, column) => (
+    <View
+      key={labels[column].label}
+      style={[
+        styles.cell,
+        alignEnd[column] && styles.cellEnd,
+        inlineUnistylesStyle(columns[column]),
+      ]}
+    >
+      <Text selectable style={[styles.cellText, typeof cell === "number" && styles.cellNumber]}>
+        {cell.toString()}
+      </Text>
+    </View>
+  ));
+  if (rowKey === undefined || !onRowPress) {
+    return (
+      <View
+        style={[styles.row, styles.rowBorder, selected && styles.selected]}
+        testID="chat-view-table-row"
+      >
+        {content}
+      </View>
+    );
+  }
+  return (
+    <PressHighlight
+      testID="chat-view-table-row"
+      accessibilityRole="button"
+      aria-selected={selected}
+      onPress={press}
+      highlightStyle={styles.pressed}
+      style={[styles.row, styles.rowBorder, selected && styles.selected]}
+    >
+      {content}
+    </PressHighlight>
+  );
+}
+
+export function TableView({
+  node,
+  rowKeys,
+  onRowPress,
+  selectedKey,
+}: {
+  node: TableNode;
+  /** One key per row, in the order given. Needed for `onRowPress` and `selectedKey`. */
+  rowKeys?: readonly string[];
+  onRowPress?: (key: string) => void;
+  selectedKey?: string;
+}) {
   const [sort, setSort] = useState<TableSort | null>(null);
   const active = sort && sort.column < node.columns.length ? sort : null;
   const rows = useMemo(() => sortRows(node.rows, active), [active, node.rows]);
@@ -182,27 +251,21 @@ export function TableView({ node }: { node: TableNode }) {
             />
           ))}
         </View>
-        {rows.map(({ cells, position }) => (
-          <View key={position} style={[styles.row, styles.rowBorder]} testID="chat-view-table-row">
-            {cells.map((cell, column) => (
-              <View
-                key={node.columns[column].label}
-                style={[
-                  styles.cell,
-                  alignEnd[column] && styles.cellEnd,
-                  inlineUnistylesStyle(columns[column]),
-                ]}
-              >
-                <Text
-                  selectable
-                  style={[styles.cellText, typeof cell === "number" && styles.cellNumber]}
-                >
-                  {cell.toString()}
-                </Text>
-              </View>
-            ))}
-          </View>
-        ))}
+        {rows.map(({ cells, position }) => {
+          const key = rowKeys?.[position];
+          return (
+            <TableRow
+              key={position}
+              cells={cells}
+              rowKey={key}
+              selected={key !== undefined && key === selectedKey}
+              onRowPress={onRowPress}
+              columns={columns}
+              labels={node.columns}
+              alignEnd={alignEnd}
+            />
+          );
+        })}
       </View>
     </ScrollView>
   );
@@ -226,6 +289,7 @@ const styles = StyleSheet.create((theme) => ({
   },
   cellEnd: { justifyContent: "flex-end" },
   headerCell: { gap: theme.spacing[1], borderRadius: theme.borderRadius.md },
+  selected: { backgroundColor: theme.colors.interactionHighlight },
   pressed: { backgroundColor: theme.colors.interactionHighlight },
   headerText: {
     color: theme.colors.foregroundMuted,

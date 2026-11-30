@@ -108,3 +108,43 @@ export async function exportFromCommit(
     }
   }
 }
+
+const PATCH_LIMIT = 64 * 1024;
+
+export interface CommitDiff {
+  files: { path: string; added: number; removed: number }[];
+  patch: string;
+  truncated: boolean;
+}
+
+/** `git diff --numstat from to` plus the patch cut at 64 KB. Binary files count as 0 and 0. */
+export async function diffBetween(cwd: string, from: string, to: string): Promise<CommitDiff> {
+  const numstat = await git(cwd, ["diff", "--numstat", "--no-renames", "-z", from, to]);
+  const files = numstat
+    .split("\0")
+    .filter(Boolean)
+    .map((entry) => {
+      const [added, removed, ...rest] = entry.split("\t");
+      return { path: rest.join("\t"), added: Number(added) || 0, removed: Number(removed) || 0 };
+    });
+  let output: Buffer;
+  try {
+    const { stdout } = await run("git", ["diff", "--no-color", "--no-renames", from, to], {
+      cwd,
+      encoding: "buffer",
+      maxBuffer: PATCH_LIMIT * 2,
+    });
+    output = stdout;
+  } catch (error) {
+    const failure = error as { code?: string; stdout?: Buffer; stderr?: Buffer; message: string };
+    // Past the buffer, git is killed and the start of the patch is all that is shown.
+    if (failure.code !== "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" || !failure.stdout) {
+      throw new Error(`git diff failed: ${(failure.stderr ?? failure.message).toString().trim()}`, {
+        cause: error,
+      });
+    }
+    output = Buffer.from(failure.stdout);
+  }
+  const truncated = output.length > PATCH_LIMIT;
+  return { files, patch: output.subarray(0, PATCH_LIMIT).toString("utf8"), truncated };
+}

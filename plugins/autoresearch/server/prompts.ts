@@ -7,6 +7,10 @@ export interface ArchiveRow {
   title: string | null;
   report: string | null;
   incumbent: boolean;
+  /** At most 8 reported metrics. */
+  metrics: [string, number][];
+  /** At most 8 params that differ from the parent's. */
+  params: [string, string | number | boolean][];
 }
 
 export interface PromptContext {
@@ -16,6 +20,10 @@ export interface PromptContext {
   protectedPaths: string[];
   archive: ArchiveRow[];
   notes: string[];
+}
+
+function shortNumber(value: number): string {
+  return String(Number(value.toPrecision(4)));
 }
 
 function formatRow(row: ArchiveRow): string {
@@ -29,6 +37,14 @@ function formatRow(row: ArchiveRow): string {
   ];
   parts.push(`${row.status}`, score);
   if (row.title) parts.push(`"${row.title}"`);
+  if (row.metrics.length > 0) {
+    parts.push(
+      `metrics: ${row.metrics.map(([name, value]) => `${name} ${shortNumber(value)}`).join(", ")}`,
+    );
+  }
+  if (row.params.length > 0) {
+    parts.push(`params: ${row.params.map(([name, value]) => `${name} ${value}`).join(", ")}`);
+  }
   if (row.report) parts.push(`report: ${row.report}`);
   return `- ${parts.join(" | ")}`;
 }
@@ -110,7 +126,7 @@ ${input.notes.trim() || "(none yet)"}
 What to do:
 1. Read the repository. Your working directory is a throwaway checkout of ${input.incumbentId}. Do not edit, create, or delete files here; nothing you change is kept.
 2. Read the candidate table and the notes. Work out why the failed and invalid candidates failed, so you neither repeat them nor drop an idea that only failed because of a fixable mistake.
-3. Call the autoresearch_submit_plan tool with 1 to ${max} hypotheses. Sending more than ${max} is rejected. This tool call is the only output that counts; a plan written in your reply is ignored.
+3. Call the autoresearch_submit_plan tool with 1 to ${max} hypotheses and your reasoning. Sending more than ${max} is rejected. This tool call is the only output that counts; a plan written in your reply is ignored.
 
 Each hypothesis needs:
 - title: a few words.
@@ -121,6 +137,8 @@ Each hypothesis needs:
   - kind "path": ref is a repo-relative file path that exists in the parent commit you chose.
   - kind "candidate": ref is a candidate id from the table.
   - kind "note": ref is a short quote from the run notes.
+
+Also give reasoning: what you learned from the candidates so far and why this plan follows from it. Name the candidates and numbers you relied on. Example: "c2-1 cut val_loss from 2.21 to 2.05 by lowering the rate, but c2-3 shows the gain disappears below 1e-4. Throughput did not change in either. So this generation keeps the c2-1 rate and tests three changes it has not been combined with."
 
 Make the hypotheses different from each other. Three variants of one idea teach less than three separate ideas, and if all of them share one flaw the whole generation is wasted. Keep each hypothesis to one change, so its score says whether that change helped.
 
@@ -173,6 +191,7 @@ ${checks}
 Rules:
 - Make only the change described above. Unrelated edits make the score impossible to interpret.
 - If the instructions do not fit what you find in the repository (a file is missing, the code already does this), make the closest change that serves the same idea and say so in your report.
+- If your change adds or renames a setting, make sure the scoring command can still read it. Do not edit how results are reported.
 - Do not commit, create branches, or stash. The controller commits everything in the working tree when your turn ends, so remove any scratch files you created.
 - When you are finished, call the autoresearch_report tool with a summary of two to four sentences: what you changed, in which files, and anything that turned out different from the instructions.
 

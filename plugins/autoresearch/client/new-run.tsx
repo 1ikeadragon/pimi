@@ -8,7 +8,7 @@ import {
 } from "@pimi/plugin/client/ui";
 import { useCallback, useRef, useState, type RefObject } from "react";
 import { Text, View } from "react-native";
-import { RunConfigSchema, createRun } from "../shared/contracts.js";
+import { RunConfigSchema, createRun, type RunConfig } from "../shared/contracts.js";
 import { ActionButton } from "./action-button.js";
 import type { Styles } from "./styles.js";
 
@@ -62,6 +62,35 @@ const EMPTY: Draft = {
   maxCostUsd: "",
   maxMinutes: "",
 };
+
+/** The form fields of an existing run, so a copy starts from the same settings. */
+function draftFrom(config: RunConfig): Draft {
+  const text = (value: number | undefined) => (value === undefined ? "" : String(value));
+  return {
+    name: `${config.name} copy`,
+    directory: config.directory,
+    baseRef: config.baseRef,
+    goal: config.goal,
+    command: config.evaluator.command,
+    files: config.evaluator.files.join(", "),
+    repeats: String(config.evaluator.repeats),
+    timeoutSec: String(config.evaluator.timeoutSec),
+    protectedPaths: config.protectedPaths.join(", "),
+    inputs: config.inputs.join(", "),
+    checks: config.checks.map((check) => check.command).join(" ;; "),
+    researcher: config.researcher.provider,
+    executor: config.executor.provider,
+    generations: String(config.generations),
+    candidatesPerGeneration: String(config.candidatesPerGeneration),
+    parallelism: String(config.parallelism),
+    attemptsPerCandidate: String(config.attemptsPerCandidate),
+    minGain: String(config.minGain),
+    noiseFactor: String(config.noiseFactor),
+    maxAgentTurns: text(config.budget.maxAgentTurns),
+    maxCostUsd: text(config.budget.maxCostUsd),
+    maxMinutes: text(config.budget.maxMinutes),
+  };
+}
 
 function list(text: string, separator = ","): string[] {
   return text
@@ -140,14 +169,20 @@ function Field(props: {
 export function NewRun(props: {
   styles: Styles;
   defaultDirectory: string;
+  /** Prefills the form from an existing run. */
+  initial?: RunConfig;
   onCancel(): void;
   onCreated(runId: string): void;
 }) {
   const { styles } = props;
   const create = useRpc(createRun);
   const toast = useToast();
-  const draft = useRef<Draft>({ ...EMPTY, directory: props.defaultDirectory });
-  const [direction, setDirection] = useState<"maximize" | "minimize">("maximize");
+  const draft = useRef<Draft>(
+    props.initial ? draftFrom(props.initial) : { ...EMPTY, directory: props.defaultDirectory },
+  );
+  const [direction, setDirection] = useState<"maximize" | "minimize">(
+    props.initial?.evaluator.direction ?? "maximize",
+  );
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -210,7 +245,7 @@ export function NewRun(props: {
             draft={draft}
             name="command"
             label="Command"
-            hint="Writes its result as JSON to $PIMI_OUTPUT"
+            hint="The evaluator command should write metrics, and progress lines for anything that runs longer than a minute. See docs/autoresearch.md."
           />
           <Field
             draft={draft}

@@ -26,4 +26,14 @@ export { StreamedText } from "./streamed-text";
 
 export { Markdown } from "./markdown";
 
-export { Badge, Card, Chart, LineChart, MetricCard, ProgressBar, Sparkline } from "./charts";
+export {
+  Badge,
+  Card,
+  Chart,
+  DataTable,
+  FlowGraph,
+  LineChart,
+  MetricCard,
+  ProgressBar,
+  Sparkline,
+} from "./charts";

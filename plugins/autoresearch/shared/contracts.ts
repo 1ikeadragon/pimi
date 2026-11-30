@@ -62,13 +62,39 @@ export const RunConfigSchema = z.object({
 export type RunConfig = z.output<typeof RunConfigSchema>;
 export type RunConfigInput = z.input<typeof RunConfigSchema>;
 
+export const ScalarSchema = z.union([z.string(), z.number(), z.boolean()]);
+export type Scalar = z.infer<typeof ScalarSchema>;
+
+export const SampleSchema = z.object({
+  text: z.string(),
+  prompt: z.string().optional(),
+  /** Stable key used to line the same sample up across candidates. Defaults to `prompt`, then the index. */
+  name: z.string().optional(),
+  step: z.number().optional(),
+});
+export type Sample = z.infer<typeof SampleSchema>;
+
+export const CheckpointSchema = z.object({
+  /** Shown and copyable. The plugin never reads, moves or deletes it. */
+  path: z.string(),
+  name: z.string().optional(),
+  step: z.number().optional(),
+  metrics: z.record(z.string(), z.number()).optional(),
+});
+export type Checkpoint = z.infer<typeof CheckpointSchema>;
+
 export const ScoreSchema = z.object({
   values: z.array(z.number()),
   mean: z.number(),
   /** Sample standard deviation; 0 for a single repeat. */
   stdev: z.number(),
+  /** Mean of each reported metric over the repeats that reported it. */
+  metrics: z.record(z.string(), z.number()),
 });
 export type Score = z.infer<typeof ScoreSchema>;
+
+export const SpendSchema = z.object({ turns: z.number(), usd: z.number() });
+export type Spend = z.infer<typeof SpendSchema>;
 
 export const EvidenceSchema = z.object({
   kind: z.enum(["path", "candidate", "note"]),
@@ -107,8 +133,19 @@ export const AttemptSchema = z.object({
   /** Evaluator summary of the last repeat. */
   summary: z.string().nullable(),
   report: z.string().nullable(),
+  startedAt: z.number(),
+  finishedAt: z.number(),
+  /** Time in the agent turn, and time in checks plus evaluation. */
+  agentMs: z.number(),
+  evalMs: z.number(),
+  spent: SpendSchema,
+  /** From the last valid repeat. */
+  params: z.record(z.string(), ScalarSchema),
 });
 export type Attempt = z.infer<typeof AttemptSchema>;
+
+export const CandidatePhaseSchema = z.enum(["queued", "implementing", "checking", "evaluating"]);
+export type CandidatePhase = z.infer<typeof CandidatePhaseSchema>;
 
 export const NodeSchema = z.object({
   id: z.string(),
@@ -129,6 +166,22 @@ export const NodeSchema = z.object({
   /** Times an agent was started for this candidate; names its branch after a redo. */
   spawns: z.number().int(),
   failure: z.string().nullable(),
+  /** What a running candidate is doing. Null unless status is pending or running. */
+  phase: CandidatePhaseSchema.nullable(),
+  phaseAt: z.number().nullable(),
+  /** The attempt in progress, 1-based. */
+  attempt: z.number().int().nullable(),
+  startedAt: z.number().nullable(),
+  finishedAt: z.number().nullable(),
+  spent: SpendSchema,
+  /** Params of the kept attempt. */
+  params: z.record(z.string(), ScalarSchema),
+  /** The noise the candidate was compared against at commit. */
+  noise: z.number().nullable(),
+  /** One sentence: why it was promoted or not. Set at commit. */
+  verdict: z.string().nullable(),
+  /** Mean evalMs per repeat of the kept attempt. ETA source for children. */
+  evalMs: z.number().nullable(),
 });
 export type CandidateNode = z.infer<typeof NodeSchema>;
 
@@ -144,6 +197,12 @@ export const GenerationSchema = z.object({
   bestMean: z.number().nullable(),
   researcherAgentId: z.string().nullable(),
   spawns: z.number().int(),
+  /** The researcher's reasoning for the whole plan. */
+  reasoning: z.string().nullable(),
+  startedAt: z.number(),
+  finishedAt: z.number().nullable(),
+  /** Researcher spend only. Candidate spend is on the nodes. */
+  spent: SpendSchema,
 });
 export type Generation = z.infer<typeof GenerationSchema>;
 
@@ -163,7 +222,13 @@ export const RunStateSchema = z.object({
   incumbentId: z.string(),
   nodes: z.record(z.string(), NodeSchema),
   generations: z.array(GenerationSchema),
-  spent: z.object({ turns: z.number(), usd: z.number(), activeMs: z.number() }),
+  spent: z.object({
+    turns: z.number(),
+    usd: z.number(),
+    activeMs: z.number(),
+    /** When activeMs was last computed while running; null otherwise. Client shows activeMs + (now - at). */
+    at: z.number().nullable(),
+  }),
   createdAt: z.number(),
   updatedAt: z.number(),
 });
@@ -193,24 +258,73 @@ export const runsTopic = defineTopic({
 
 export const NoteSchema = z.object({
   at: z.number(),
-  kind: z.enum(["researcher", "executor", "promotion", "system"]),
+  kind: z.enum(["researcher", "executor", "evaluation", "promotion", "system", "budget"]),
   text: z.string(),
   candidateId: z.string().nullable(),
   generation: z.number().nullable(),
 });
 export type Note = z.infer<typeof NoteSchema>;
 
-export const EvalTailSchema = z.object({
+/** Everything one evaluation (one repeat of one attempt) produced. */
+export const EvalRecordSchema = z.object({
   attempt: z.number(),
   repeat: z.number(),
   valid: z.boolean(),
   objective: z.number().nullable(),
   reason: z.string().nullable(),
   summary: z.string().nullable(),
+  startedAt: z.number(),
+  finishedAt: z.number(),
+  metrics: z.record(z.string(), z.number()),
+  params: z.record(z.string(), ScalarSchema),
+  samples: z.array(SampleSchema),
+  checkpoints: z.array(CheckpointSchema),
+  artifactsDir: z.string(),
+  finalStep: z.number().nullable(),
+  totalSteps: z.number().nullable(),
+  /** Progress lines that were not JSON, failed the schema, or were over 64 KB. */
+  progressSkipped: z.number().int(),
+  /** Items cut by a cap (metric names, params, samples, checkpoints). */
+  progressDropped: z.number().int(),
   stdoutTail: z.string(),
   stderrTail: z.string(),
 });
-export type EvalTail = z.infer<typeof EvalTailSchema>;
+export type EvalRecord = z.infer<typeof EvalRecordSchema>;
+
+export const SeriesFileSchema = z.object({
+  metrics: z.record(z.string(), z.array(z.tuple([z.number(), z.number()]))),
+});
+export type SeriesFile = z.infer<typeof SeriesFileSchema>;
+
+export const LiveEvalSchema = z.object({
+  runId: z.string(),
+  candidateId: z.string(),
+  attempt: z.number().int(),
+  repeat: z.number().int(),
+  repeats: z.number().int(),
+  startedAt: z.number(),
+  step: z.number().nullable(),
+  totalSteps: z.number().nullable(),
+  /** Milliseconds left in this repeat. From step rate when totalSteps is known, else from the parent's evalMs, else null. */
+  etaMs: z.number().nullable(),
+  /** Which of the two sources etaMs came from, so the UI can say "based on parent". */
+  etaSource: z.enum(["steps", "parent"]).nullable(),
+  /** Latest value per metric. */
+  metrics: z.record(z.string(), z.number()),
+  /** Last 40 kept points of the first 4 metrics, in first-seen order. Feeds sparklines. */
+  recent: z.record(z.string(), z.array(z.number())),
+  message: z.string().nullable(),
+  /** Last non-empty stdout line, 200 chars. Liveness for evaluators that write no progress. */
+  lastLine: z.string().nullable(),
+  /** Bumps when the series changed. The client refetches curves on it. */
+  seq: z.number().int(),
+});
+export type LiveEval = z.infer<typeof LiveEvalSchema>;
+
+export const liveTopic = defineTopic({
+  name: "autoresearch.live",
+  value: z.object({ evals: z.array(LiveEvalSchema) }),
+});
 
 const runId = z.object({ runId: z.string() });
 const ok = z.object({ ok: z.literal(true) });
@@ -229,13 +343,72 @@ export const finalizeRun = defineRpc({
   input: z.object({ runId: z.string(), branchName: z.string().trim().min(1).optional() }),
   output: z.object({ branch: z.string(), sha: z.string() }),
 });
+const SeriesPointsSchema = z.array(z.tuple([z.number(), z.number()]));
+
 export const getRun = defineRpc({
   name: "autoresearch.run.get",
-  input: z.object({ runId: z.string(), candidateId: z.string().optional() }),
+  input: runId,
+  output: z.object({ state: RunStateSchema }),
+});
+export const getCandidate = defineRpc({
+  name: "autoresearch.candidate.request",
+  input: z.object({ runId: z.string(), candidateId: z.string() }),
   output: z.object({
-    state: RunStateSchema,
+    evals: z.array(EvalRecordSchema),
+    /** Null until the candidate has a commit. The patch is cut at 64 KB. */
+    diff: z
+      .object({
+        files: z.array(z.object({ path: z.string(), added: z.number(), removed: z.number() })),
+        patch: z.string(),
+        truncated: z.boolean(),
+      })
+      .nullable(),
+  }),
+});
+export const getSeries = defineRpc({
+  name: "autoresearch.series.request",
+  input: z.object({
+    runId: z.string(),
+    candidateIds: z.array(z.string()).min(1).max(4),
+    metrics: z.array(z.string()).max(8).optional(),
+  }),
+  output: z.object({
+    series: z.array(
+      z.object({
+        candidateId: z.string(),
+        attempt: z.number().int(),
+        repeat: z.number().int(),
+        /** True while the candidate is being evaluated; the points are still growing. */
+        live: z.boolean(),
+        metrics: z.record(z.string(), SeriesPointsSchema),
+      }),
+    ),
+  }),
+});
+export const getSamples = defineRpc({
+  name: "autoresearch.samples.request",
+  input: z.object({ runId: z.string(), candidateIds: z.array(z.string()).min(1).max(4) }),
+  output: z.object({
+    columns: z.array(
+      z.object({
+        candidateId: z.string(),
+        step: z.number().nullable(),
+        samples: z.array(SampleSchema),
+      }),
+    ),
+  }),
+});
+export const getNotes = defineRpc({
+  name: "autoresearch.notes.request",
+  input: z.object({
+    runId: z.string(),
+    /** Only notes older than this `at`. Omit for the newest page. */
+    before: z.number().optional(),
+    limit: z.number().int().min(1).max(200),
+  }),
+  output: z.object({
+    /** Newest first. */
     notes: z.array(NoteSchema),
-    /** Evaluation tails of `candidateId`; empty when none was asked for. */
-    evals: z.array(EvalTailSchema),
+    more: z.boolean(),
   }),
 });

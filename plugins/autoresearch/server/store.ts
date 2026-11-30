@@ -1,15 +1,26 @@
 import { mkdir, readdir, readFile, rename, rm, writeFile, appendFile } from "node:fs/promises";
 import path from "node:path";
 import {
-  EvalTailSchema,
+  EvalRecordSchema,
   NoteSchema,
   RunStateSchema,
-  type EvalTail,
+  SeriesFileSchema,
+  type EvalRecord,
   type Note,
   type RunState,
+  type SeriesFile,
 } from "../shared/contracts.js";
 
-const MAX_NOTES_SENT = 300;
+/** Where one evaluation keeps its files. All of it is deleted with the run. */
+export interface EvalPaths {
+  record: string;
+  /** The evaluator appends JSON lines here while it runs. */
+  progress: string;
+  /** Curves written when the evaluation ends. */
+  series: string;
+  /** Files the evaluator wants to keep; the plugin only creates and deletes the folder. */
+  artifacts: string;
+}
 
 /** Everything one run keeps on disk, under `<dataDirectory>/runs/<runId>/`. */
 export class RunStore {
@@ -29,7 +40,7 @@ export class RunStore {
     return path.join(this.dir(runId), "scratch");
   }
 
-  /** Every saved run. A run.json that does not parse fails loudly instead of being skipped. */
+  /** Every saved run. A run.json that does not parse is logged and skipped; its files stay. */
   async loadAll(): Promise<RunState[]> {
     const runsDir = path.join(this.root, "runs");
     let names: string[];
@@ -49,7 +60,12 @@ export class RunStore {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
         throw error;
       }
-      states.push(RunStateSchema.parse(JSON.parse(raw)));
+      // One unreadable run must not stop the others from loading. Its files stay on disk.
+      try {
+        states.push(RunStateSchema.parse(JSON.parse(raw)));
+      } catch (error) {
+        console.warn(`[autoresearch] Skipping run ${name}: ${String(error).slice(0, 300)}`);
+      }
     }
     return states;
   }
@@ -78,25 +94,50 @@ export class RunStore {
     await appendFile(path.join(this.dir(runId), "notes.jsonl"), `${JSON.stringify(note)}\n`);
   }
 
-  async readNotes(runId: string, limit = MAX_NOTES_SENT): Promise<Note[]> {
-    let raw: string;
+  private async noteLines(runId: string): Promise<string[]> {
     try {
-      raw = await readFile(path.join(this.dir(runId), "notes.jsonl"), "utf8");
+      const raw = await readFile(path.join(this.dir(runId), "notes.jsonl"), "utf8");
+      return raw.split("\n").filter(Boolean);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
       throw error;
     }
-    const lines = raw.split("\n").filter(Boolean);
+  }
+
+  /** The last `limit` notes, oldest first. For prompts. */
+  async readNotes(runId: string, limit: number): Promise<Note[]> {
+    const lines = await this.noteLines(runId);
     return lines.slice(-limit).map((line) => NoteSchema.parse(JSON.parse(line)));
   }
 
-  async writeEval(runId: string, candidateId: string, tail: EvalTail): Promise<void> {
-    const dir = path.join(this.dir(runId), "evals", candidateId);
-    await mkdir(dir, { recursive: true });
-    await writeFile(path.join(dir, `${tail.attempt}-${tail.repeat}.json`), JSON.stringify(tail));
+  /** Notes older than `before`, newest first. `at` is strictly increasing, so it is a safe cursor. */
+  async pageNotes(
+    runId: string,
+    before: number | undefined,
+    limit: number,
+  ): Promise<{ notes: Note[]; more: boolean }> {
+    const all = (await this.noteLines(runId)).map((line) => NoteSchema.parse(JSON.parse(line)));
+    const older = before === undefined ? all : all.filter((note) => note.at < before);
+    return { notes: older.slice(-limit).toReversed(), more: older.length > limit };
   }
 
-  async readEvals(runId: string, candidateId: string): Promise<EvalTail[]> {
+  evalPaths(runId: string, candidateId: string, attempt: number, repeat: number): EvalPaths {
+    const stem = path.join(this.dir(runId), "evals", candidateId, `${attempt}-${repeat}`);
+    return {
+      record: `${stem}.json`,
+      progress: `${stem}.progress.jsonl`,
+      series: `${stem}.series.json`,
+      artifacts: path.join(this.dir(runId), "artifacts", candidateId, `${attempt}-${repeat}`),
+    };
+  }
+
+  async writeEval(runId: string, candidateId: string, record: EvalRecord): Promise<void> {
+    const file = this.evalPaths(runId, candidateId, record.attempt, record.repeat).record;
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, JSON.stringify(record));
+  }
+
+  async readEvals(runId: string, candidateId: string): Promise<EvalRecord[]> {
     const dir = path.join(this.dir(runId), "evals", candidateId);
     let names: string[];
     try {
@@ -105,12 +146,33 @@ export class RunStore {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
       throw error;
     }
-    const tails = await Promise.all(
-      names.map(async (name) =>
-        EvalTailSchema.parse(JSON.parse(await readFile(path.join(dir, name), "utf8"))),
-      ),
+    const records = await Promise.all(
+      names
+        .filter((name) => /^\d+-\d+\.json$/.test(name))
+        .map(async (name) =>
+          EvalRecordSchema.parse(JSON.parse(await readFile(path.join(dir, name), "utf8"))),
+        ),
     );
-    return tails.sort((a, b) => a.attempt - b.attempt || a.repeat - b.repeat);
+    return records.sort((a, b) => a.attempt - b.attempt || a.repeat - b.repeat);
+  }
+
+  /** Null when the evaluation wrote no series file. */
+  async readSeries(
+    runId: string,
+    candidateId: string,
+    attempt: number,
+    repeat: number,
+  ): Promise<SeriesFile | null> {
+    try {
+      const raw = await readFile(
+        this.evalPaths(runId, candidateId, attempt, repeat).series,
+        "utf8",
+      );
+      return SeriesFileSchema.parse(JSON.parse(raw));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+      throw error;
+    }
   }
 
   async remove(runId: string): Promise<void> {

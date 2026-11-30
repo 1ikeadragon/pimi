@@ -2,21 +2,27 @@ import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
-import type { EvalTail } from "../shared/contracts.js";
+import {
+  CheckpointSchema,
+  SampleSchema,
+  ScalarSchema,
+  type EvalRecord,
+} from "../shared/contracts.js";
 import { headOf, trackedStatus } from "./git.js";
+import { ProgressTailer, type LiveHub } from "./progress.js";
 import { runShell } from "./shell.js";
+import type { EvalPaths } from "./store.js";
 
 const OutputSchema = z.object({
   objective: z.number().finite(),
   metrics: z.record(z.string(), z.number()).optional(),
+  params: z.record(z.string(), ScalarSchema).optional(),
+  samples: z.array(SampleSchema).optional(),
+  checkpoints: z.array(CheckpointSchema).optional(),
   summary: z.string().optional(),
   valid: z.boolean().optional(),
   failure: z.string().optional(),
 });
-
-export type EvaluationResult =
-  | { valid: true; objective: number; summary: string | null; tail: EvalTail }
-  | { valid: false; reason: string; tail: EvalTail };
 
 /** Thrown when the frozen evaluator folder no longer matches its fingerprint. The run must stop. */
 export class EvaluatorDriftError extends Error {}
@@ -59,58 +65,103 @@ export interface EvaluateOptions {
   fingerprint: string;
   /** Where the output file goes; the file is created fresh for this evaluation. */
   scratchDirectory: string;
+  runId: string;
+  candidateId: string;
   attempt: number;
   repeat: number;
+  repeats: number;
+  /** Mean evaluation time per repeat of the parent, for the ETA before steps are known. */
+  parentEvalMs: number | null;
+  paths: EvalPaths;
+  live: LiveHub;
   signal: AbortSignal;
-}
-
-function tailOf(
-  options: EvaluateOptions,
-  parts: Partial<EvalTail> & Pick<EvalTail, "valid" | "stdoutTail" | "stderrTail">,
-): EvalTail {
-  return {
-    attempt: options.attempt,
-    repeat: options.repeat,
-    objective: null,
-    reason: null,
-    summary: null,
-    ...parts,
-  };
 }
 
 /**
  * One evaluation of the checked-out candidate. It is invalid when the process fails, times out,
  * writes no readable output, reports `valid: false`, or leaves the candidate's HEAD or tracked
- * files different from before.
+ * files different from before. Progress lines and artifacts never affect validity.
  */
-export async function evaluateOnce(options: EvaluateOptions): Promise<EvaluationResult> {
+export async function evaluateOnce(options: EvaluateOptions): Promise<EvalRecord> {
   await assertEvaluatorIntact(options.evaluatorDirectory, options.fingerprint);
   const headBefore = await headOf(options.worktree);
   const statusBefore = await trackedStatus(options.worktree);
   await mkdir(options.scratchDirectory, { recursive: true });
+  await mkdir(options.paths.artifacts, { recursive: true });
   const outputPath = path.join(
     options.scratchDirectory,
     `output-${options.attempt}-${options.repeat}.json`,
   );
   await rm(outputPath, { force: true });
-  const shell = await runShell({
-    command: options.command,
-    cwd: options.worktree,
-    env: {
-      PIMI_CANDIDATE: options.worktree,
-      PIMI_EVALUATOR: options.evaluatorDirectory,
-      PIMI_OUTPUT: outputPath,
-      PIMI_REPEAT: String(options.repeat),
+  const startedAt = Date.now();
+  const tailer = new ProgressTailer(options.paths.progress, () => options.live.touch());
+  await tailer.start();
+  const detach = options.live.attach(
+    {
+      runId: options.runId,
+      candidateId: options.candidateId,
+      attempt: options.attempt,
+      repeat: options.repeat,
+      repeats: options.repeats,
+      startedAt,
+      parentEvalMs: options.parentEvalMs,
     },
-    timeoutMs: options.timeoutSec * 1000,
-    signal: options.signal,
+    tailer,
+  );
+  let shell: Awaited<ReturnType<typeof runShell>>;
+  try {
+    shell = await runShell({
+      command: options.command,
+      cwd: options.worktree,
+      env: {
+        PIMI_CANDIDATE: options.worktree,
+        PIMI_EVALUATOR: options.evaluatorDirectory,
+        PIMI_OUTPUT: outputPath,
+        PIMI_PROGRESS: options.paths.progress,
+        PIMI_ARTIFACTS: options.paths.artifacts,
+        PIMI_REPEAT: String(options.repeat),
+      },
+      timeoutMs: options.timeoutSec * 1000,
+      signal: options.signal,
+      onStdoutLine: (line) => tailer.noteLine(line),
+    });
+  } finally {
+    try {
+      await tailer.stop();
+      await tailer.writeSeries(options.paths.series);
+    } finally {
+      detach();
+    }
+  }
+  const { collected } = tailer;
+  const record = (parts: {
+    valid: boolean;
+    objective?: number;
+    reason?: string;
+    summary?: string | null;
+    metrics?: Record<string, number>;
+  }): EvalRecord => ({
+    attempt: options.attempt,
+    repeat: options.repeat,
+    valid: parts.valid,
+    objective: parts.objective ?? null,
+    reason: parts.reason ?? null,
+    summary: parts.summary ?? null,
+    startedAt,
+    finishedAt: Date.now(),
+    metrics: parts.metrics ?? {},
+    params: collected.paramsRecord(),
+    samples: collected.samplesList(),
+    checkpoints: collected.checkpointsList(),
+    artifactsDir: options.paths.artifacts,
+    finalStep: tailer.step,
+    totalSteps: tailer.totalSteps,
+    progressSkipped: tailer.skipped,
+    progressDropped: collected.dropped,
+    stdoutTail: shell.stdoutTail,
+    stderrTail: shell.stderrTail,
   });
-  const tails = { stdoutTail: shell.stdoutTail, stderrTail: shell.stderrTail };
-  const invalid = (reason: string): EvaluationResult => ({
-    valid: false,
-    reason,
-    tail: tailOf(options, { valid: false, reason, ...tails }),
-  });
+  const invalid = (reason: string): EvalRecord => record({ valid: false, reason });
   if (shell.aborted) return invalid("Evaluation was cancelled");
   // The evaluator ran in the candidate's checkout. It must leave the commit and tracked files alone.
   if (
@@ -145,11 +196,14 @@ export async function evaluateOnce(options: EvaluateOptions): Promise<Evaluation
   }
   const output = parsed.data;
   if (output.valid === false) return invalid(output.failure ?? "Evaluator reported valid: false");
-  const summary = output.summary ?? null;
-  return {
+  // The final output wins over progress lines. Items without a step belong to the last step seen.
+  collected.addParams(output.params);
+  collected.addSamples(output.samples, tailer.step);
+  collected.addCheckpoints(output.checkpoints, tailer.step);
+  return record({
     valid: true,
     objective: output.objective,
-    summary,
-    tail: tailOf(options, { valid: true, objective: output.objective, summary, ...tails }),
-  };
+    summary: output.summary ?? null,
+    metrics: collected.cleanMetrics(output.metrics),
+  });
 }

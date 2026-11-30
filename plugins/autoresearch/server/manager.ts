@@ -5,16 +5,25 @@ import type { PimiApi } from "@pimi/client";
 import {
   BASELINE_ID,
   MAX_LISTED_RUNS,
-  type CandidateNode,
-  type EvalTail,
+  type EvalRecord,
   type Note,
   type RunConfig,
+  type SeriesFile,
+  type Sample,
   type RunState,
   type RunSummary,
 } from "../shared/contracts.js";
-import { RunController } from "./controller.js";
-import { exportFromCommit, git, gitSucceeds, repoRootOf, resolveCommit } from "./git.js";
+import { newNode, RunController } from "./controller.js";
+import {
+  diffBetween,
+  exportFromCommit,
+  git,
+  gitSucceeds,
+  repoRootOf,
+  resolveCommit,
+} from "./git.js";
 import { fingerprintDirectory } from "./evaluator.js";
+import type { LiveHub } from "./progress.js";
 import type { RunStore } from "./store.js";
 
 const COMMIT_IDENTITY = [
@@ -77,6 +86,7 @@ export class RunManager {
 
   constructor(
     private readonly store: RunStore,
+    private readonly live: LiveHub,
     private readonly publish: (runs: RunSummary[]) => void,
   ) {}
 
@@ -86,6 +96,7 @@ export class RunManager {
       if (state.status === "running") {
         state.status = "paused";
         state.reason = "paused when the plugin restarted";
+        state.spent.at = null;
         await this.store.save(state);
       }
       this.states.set(state.id, state);
@@ -146,23 +157,20 @@ export class RunManager {
     const evaluatorDir = this.store.evaluatorDir(id);
     await exportFromCommit(repoRoot, baselineSha, resolved.evaluator.files, evaluatorDir);
     const now = Date.now();
-    const baseline: CandidateNode = {
-      id: BASELINE_ID,
-      parentId: null,
-      parentSha: baselineSha,
-      generation: 0,
-      sha: baselineSha,
-      branch: null,
-      status: "pending",
-      hypothesis: null,
-      attempts: [],
-      score: null,
-      gain: null,
-      confidence: null,
-      agentId: null,
-      spawns: 0,
-      failure: null,
-    };
+    const baseline = newNode(
+      {
+        id: BASELINE_ID,
+        parentId: null,
+        parentSha: baselineSha,
+        generation: 0,
+        sha: baselineSha,
+        hypothesis: null,
+      },
+      "pending",
+    );
+    // The baseline has no queue; it is evaluated as soon as the run starts.
+    baseline.phase = null;
+    baseline.phaseAt = null;
     const state: RunState = {
       id,
       config: resolved,
@@ -174,7 +182,7 @@ export class RunManager {
       incumbentId: BASELINE_ID,
       nodes: { [BASELINE_ID]: baseline },
       generations: [],
-      spent: { turns: 0, usd: 0, activeMs: 0 },
+      spent: { turns: 0, usd: 0, activeMs: 0, at: null },
       createdAt: now,
       updatedAt: now,
     };
@@ -196,7 +204,7 @@ export class RunManager {
     if (this.controllers.has(state.id)) throw new Error(`Run ${state.id} already has a controller`);
     const controller = new RunController(
       state,
-      { pimi, store: this.store, changed: () => this.emit() },
+      { pimi, store: this.store, live: this.live, changed: () => this.emit() },
       () => {
         this.controllers.delete(state.id);
         this.emit();
@@ -289,16 +297,94 @@ export class RunManager {
     return { branch, sha };
   }
 
-  async detail(
-    runId: string,
-    candidateId: string | undefined,
-  ): Promise<{ state: RunState; notes: Note[]; evals: EvalTail[] }> {
+  async detail(runId: string): Promise<{ state: RunState }> {
+    return { state: this.stateOf(runId) };
+  }
+
+  /** Evaluations and the diff against the parent. The branch outlives the archived worktree. */
+  async candidate(runId: string, candidateId: string) {
     const state = this.stateOf(runId);
-    return {
-      state,
-      notes: await this.store.readNotes(runId),
-      evals: candidateId ? await this.store.readEvals(runId, candidateId) : [],
-    };
+    const node = this.nodeOf(state, candidateId);
+    const evals: EvalRecord[] = await this.store.readEvals(runId, candidateId);
+    const diff =
+      node.sha && node.sha !== node.parentSha
+        ? await diffBetween(state.repoRoot, node.parentSha, node.sha)
+        : null;
+    return { evals, diff };
+  }
+
+  private nodeOf(state: RunState, candidateId: string) {
+    const node = state.nodes[candidateId];
+    if (!node) throw new Error(`Unknown candidate ${candidateId}`);
+    return node;
+  }
+
+  /** The kept attempt of a finished candidate; the baseline has only attempt 1. */
+  private keptAttempt(node: RunState["nodes"][string]): number | null {
+    if (node.id === BASELINE_ID) return node.score ? 1 : null;
+    return node.attempts.find((attempt) => attempt.sha === node.sha && attempt.score)?.n ?? null;
+  }
+
+  async series(runId: string, candidateIds: string[], metrics: string[] | undefined) {
+    const state = this.stateOf(runId);
+    const wanted = metrics ? new Set(metrics) : null;
+    const pick = (all: SeriesFile["metrics"]) =>
+      wanted ? Object.fromEntries(Object.entries(all).filter(([name]) => wanted.has(name))) : all;
+    const series = [];
+    for (const candidateId of candidateIds) {
+      const node = this.nodeOf(state, candidateId);
+      const running = this.live.running(runId, candidateId);
+      if (running) {
+        series.push({
+          candidateId,
+          attempt: running.meta.attempt,
+          repeat: running.meta.repeat,
+          live: true,
+          metrics: pick(running.tailer.series()),
+        });
+        continue;
+      }
+      const attempt = this.keptAttempt(node);
+      const file =
+        attempt === null ? null : await this.store.readSeries(runId, candidateId, attempt, 1);
+      if (attempt !== null && file) {
+        series.push({ candidateId, attempt, repeat: 1, live: false, metrics: pick(file.metrics) });
+      }
+    }
+    return { series };
+  }
+
+  /** Samples of the latest step of each candidate's kept attempt, first repeat. */
+  async samples(runId: string, candidateIds: string[]) {
+    const state = this.stateOf(runId);
+    const columns: { candidateId: string; step: number | null; samples: Sample[] }[] = [];
+    for (const candidateId of candidateIds) {
+      const attempt = this.keptAttempt(this.nodeOf(state, candidateId));
+      const record =
+        attempt === null
+          ? undefined
+          : (await this.store.readEvals(runId, candidateId)).find(
+              (entry) => entry.attempt === attempt && entry.repeat === 1,
+            );
+      const all = record?.samples ?? [];
+      const steps = all.flatMap((sample) => (sample.step === undefined ? [] : [sample.step]));
+      const step = steps.length > 0 ? Math.max(...steps) : null;
+      columns.push({
+        candidateId,
+        step,
+        samples: step === null ? all : all.filter((sample) => sample.step === step),
+      });
+    }
+    return { columns };
+  }
+
+  async notes(
+    runId: string,
+    before: number | undefined,
+    limit: number,
+  ): Promise<{ notes: Note[]; more: boolean }> {
+    this.stateOf(runId);
+    return this.store.pageNotes(runId, before, limit);
   }
 
   /** Pauses every active run and waits for the controllers to settle. */

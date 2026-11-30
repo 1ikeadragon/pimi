@@ -5,11 +5,14 @@ import {
   BASELINE_ID,
   type Attempt,
   type CandidateNode,
+  type CandidatePhase,
   type Generation,
   type Hypothesis,
   type Note,
   type RunState,
+  type Scalar,
   type Score,
+  type Spend,
 } from "../shared/contracts.js";
 import { archiveSummary } from "./archive.js";
 import {
@@ -29,8 +32,9 @@ import {
   researcherReminder,
   type PromptContext,
 } from "./prompts.js";
+import type { LiveHub } from "./progress.js";
 import { runShell } from "./shell.js";
-import { compare, scoreOf, signedGain } from "./stats.js";
+import { compare, scoreOf, signedGain, type Comparison } from "./stats.js";
 import type { RunStore } from "./store.js";
 
 /** One agent turn may run this long, or less when the minutes budget is nearly spent. */
@@ -48,11 +52,13 @@ class RunStopped extends Error {
 export interface ControllerDeps {
   pimi: PimiApi;
   store: RunStore;
+  live: LiveHub;
   /** Called after every state change so the list topic can be published. */
   changed(state: RunState): void;
 }
 
 export interface PlanInput {
+  reasoning: string;
   hypotheses: {
     title: string;
     rationale: string;
@@ -64,15 +70,66 @@ export interface PlanInput {
 
 export type PlanResult = { ok: true } | { ok: false; problems: string[] };
 
+/** A fresh candidate node. `status` is pending and `phase` queued until the controller moves it. */
+export function newNode(
+  init: Pick<CandidateNode, "id" | "parentId" | "parentSha" | "generation" | "sha" | "hypothesis">,
+  status: CandidateNode["status"] = "pending",
+): CandidateNode {
+  return {
+    ...init,
+    branch: null,
+    status,
+    attempts: [],
+    score: null,
+    gain: null,
+    confidence: null,
+    agentId: null,
+    spawns: 0,
+    failure: null,
+    phase: status === "pending" ? "queued" : null,
+    phaseAt: status === "pending" ? Date.now() : null,
+    attempt: null,
+    startedAt: null,
+    finishedAt: null,
+    spent: { turns: 0, usd: 0 },
+    params: {},
+    noise: null,
+    verdict: null,
+    evalMs: null,
+  };
+}
+
+function metricsLine(metrics: Record<string, number>, start: Record<string, number>): string {
+  return Object.entries(metrics)
+    .slice(0, 12)
+    .map(([name, value]) => {
+      const before = start[name];
+      return `${name} ${num(value)}${before === undefined ? "" : ` (start ${num(before)})`}`;
+    })
+    .join(", ");
+}
+
+function num(value: number): string {
+  return String(Number(value.toPrecision(4)));
+}
+
 interface AttemptOutcome {
   attempt: Attempt;
+  /** Mean milliseconds per evaluation repeat; null when the attempt was not evaluated. */
+  repeatMs: number | null;
   /** Text fed back to the executor when the attempt did not win. */
   tail: string;
   gain: number | null;
 }
 
 type Evaluation =
-  | { ok: true; score: Score; summary: string | null }
+  | {
+      ok: true;
+      score: Score;
+      summary: string | null;
+      params: Record<string, Scalar>;
+      repeatMs: number;
+    }
   | { ok: false; reason: string; tail: string };
 
 export class RunController {
@@ -83,6 +140,7 @@ export class RunController {
   private interruptTo: "paused" | "stopped" | null = null;
   private resolveDone: () => void = () => {};
   private segmentStart = Date.now();
+  private lastNoteAt = 0;
   private readonly baseActiveMs: number;
 
   constructor(
@@ -125,6 +183,7 @@ export class RunController {
   private async persist(): Promise<void> {
     this.state.updatedAt = Date.now();
     this.state.spent.activeMs = this.elapsedMs();
+    this.state.spent.at = this.state.status === "running" ? Date.now() : null;
     await this.deps.store.save(this.state);
     this.deps.changed(this.state);
   }
@@ -135,8 +194,10 @@ export class RunController {
     candidateId: string | null = null,
     generation: number | null = null,
   ): Promise<void> {
+    // `at` is the log's paging cursor, so it never repeats.
+    this.lastNoteAt = Math.max(Date.now(), this.lastNoteAt + 1);
     await this.deps.store.appendNote(this.state.id, {
-      at: Date.now(),
+      at: this.lastNoteAt,
       kind,
       text,
       candidateId,
@@ -178,12 +239,9 @@ export class RunController {
         for (const id of generation.candidateIds) {
           const node = this.state.nodes[id]!;
           if (node.status !== "pending" && node.status !== "running") continue;
-          node.status = "pending";
-          node.attempts = [];
-          node.sha = null;
-          node.score = null;
-          node.failure = null;
-          node.agentId = null;
+          // Keep `spawns` and `branch`: the next agent must not reuse a branch name.
+          const { spawns, branch } = node;
+          Object.assign(node, newNode(node), { spawns, branch });
         }
       }
     }
@@ -222,7 +280,7 @@ export class RunController {
 
   private async settle(error: unknown): Promise<void> {
     if (error instanceof BudgetStop) {
-      await this.complete(error.message);
+      await this.complete(error.message, "budget");
       return;
     }
     if (this.abort.signal.aborted) {
@@ -238,10 +296,10 @@ export class RunController {
     await this.persist();
   }
 
-  private async complete(reason: string): Promise<void> {
+  private async complete(reason: string, kind: Note["kind"] = "system"): Promise<void> {
     this.state.status = "completed";
     this.state.reason = reason;
-    await this.note("system", `Run completed: ${reason}`);
+    await this.note(kind, `Run completed: ${reason}`);
     await this.persist();
   }
 
@@ -256,6 +314,10 @@ export class RunController {
       bestMean: null,
       researcherAgentId: null,
       spawns: 0,
+      reasoning: null,
+      startedAt: Date.now(),
+      finishedAt: null,
+      spent: { turns: 0, usd: 0 },
     };
   }
 
@@ -265,6 +327,10 @@ export class RunController {
     const baseline = this.state.nodes[BASELINE_ID]!;
     if (baseline.score) return;
     baseline.status = "running";
+    baseline.phase = "evaluating";
+    baseline.phaseAt = Date.now();
+    baseline.attempt = 1;
+    baseline.startedAt = Date.now();
     await this.persist();
     const spawned = await spawnWorktree({
       pimi: this.deps.pimi,
@@ -276,10 +342,16 @@ export class RunController {
     baseline.branch = spawned.branch;
     try {
       await this.prepareWorktree(spawned.directory);
-      const evaluation = await this.evaluate(BASELINE_ID, spawned.directory, 1);
+      const evaluation = await this.evaluate(baseline, spawned.directory, 1);
       if (!evaluation.ok) throw new Error(`The baseline evaluation failed: ${evaluation.reason}`);
       baseline.score = evaluation.score;
+      baseline.params = evaluation.params;
+      baseline.evalMs = evaluation.repeatMs;
       baseline.status = "evaluated";
+      baseline.phase = null;
+      baseline.phaseAt = null;
+      baseline.attempt = null;
+      baseline.finishedAt = Date.now();
       await this.note(
         "system",
         `Baseline: ${evaluation.score.mean} (stdev ${evaluation.score.stdev.toFixed(4)}, ${evaluation.score.values.length} repeats)`,
@@ -334,7 +406,7 @@ export class RunController {
           incumbentId: this.state.incumbentId,
         });
         for (let round = 0; round <= PLAN_RETRIES && !generation.plan; round++) {
-          const turn = await this.turn(spawned.agent!, prompt);
+          const turn = await this.turn(spawned.agent!, prompt, generation.spent);
           if (!turn.ok)
             throw new Error(`The researcher failed in generation ${generation.n}: ${turn.reason}`);
           prompt = researcherReminder;
@@ -352,23 +424,14 @@ export class RunController {
     generation.candidateIds = plan.map((hypothesis, index) => {
       const parent = this.state.nodes[hypothesis.parent]!;
       const id = `c${generation.n}-${index + 1}`;
-      this.state.nodes[id] = {
+      this.state.nodes[id] = newNode({
         id,
         parentId: parent.id,
         parentSha: parent.sha!,
         generation: generation.n,
         sha: null,
-        branch: null,
-        status: "pending",
         hypothesis,
-        attempts: [],
-        score: null,
-        gain: null,
-        confidence: null,
-        agentId: null,
-        spawns: 0,
-        failure: null,
-      };
+      });
       return id;
     });
     generation.status = "executing";
@@ -383,6 +446,7 @@ export class RunController {
     }
     const problems: string[] = [];
     const max = this.config.candidatesPerGeneration;
+    if (input.reasoning.trim() === "") problems.push("Give your reasoning for this plan.");
     if (input.hypotheses.length === 0) problems.push("Submit at least one hypothesis.");
     if (input.hypotheses.length > max) {
       problems.push(
@@ -424,10 +488,14 @@ export class RunController {
     }
     if (problems.length > 0) return { ok: false, problems };
     generation.plan = resolved;
+    generation.reasoning = input.reasoning.trim();
     await this.persist();
     await this.note(
       "researcher",
-      resolved.map((hypothesis) => `${hypothesis.title}: ${hypothesis.rationale}`).join("\n"),
+      [
+        `Reasoning: ${generation.reasoning}`,
+        ...resolved.map((hypothesis) => `${hypothesis.title}: ${hypothesis.rationale}`),
+      ].join("\n"),
       null,
       generation.n,
     );
@@ -472,11 +540,19 @@ export class RunController {
     if (budget) {
       node.status = "failed";
       node.failure = `Skipped: ${budget}`;
+      node.phase = null;
+      node.phaseAt = null;
+      node.finishedAt = Date.now();
+      await this.note("budget", `${id} skipped: ${budget}`, id, node.generation);
       await this.persist();
       return;
     }
     const hypothesis = node.hypothesis!;
     node.status = "running";
+    node.phase = "implementing";
+    node.phaseAt = Date.now();
+    node.attempt = 1;
+    node.startedAt = Date.now();
     node.attempts = [];
     node.failure = null;
     const branchName =
@@ -529,6 +605,22 @@ export class RunController {
         );
       }
     }
+    node.phase = null;
+    node.phaseAt = null;
+    node.attempt = null;
+    node.finishedAt = Date.now();
+    await this.persist();
+  }
+
+  private async setPhase(
+    node: CandidateNode,
+    phase: CandidatePhase,
+    attempt: number,
+  ): Promise<void> {
+    if (node.phase === phase && node.attempt === attempt) return;
+    node.phase = phase;
+    node.phaseAt = Date.now();
+    node.attempt = attempt;
     await this.persist();
   }
 
@@ -541,6 +633,7 @@ export class RunController {
     let previousSha = node.parentSha;
     const context = await this.promptContext();
     const parentScore = parent.score!;
+    const start = parentScore.metrics;
     let prompt = executorPrompt({
       goal: context.goal,
       direction: context.direction,
@@ -555,10 +648,20 @@ export class RunController {
       parentScore: formatScore(parentScore.mean, parentScore.stdev),
     });
     for (let n = 1; n <= max; n++) {
-      if (n > 1 && this.budgetReason()) break;
+      const stopped = n > 1 ? this.budgetReason() : null;
+      if (stopped) {
+        await this.note(
+          "budget",
+          `${node.id} got no attempt ${n}: ${stopped}`,
+          node.id,
+          node.generation,
+        );
+        break;
+      }
       const outcome = await this.attempt(node, spawned, n, prompt, previousSha);
       outcomes.push(outcome);
       node.attempts.push(outcome.attempt);
+      await this.note("evaluation", attemptNote(node.id, outcome), node.id, node.generation);
       if (outcome.attempt.sha) previousSha = outcome.attempt.sha;
       await this.persist();
       if (outcome.gain !== null && outcome.gain > 0) break;
@@ -567,7 +670,14 @@ export class RunController {
         attempt: n,
         attemptsLeft: max - n,
         outcome: score
-          ? `Scored ${formatScore(score.mean, score.stdev)}; the starting point scored ${formatScore(parentScore.mean, parentScore.stdev)}.`
+          ? `Scored ${formatScore(
+              score.mean,
+              score.stdev,
+            )}; the starting point scored ${formatScore(parentScore.mean, parentScore.stdev)}.${
+              Object.keys(score.metrics).length > 0
+                ? `\nMetrics: ${metricsLine(score.metrics, start)}`
+                : ""
+            }`
           : `Not scored: ${outcome.attempt.reason ?? "unknown failure"}.`,
         checkOutput: outcome.tail,
         evaluatorSummary: outcome.attempt.summary ?? undefined,
@@ -578,6 +688,8 @@ export class RunController {
       const best = evaluated.reduce((a, b) => (b.gain! > a.gain! ? b : a));
       node.sha = best.attempt.sha;
       node.score = best.attempt.score;
+      node.params = best.attempt.params;
+      node.evalMs = best.repeatMs;
       node.status = "evaluated";
       return node.sha;
     }
@@ -597,12 +709,17 @@ export class RunController {
     previousSha: string,
   ): Promise<AttemptOutcome> {
     const parent = this.state.nodes[node.parentId!]!;
+    const startedAt = Date.now();
+    const turnSpent: Spend = { turns: 0, usd: 0 };
+    let agentEnd: number | null = null;
     const record = (
       outcome: Attempt["outcome"],
       reason: string | null,
       extra: Partial<Attempt> = {},
       tail = "",
+      repeatMs: number | null = null,
     ): AttemptOutcome => {
+      const finishedAt = Date.now();
       const attempt: Attempt = {
         n,
         sha: null,
@@ -611,19 +728,28 @@ export class RunController {
         score: null,
         summary: null,
         report: this.reports.get(node.id) ?? null,
+        startedAt,
+        finishedAt,
+        agentMs: (agentEnd ?? finishedAt) - startedAt,
+        evalMs: agentEnd === null ? 0 : finishedAt - agentEnd,
+        spent: turnSpent,
+        params: {},
         ...extra,
       };
       this.reports.delete(node.id);
       const gain = attempt.score
         ? signedGain(this.config.evaluator.direction, attempt.score, parent.score!)
         : null;
-      return { attempt, tail, gain };
+      return { attempt, tail, gain, repeatMs };
     };
 
-    const turn = await this.turn(spawned.agent!, prompt);
+    await this.setPhase(node, "implementing", n);
+    const turn = await this.turn(spawned.agent!, prompt, node.spent, turnSpent);
+    agentEnd = Date.now();
     if (!turn.ok) return record("failed", turn.reason);
 
     const worktree = spawned.directory;
+    if (this.config.checks.length > 0) await this.setPhase(node, "checking", n);
     for (const check of this.config.checks) {
       const result = await runShell({
         command: check.command,
@@ -673,47 +799,74 @@ export class RunController {
     if (touched) return record("invalid", `Changed protected path ${touched}`, { sha });
 
     await this.copyInputs(worktree);
-    const evaluation = await this.evaluate(node.id, worktree, n);
+    const evaluation = await this.evaluate(node, worktree, n);
     this.throwIfStopped();
     if (!evaluation.ok) {
       return record("invalid", evaluation.reason, { sha }, evaluation.tail);
     }
-    return record("evaluated", null, { sha, score: evaluation.score, summary: evaluation.summary });
+    return record(
+      "evaluated",
+      null,
+      { sha, score: evaluation.score, summary: evaluation.summary, params: evaluation.params },
+      "",
+      evaluation.repeatMs,
+    );
   }
 
   /** Evaluates the checked-out commit `repeats` times. The first invalid repeat ends it. */
   private async evaluate(
-    candidateId: string,
+    node: CandidateNode,
     worktree: string,
     attempt: number,
   ): Promise<Evaluation> {
+    await this.setPhase(node, "evaluating", attempt);
+    const { repeats } = this.config.evaluator;
+    const parentEvalMs = node.parentId ? (this.state.nodes[node.parentId]?.evalMs ?? null) : null;
     const values: number[] = [];
+    const metrics: Record<string, number>[] = [];
+    let repeatTotal = 0;
     let summary: string | null = null;
-    for (let repeat = 1; repeat <= this.config.evaluator.repeats; repeat++) {
-      const result = await evaluateOnce({
+    let params: Record<string, Scalar> = {};
+    for (let repeat = 1; repeat <= repeats; repeat++) {
+      const record = await evaluateOnce({
         command: this.config.evaluator.command,
         timeoutSec: this.config.evaluator.timeoutSec,
         worktree,
         evaluatorDirectory: this.deps.store.evaluatorDir(this.state.id),
         fingerprint: this.state.evaluatorFingerprint,
         scratchDirectory: this.deps.store.scratchDir(this.state.id),
+        runId: this.state.id,
+        candidateId: node.id,
         attempt,
         repeat,
+        repeats,
+        parentEvalMs,
+        paths: this.deps.store.evalPaths(this.state.id, node.id, attempt, repeat),
+        live: this.deps.live,
         signal: this.abort.signal,
       });
-      await this.deps.store.writeEval(this.state.id, candidateId, result.tail);
+      await this.deps.store.writeEval(this.state.id, node.id, record);
       this.throwIfStopped();
-      if (!result.valid) {
+      if (!record.valid || record.objective === null) {
         return {
           ok: false,
-          reason: result.reason,
-          tail: `${result.tail.stdoutTail}\n${result.tail.stderrTail}`.trim(),
+          reason: record.reason ?? "Evaluation was invalid",
+          tail: `${record.stdoutTail}\n${record.stderrTail}`.trim(),
         };
       }
-      values.push(result.objective);
-      summary = result.summary;
+      values.push(record.objective);
+      metrics.push(record.metrics);
+      repeatTotal += record.finishedAt - record.startedAt;
+      summary = record.summary;
+      params = record.params;
     }
-    return { ok: true, score: scoreOf(values), summary };
+    return {
+      ok: true,
+      score: scoreOf(values, metrics),
+      summary,
+      params,
+      repeatMs: repeatTotal / repeats,
+    };
   }
 
   /** Copies declared inputs into the worktree. `commitPathspec` keeps them out of every commit. */
@@ -750,8 +903,10 @@ export class RunController {
   private async turn(
     agent: NonNullable<SpawnedAgent["agent"]>,
     prompt: string,
+    ...targets: Spend[]
   ): Promise<TurnOutcome> {
     this.state.spent.turns += 1;
+    for (const target of targets) target.turns += 1;
     const outcome = await runTurn({
       agent,
       prompt,
@@ -760,6 +915,7 @@ export class RunController {
       meter: this.meter,
     });
     this.state.spent.usd += outcome.usd;
+    for (const target of targets) target.usd += outcome.usd;
     return outcome;
   }
 
@@ -793,9 +949,15 @@ export class RunController {
       const comparison = compare(this.config, baseline, incumbent.score!, node.score!);
       node.gain = comparison.gain;
       node.confidence = comparison.confidence;
+      node.noise = comparison.noise;
+      node.verdict = this.verdictOf(comparison);
       if (!best || comparison.gain > best.node.gain!) {
         best = { node, promote: comparison.promote };
       }
+    }
+    for (const node of evaluated) {
+      if (node !== best?.node)
+        node.verdict = `Not promoted: ${best!.node.id} gained more this generation.`;
     }
     generation.bestMean = best?.node.score!.mean ?? null;
     if (best?.promote) {
@@ -821,7 +983,26 @@ export class RunController {
     }
     generation.incumbentMean = this.state.nodes[this.state.incumbentId]!.score!.mean;
     generation.status = "committed";
+    generation.finishedAt = Date.now();
     await this.persist();
+  }
+
+  /** One sentence for the candidate that gained most: why it was or was not promoted. */
+  private verdictOf(comparison: Comparison): string {
+    const { minGain, noiseFactor } = this.config;
+    const gain = num(comparison.gain);
+    const noiseBar = noiseFactor * comparison.noise;
+    if (comparison.promote) {
+      return `Promoted: gain ${gain} is above ${noiseFactor} x noise ${num(
+        comparison.noise,
+      )} and above minGain ${minGain}.`;
+    }
+    if (minGain > noiseBar) {
+      return `Not promoted: gain ${gain} is not above minGain ${minGain}.`;
+    }
+    return `Not promoted: gain ${gain} is not above ${noiseFactor} x noise ${num(
+      comparison.noise,
+    )} (needs more than ${num(noiseBar)}).`;
   }
 
   // ---- prompts ----
@@ -840,6 +1021,17 @@ export class RunController {
       ),
     };
   }
+}
+
+function attemptNote(id: string, outcome: AttemptOutcome): string {
+  const { attempt } = outcome;
+  const head = `${id} attempt ${attempt.n}`;
+  if (!attempt.score) return `${head} ${attempt.outcome}: ${attempt.reason ?? "unknown reason"}`;
+  const gain =
+    outcome.gain === null
+      ? ""
+      : `, gain ${outcome.gain >= 0 ? "+" : ""}${num(outcome.gain)} over parent`;
+  return `${head}: ${formatScore(attempt.score.mean, attempt.score.stdev)}${gain}`;
 }
 
 function formatScore(mean: number, stdev: number): string {

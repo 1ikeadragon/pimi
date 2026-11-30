@@ -1,7 +1,7 @@
-import type { LineChartSeries, Tone } from "@pimi/plugin/client/ui";
+import type { DataTableProps, FlowGraphProps, LineChartSeries, Tone } from "@pimi/plugin/client/ui";
 import { parseChatVegaSpec } from "@pimi/protocol/chat-vega";
 import type { ChatVega } from "@pimi/protocol/chat-vega";
-import type { ViewNode } from "@pimi/protocol/chat-view";
+import type { FlowNode, ViewNode } from "@pimi/protocol/chat-view";
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { VegaPlot } from "@/components/markdown/fence/vega";
@@ -12,6 +12,8 @@ import {
   ProgressView,
   SPARKLINE_COLORS,
 } from "@/components/markdown/fence/view/nodes";
+import { FlowView } from "@/components/markdown/fence/view/flow";
+import { TableView } from "@/components/markdown/fence/view/table";
 import { ThemedSparkline } from "@/components/markdown/fence/view/painter";
 import { sparklinePoints } from "@/components/markdown/fence/view/scene";
 
@@ -177,4 +179,40 @@ export function LineChart({
     };
   }, [series, x, xTitle, yTitle, height]);
   return <Chart spec={spec} />;
+}
+
+export function FlowGraph({
+  direction,
+  lanes,
+  nodes,
+  edges,
+  selectedId,
+  onSelect,
+}: FlowGraphProps) {
+  const node = useMemo<FlowNode>(
+    () => ({
+      type: "flow",
+      ...(direction ? { direction } : null),
+      ...(lanes?.length ? { lanes: lanes.map((lane) => ({ ...lane })) } : null),
+      nodes: nodes.map((item) => ({ ...item })),
+      edges: edges.map((edge) => ({ ...edge })),
+    }),
+    [direction, lanes, nodes, edges],
+  );
+  return <FlowView node={node} selectedId={selectedId} onSelectNode={onSelect} />;
+}
+
+export function DataTable({ columns, rows, selectedKey, onRowPress }: DataTableProps) {
+  const node = useMemo<Extract<ViewNode, { type: "table" }>>(
+    () => ({
+      type: "table",
+      columns: columns.map((column) => ({ ...column })),
+      rows: rows.map((row) => [...row.cells]),
+    }),
+    [columns, rows],
+  );
+  const rowKeys = useMemo(() => rows.map((row) => row.key), [rows]);
+  return (
+    <TableView node={node} rowKeys={rowKeys} selectedKey={selectedKey} onRowPress={onRowPress} />
+  );
 }
