@@ -187,8 +187,8 @@ export interface LineChartSeries {
 /** Keep `series` referentially stable (useMemo): the chart redraws when it changes. */
 export declare const LineChart: ComponentType<{
   series: readonly LineChartSeries[];
-  /** "time" reads x as epoch milliseconds. Default "linear". */
-  x?: "time" | "linear";
+  /** "time" reads x as epoch milliseconds; "count" draws whole-number ticks. Default "linear". */
+  x?: "time" | "linear" | "count";
   xTitle?: string;
   yTitle?: string;
   height?: number;

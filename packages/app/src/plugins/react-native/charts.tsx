@@ -146,7 +146,7 @@ export function LineChart({
   height = DEFAULT_CHART_HEIGHT,
 }: {
   series: readonly LineChartSeries[];
-  x?: "time" | "linear";
+  x?: "time" | "linear" | "count";
   xTitle?: string;
   yTitle?: string;
   height?: number;
@@ -164,13 +164,14 @@ export function LineChart({
         x: {
           field: "x",
           type: x === "time" ? "temporal" : "quantitative",
+          ...(x === "count" ? { axis: { tickMinStep: 1, format: "d" } } : null),
           ...(xTitle ? { title: xTitle } : null),
         },
         y: { field: "y", type: "quantitative", ...(yTitle ? { title: yTitle } : null) },
         color: {
           field: "series",
           type: "nominal",
-          ...(series.length > 1 ? null : { legend: null }),
+          ...(series.length > 1 ? { legend: { title: null } } : { legend: null }),
         },
       },
     };
