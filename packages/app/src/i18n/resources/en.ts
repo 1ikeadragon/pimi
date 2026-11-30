@@ -4314,6 +4314,14 @@ export const en = {
         errorTitle: "Unable to load plugin logs",
         empty: "No plugin output yet",
       },
+      secrets: {
+        label: "Vault secrets",
+        none: "No secrets granted",
+        choose: "Choose",
+        title: "Vault secrets: {{name}}",
+        sheetHint: "The plugin can read the secrets you turn on. Needs vault operator access.",
+        empty: "The vault has no secrets",
+      },
       status: { running: "running", disabled: "disabled", failed: "failed" },
       actions: {
         menu: "Actions for {{name}}",

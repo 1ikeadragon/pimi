@@ -12,6 +12,8 @@ export const DirectoryPluginSourceSchema = z
     source: z.literal("directory"),
     path: z.string().min(1),
     enabled: z.boolean().optional(),
+    /** Vault secret names the user granted this plugin. A consent record, not a sandbox. */
+    secrets: z.array(z.string()).optional(),
   })
   .strict();
 

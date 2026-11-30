@@ -70,7 +70,8 @@ export class VaultSession {
     });
   }
 
-  private requireOperator(source: object | undefined): void {
+  /** Throws `not_operator` unless this connection proved the passphrase recently. */
+  requireOperator(source: object | undefined): void {
     if (this.operatorUntil(source) === null) {
       throw new VaultError(
         "not_operator",

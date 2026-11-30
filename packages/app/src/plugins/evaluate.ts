@@ -126,7 +126,7 @@ export type PluginClientRuntime = Pick<
 > & { hosts: ReturnType<typeof createPluginHosts> };
 
 const POINT_ID = /^[a-z][A-Za-z0-9.-]*$/;
-const MENU_IDS = new Set<string>(["file-tree-row", "sidebar-workspace-row"]);
+const MENU_IDS = new Set<string>(["file-tree-row", "sidebar-workspace-row", "workspace-tab"]);
 
 function requirePointId(value: unknown, label: string): string {
   if (typeof value !== "string" || !POINT_ID.test(value)) {
@@ -455,7 +455,8 @@ export function runPluginClientBundle(
       }
       const description = normalizePluginText(contribution.description);
       if (!description) throw new Error(`Client slash command ${name} has no description`);
-      if (contribution.context !== "workspace" && contribution.context !== "agent") {
+      const slashContext: string = contribution.context;
+      if (slashContext !== "workspace" && slashContext !== "agent" && slashContext !== "any") {
         throw new Error(`Client slash command ${name} has invalid context`);
       }
       if (typeof contribution.onSubmit !== "function") {

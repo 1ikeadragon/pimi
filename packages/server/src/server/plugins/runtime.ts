@@ -2,6 +2,7 @@ import { validateWorktreePath } from "../../utils/worktree-path.js";
 import type { PluginHookPayload } from "@pimi/plugin/server";
 import type { PluginWireBeforeRequests, PluginBeforeResults } from "./lifecycle/index.js";
 import type { SessionOpenWireRequest, AttachedAgentTool } from "./agent-tools.js";
+import type { PluginHostPort } from "./index.js";
 import type { UsageScope } from "@pimi/plugin/server/usage";
 import {
   ProviderStatusSchema,
@@ -83,6 +84,8 @@ interface LoadedPlugin {
   subscriptionMethods: ReadonlySet<string>;
   subscriptions: Map<string, BufferedPluginSubscription>;
   hooks: string[];
+  /** Tools from `registerAgentTool`: attached to every agent, with or without a hook. */
+  staticTools: SessionOpenWireRequest["tools"];
   providers: readonly PluginProviderMetadata[];
   usageSources: readonly PluginUsageSourceMetadata[];
   child: PluginChild | null;
@@ -288,6 +291,7 @@ export class PluginRuntime {
   private readonly logger: pino.Logger;
   private readonly spawnChild: () => PluginChild;
   private sessionHost: PluginPimiSessionHost | null;
+  private host: PluginHostPort | null = null;
   private readonly listeners = new Set<(pluginId: string, error?: string) => void>();
   private readonly sessionOpenListeners = new Set<() => void>();
 
@@ -307,6 +311,11 @@ export class PluginRuntime {
     this.sessionHost = sessionHost;
   }
 
+  /** What plugin children may ask the daemon for: notifications and granted secrets. */
+  bindHost(host: PluginHostPort): void {
+    this.host = host;
+  }
+
   subscribe(listener: (pluginId: string, error?: string) => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
@@ -318,7 +327,7 @@ export class PluginRuntime {
   }
 
   private notifySessionOpenChange(loaded: LoadedPlugin): void {
-    if (!loaded.hooks.includes("agent.open.before")) return;
+    if (!loaded.hooks.includes("agent.open.before") && loaded.staticTools.length === 0) return;
     for (const listener of this.sessionOpenListeners) listener();
   }
 
@@ -612,10 +621,14 @@ export class PluginRuntime {
     const mcpServers: SessionOpenWireRequest["mcpServers"] = {};
     const mcpServerOwners: Record<string, string> = {};
     for (const loaded of plugins) {
-      if (!loaded.hooks.includes(name)) {
+      const hooked = loaded.hooks.includes(name);
+      const staticTools = name === "agent.open.before" ? loaded.staticTools : [];
+      if (!hooked && staticTools.length === 0) {
         continue;
       }
       try {
+        this.collectAgentTools(attached, loaded, staticTools);
+        if (!hooked) continue;
         const output = await this.request(loaded, {
           type: "hook",
           requestId: randomUUID(),
@@ -828,6 +841,7 @@ export class PluginRuntime {
         subscriptionMethods: new Set(),
         subscriptions: new Map(),
         hooks: [],
+        staticTools: [],
         providers: [],
         usageSources: [],
         child: null,
@@ -967,6 +981,7 @@ export class PluginRuntime {
       subscriptionMethods: new Set(ready.subscriptions ?? []),
       subscriptions: new Map(),
       hooks: ready.hooks ?? [],
+      staticTools: ready.tools ?? [],
       providers: ready.providers ?? [],
       usageSources: ready.usageSources ?? [],
       child,
@@ -1056,6 +1071,10 @@ export class PluginRuntime {
       }
       return;
     }
+    if (message.type === "host.call") {
+      void this.handleHostCall(loaded, message);
+      return;
+    }
     if (message.type === "settings.changed") {
       this.dependencies.onSettingsChanged?.(loaded.id, message.settingsId);
       return;
@@ -1081,6 +1100,29 @@ export class PluginRuntime {
     clearTimeout(pending.timeout);
     if (message.type === "result") pending.resolve(message.output);
     else pending.reject(new Error(message.error));
+  }
+
+  // The identity is the child channel, so a plugin can only act as itself. The reply may hold a
+  // secret value: it goes straight to the child and is never logged.
+  private async handleHostCall(
+    loaded: LoadedPlugin,
+    message: Extract<PluginProcessMessage, { type: "host.call" }>,
+  ): Promise<void> {
+    const { requestId, call } = message;
+    let reply: PluginProcessRequest;
+    try {
+      const host = this.host;
+      if (!host) throw new Error("Pimi host is unavailable");
+      if (call.kind === "notifications.send") {
+        await host.notify(loaded.id, call.notification);
+        reply = { type: "host.result", requestId };
+      } else {
+        reply = { type: "host.result", requestId, value: host.secretValue(loaded.id, call.name) };
+      }
+    } catch (error) {
+      reply = { type: "host.error", requestId, error: describeError(error) };
+    }
+    if (loaded.child?.connected) await send(loaded.child, reply).catch(() => undefined);
   }
 
   private handleProviderMessage(loaded: LoadedPlugin, message: PluginProcessMessage): void {
@@ -1445,7 +1487,8 @@ export class PluginRuntime {
   }
 
   private appendLog(pluginId: string, stream: PluginLogEntry["stream"], message: string): void {
-    const boundedMessage = Buffer.from(message).subarray(0, MAX_LOG_LINE_BYTES).toString("utf8");
+    const redacted = this.host?.redact?.(message) ?? message;
+    const boundedMessage = Buffer.from(redacted).subarray(0, MAX_LOG_LINE_BYTES).toString("utf8");
     let tail = this.logTails.get(pluginId);
     if (!tail) {
       tail = { entries: [], bytes: 0, nextSequence: 1 };

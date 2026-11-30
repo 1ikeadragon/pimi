@@ -90,6 +90,7 @@ import type {
 } from "./workspace-git-service.js";
 import type { GitCommandRuntimeMetricsSnapshot } from "../utils/git-command-runtime-metrics.js";
 import { snapshotGitCommandRuntimeMetrics } from "../utils/run-git-command.js";
+import type { PluginNotification } from "@pimi/plugin/server";
 import { createPluginClientId, isPluginClientId } from "./plugins/plugin-session-identity.js";
 import type { WorkspaceAutoName } from "./workspace-auto-name.js";
 import { deriveProjectSlug } from "./workspace-git-metadata.js";
@@ -99,7 +100,12 @@ import type { WorkspaceScriptRuntimeStore } from "./workspace-script-runtime-sto
 import type { SpeechReadinessSnapshot, SpeechService } from "./speech/speech-runtime.js";
 import type { VoiceCallerContext, VoiceSpeakHandler } from "./voice-types.js";
 import { computeNotificationPlan, type ClientPresenceState } from "./agent-attention-policy.js";
-import { PushNotifier, type PushKind, type PushPreview } from "./push/push-notifier.js";
+import {
+  PushNotifier,
+  type PushKind,
+  type PushPluginTarget,
+  type PushPreview,
+} from "./push/push-notifier.js";
 import {
   buildAgentAttentionNotificationPayload,
   findLatestPermissionRequest,
@@ -507,6 +513,8 @@ interface ClosePhysicalSocketParams {
 }
 
 const SLOW_REQUEST_THRESHOLD_MS = 500;
+const PLUGIN_NOTIFY_BURST = 5;
+const PLUGIN_NOTIFY_REFILL_MS = 5_000;
 const EXTERNAL_SESSION_DISCONNECT_GRACE_MS = 90_000;
 const HELLO_TIMEOUT_MS = 15_000;
 const WS_CLOSE_HELLO_TIMEOUT = 4001;
@@ -575,6 +583,7 @@ export class VoiceAssistantWebSocketServer {
   private readonly daemonVersion: string;
   private readonly daemonRuntimeConfig: DaemonRuntimeConfig | undefined;
   private readonly pushNotifier: PushNotifier;
+  private readonly pluginNotifyBuckets = new Map<string, { tokens: number; at: number }>();
   private readonly agentManager: AgentManager;
   private readonly agentStorage: AgentStorage;
   private readonly messageReceipts: MessageReceipts;
@@ -2719,6 +2728,7 @@ export class VoiceAssistantWebSocketServer {
     title: string | null,
     workspaceId?: string,
     preview?: PushPreview,
+    open?: PushPluginTarget,
   ): void {
     if (!plan.shouldPush) return;
     let handles: string[] | null = null;
@@ -2728,7 +2738,7 @@ export class VoiceAssistantWebSocketServer {
       if (!handle) return;
       handles = [handle];
     }
-    this.pushNotifier.notify({ handles, kind, id, title, workspaceId, preview });
+    this.pushNotifier.notify({ handles, kind, id, title, workspaceId, preview, open });
   }
 
   private async broadcastAgentAttention(params: {
@@ -2808,6 +2818,79 @@ export class VoiceAssistantWebSocketServer {
         },
       });
     }
+  }
+
+  /**
+   * Delivers a plugin notification: an in-app event to the one client the plan picks, plus a push
+   * when nobody is present. Rejects when the plugin sends faster than PLUGIN_NOTIFY_BURST bursts
+   * refilled at one per PLUGIN_NOTIFY_REFILL_MS.
+   */
+  async sendPluginNotification(pluginId: string, n: PluginNotification): Promise<void> {
+    this.takePluginNotifyToken(pluginId);
+    const clientEntries: Array<{ ws: WebSocketLike; state: ClientPresenceState }> = [];
+    for (const [ws, connection] of this.sessions) {
+      if (!connection.session.wantsSourceEvent(ws, "plugin.notification")) continue;
+      clientEntries.push({ ws, state: this.getClientActivityState(connection.session, ws) });
+    }
+    const notificationEntries = clientEntries.filter(({ ws }) =>
+      this.sessions.get(ws)?.session.wantsSourceNotification(ws, "plugin.notification"),
+    );
+    const plan = computeNotificationPlan({
+      allStates: notificationEntries.map((e) => e.state),
+      focusTarget: null,
+      nowMs: Date.now(),
+    });
+    // The push carries ids only in the clear. Title and body travel sealed to keyed phones; a
+    // phone without a key gets the fixed generic text.
+    this.pushAttention(
+      plan,
+      notificationEntries,
+      "plugin",
+      n.id,
+      null,
+      undefined,
+      { reason: "plugin", title: n.title, body: n.body },
+      n.open
+        ? {
+            pluginId,
+            screenId: n.open.screenId,
+            ...(n.open.params ? { params: n.open.params } : {}),
+          }
+        : undefined,
+    );
+    for (const { ws } of clientEntries) {
+      const shouldNotify =
+        plan.inAppRecipientIndex !== null &&
+        notificationEntries[plan.inAppRecipientIndex]?.ws === ws;
+      this.sessions.get(ws)?.session.publishToSource(ws, {
+        type: "plugin.notification",
+        payload: {
+          pluginId,
+          id: n.id,
+          title: n.title,
+          body: n.body,
+          ...(n.open ? { open: n.open } : {}),
+          shouldNotify,
+        },
+      });
+    }
+  }
+
+  private takePluginNotifyToken(pluginId: string): void {
+    const now = Date.now();
+    const bucket = this.pluginNotifyBuckets.get(pluginId) ?? {
+      tokens: PLUGIN_NOTIFY_BURST,
+      at: now,
+    };
+    const tokens = Math.min(
+      PLUGIN_NOTIFY_BURST,
+      bucket.tokens + (now - bucket.at) / PLUGIN_NOTIFY_REFILL_MS,
+    );
+    if (tokens < 1) {
+      this.pluginNotifyBuckets.set(pluginId, { tokens, at: now });
+      throw new Error("Plugin notifications are rate limited; try again in a few seconds");
+    }
+    this.pluginNotifyBuckets.set(pluginId, { tokens: tokens - 1, at: now });
   }
 
   private async broadcastTerminalAttention(params: {

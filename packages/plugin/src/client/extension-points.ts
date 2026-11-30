@@ -132,6 +132,8 @@ export interface PluginSlots {
   "sidebar.belowWorkspaces": { compact: boolean };
   /** Trailing content on a file tree row. */
   "fileTree.rowTrailing": { path: string; kind: "file" | "directory"; hovered: boolean };
+  /** Rendered at the top of the home screen. */
+  "home.top": { serverId: string | null };
 }
 
 export type PluginSlotId = keyof PluginSlots;
@@ -154,6 +156,13 @@ export interface PluginMenus {
     serverId: string;
     workspaceId: string;
     directory: string;
+  };
+  /** The context menu of a workspace tab on desktop. */
+  "workspace-tab": {
+    serverId: string;
+    workspaceId: string;
+    tabId: string;
+    kind: string;
   };
 }
 

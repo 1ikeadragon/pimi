@@ -32,6 +32,8 @@ export {
   type SubscriptionInput,
 } from "./rpc.js";
 
+export { defineTopic, type PluginTopic } from "./topic.js";
+
 export type { PluginText, PluginMessage } from "./text.js";
 export {
   findSvgIconProblem,

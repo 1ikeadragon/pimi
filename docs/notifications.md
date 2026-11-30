@@ -52,6 +52,14 @@ An arbitrary Activity launch with data extras does not exercise Expo's FCM path.
 
 Android pushes for phones with previews on are data-only: `data.enc` holds the sealed preview, and the app's own FCM service (`modules/pimi-push-preview`, intent priority above Expo's) decrypts it before Expo presents the notification. The tap payload is unchanged. Terminal pushes and phones with previews off use the legacy notification message: the chat or terminal name with fixed body text. Both carry the same `body` JSON (`serverId`, `agentId` or `terminalId`, `reason`). Terminal pushes carry their workspace ID, so a tap opens the terminal. See [Push](android.md#push).
 
+### Plugin notifications
+
+A plugin calls `ctx.notifications.send({ id, title, body, open? })`. The daemon (`sendPluginNotification` in `websocket-server.ts`) runs `computeNotificationPlan` with no focus target, so a visible client never suppresses it, and emits a `plugin.notification` session event (subscription name `plugin.notification`; payload `pluginId`, `id`, `title`, `body`, `open`, `shouldNotify`) to every subscribed client. The one client with `shouldNotify` posts an OS notification with identifier `plugin:<pluginId>:<id>`, so a repeat of the same `id` replaces it. Each plugin gets a burst of 5 and one more every 5 seconds; beyond that `send` rejects.
+
+The push, when nobody is present, uses kind `plugin`. Only ids travel in the clear to the push service: `id`, `pluginId`, `screenId` and `params` (a JSON string of at most 512 characters). Put ids in `open.params`, never content. `title` and `body` are sealed per phone with the preview key (AAD subject is the notification `id`, reason `plugin`). A phone without a preview key gets the title "Pimi" and the fixed body "A plugin has an update." The push service refuses a plugin push that carries a title. Android only: iOS gets the local OS notification while the app is connected, nothing when it is closed. The push service must be redeployed before plugin pushes are accepted; an older one answers `invalid_kind`.
+
+A tap (push or local) carries `serverId`, `pluginId`, `screenId` and `params`, and `parseNotificationOpenTarget` opens the plugin screen route. A notification without `open` carries no `screenId` and opens the host root.
+
 Foreground pushes remain in Notification Center without a banner or sound.
 This preserves notifications sent with stale presence information.
 

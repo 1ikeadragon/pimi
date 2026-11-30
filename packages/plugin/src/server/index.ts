@@ -7,12 +7,16 @@ export type {
 } from "./usage.js";
 export type {
   PluginHandlerContext,
+  PluginNotification,
   PluginServerContext,
   PluginServerContribution,
   PluginServerStorage,
   PluginSettings,
   PluginSettingsState,
   PluginSubscriptionContext,
+  PluginTimeSeries,
+  PluginTimeSeriesPoint,
+  PluginTimeSeriesSample,
 } from "./contracts.js";
 export type {
   PluginHooks,

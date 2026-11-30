@@ -1,0 +1,6 @@
+{
+  "id": "run-monitor",
+  "requirements": {
+    "pimi": ">=0.17.0"
+  }
+}

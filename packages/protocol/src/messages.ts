@@ -2100,6 +2100,14 @@ export const PluginEnableRequestSchema = pluginIdRequest("plugin.enable.request"
 export const PluginDisableRequestSchema = pluginIdRequest("plugin.disable.request");
 export const PluginRemoveRequestSchema = pluginIdRequest("plugin.remove.request");
 
+/** Replaces the vault secret names a plugin may read. Needs a vault operator connection. */
+export const PluginSecretsSetRequestSchema = z.object({
+  type: z.literal("plugin.secrets.set.request"),
+  requestId: z.string(),
+  pluginId: PluginIdSchema,
+  names: z.array(z.string().min(1)),
+});
+
 export const PluginRpcInvokeRequestSchema = z.object({
   type: z.literal("plugin.rpc.invoke.request"),
   requestId: z.string(),
@@ -4234,6 +4242,7 @@ export const SessionEventSubscriptionSchema = z.enum([
   "agent.action_items.update",
   "prompt.next.update",
   "terminal_attention_required",
+  "plugin.notification",
   "status.server_info",
   "status.daemon_config_changed",
   "status.plugin_catalog_changed",
@@ -4354,6 +4363,7 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   PluginEnableRequestSchema,
   PluginDisableRequestSchema,
   PluginRemoveRequestSchema,
+  PluginSecretsSetRequestSchema,
   PluginRpcInvokeRequestSchema,
   PluginRpcSubscribeRequestSchema,
   AgentTimelineAppendRequestSchema,
@@ -8355,6 +8365,21 @@ export const TerminalAttentionRequiredSchema = z.object({
   }),
 });
 
+export const PluginNotificationSchema = z.object({
+  type: z.literal("plugin.notification"),
+  payload: z.object({
+    subscriptionId: z.string().optional(),
+    pluginId: PluginIdSchema,
+    id: z.string(),
+    title: z.string(),
+    body: z.string(),
+    open: z
+      .object({ screenId: z.string(), params: z.record(z.string(), z.string()).optional() })
+      .optional(),
+    shouldNotify: z.boolean(),
+  }),
+});
+
 export const DaemonUpdateResponseSchema = z.object({
   type: z.literal("daemon.update.response"),
   payload: z.object({
@@ -8421,6 +8446,8 @@ export const PluginListItemSchema = z.object({
   ref: z.string().optional(),
   commit: z.string().optional(),
   error: z.string().optional(),
+  /** Vault secret names the plugin may read. */
+  secrets: z.array(z.string()).optional(),
 });
 export type PluginListItem = z.infer<typeof PluginListItemSchema>;
 
@@ -8518,6 +8545,7 @@ function pluginActionResponse<const Type extends string>(type: Type) {
 export const PluginReloadResponseSchema = pluginActionResponse("plugin.reload.response");
 export const PluginEnableResponseSchema = pluginActionResponse("plugin.enable.response");
 export const PluginDisableResponseSchema = pluginActionResponse("plugin.disable.response");
+export const PluginSecretsSetResponseSchema = pluginActionResponse("plugin.secrets.set.response");
 export const PluginRemoveResponseSchema = z.object({
   type: z.literal("plugin.remove.response"),
   payload: z.object({ requestId: z.string() }).strict(),
@@ -8636,6 +8664,7 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   PluginEnableResponseSchema,
   PluginDisableResponseSchema,
   PluginRemoveResponseSchema,
+  PluginSecretsSetResponseSchema,
   PluginRpcInvokeResponseSchema,
   PluginRpcSubscribeResponseSchema,
   PluginRpcEventSchema,
@@ -8866,6 +8895,7 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   CaptureTerminalResponseSchema,
   TerminalStreamExitSchema,
   TerminalAttentionRequiredSchema,
+  PluginNotificationSchema,
   AutomationCreateResponseSchema,
   AutomationGetResponseSchema,
   AutomationListResponseSchema,

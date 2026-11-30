@@ -63,6 +63,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
+import { PluginMenuItems } from "@/plugins/menus/plugin-menu-items";
 import { useWorkspaceActionsMenu } from "./workspace-header-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useShortcutKeys } from "@/hooks/use-shortcut-keys";
@@ -868,6 +869,10 @@ function TabChip({
     { serverId, workspaceId, tabId: tab.tabId },
     contextMenuTestId,
   );
+  const pluginMenuContext = useMemo(
+    () => ({ serverId, workspaceId, tabId: tab.tabId, kind: tab.kind }),
+    [serverId, workspaceId, tab.tabId, tab.kind],
+  );
   const middleClickRef = useMiddleClickClose(
     useCallback(() => void onCloseTab(tab.tabId), [onCloseTab, tab.tabId]),
   );
@@ -1069,6 +1074,7 @@ function TabChip({
             }
             return <TabContextMenuItem key={entry.key} entry={entry} />;
           })}
+          <PluginMenuItems menu="workspace-tab" context={pluginMenuContext} surface="context" />
         </ContextMenuContent>
       </ContextMenu>
     </View>

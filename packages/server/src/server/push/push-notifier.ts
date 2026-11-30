@@ -4,7 +4,7 @@ import type pino from "pino";
 import { writePrivateFileAtomicSync } from "../private-files.js";
 import { sealPushPreview, type PushPreviewReason } from "./push-preview-seal.js";
 
-export type PushKind = "agent_finished" | "agent_permission" | "terminal";
+export type PushKind = "agent_finished" | "agent_permission" | "terminal" | "plugin";
 
 const HANDLES_FILENAME = "push-handles.json";
 const HANDLE_PATTERN = /^[A-Za-z0-9_-]{43}$/;
@@ -16,6 +16,13 @@ const SEND_TIMEOUT_MS = 5_000;
 const SHORT_BODY_CHARS = 120;
 const RECENT_TS_KEPT = 32;
 const WORKSPACE_ID_PATTERN = /^[\w-]{1,128}$/;
+
+/** Where a plugin push opens. Ids only: these travel to the push service in the clear. */
+export interface PushPluginTarget {
+  pluginId: string;
+  screenId: string;
+  params?: Record<string, string>;
+}
 
 /** One paired phone: its push handle and, when it wants previews, the key it seals them with. */
 interface PushDevice {
@@ -37,6 +44,7 @@ interface PushSend {
   title: string | null;
   workspaceId: string | null;
   enc: string | null;
+  open: PushPluginTarget | null;
 }
 
 interface PushNotifierOptions {
@@ -140,6 +148,7 @@ export class PushNotifier {
     title: string | null;
     workspaceId?: string | null;
     preview?: PushPreview;
+    open?: PushPluginTarget;
   }): void {
     const endpoint = this.getEndpoint();
     if (!endpoint) return;
@@ -158,15 +167,16 @@ export class PushNotifier {
         title: enc || keyed ? null : input.title,
         workspaceId: input.workspaceId ?? null,
         enc,
+        open: input.open ?? null,
       });
     }
   }
 
-  private seal(device: PushDevice, agentId: string, preview: PushPreview): string | null {
+  private seal(device: PushDevice, subject: string, preview: PushPreview): string | null {
     if (!device.previewKey) return null;
     const ts = this.nextTs(device.handle);
     const seal = (body: string) =>
-      sealPushPreview({ key: device.previewKey as string, agentId, ts, ...preview, body });
+      sealPushPreview({ key: device.previewKey as string, subject, ts, ...preview, body });
     const sealed = seal(preview.body);
     if (sealed) return sealed;
     // Too big for the push service (wide characters): retry with a shorter message.
@@ -185,7 +195,7 @@ export class PushNotifier {
   }
 
   private async send(endpoint: string, push: PushSend): Promise<void> {
-    const { handle, kind, id, title, workspaceId, enc } = push;
+    const { handle, kind, id, title, workspaceId, enc, open } = push;
     try {
       const response = await fetch(`${endpoint}/send`, {
         method: "POST",
@@ -199,6 +209,13 @@ export class PushNotifier {
           // The push service rejects ids outside this shape; drop it rather than lose the push.
           ...(workspaceId && WORKSPACE_ID_PATTERN.test(workspaceId) ? { workspaceId } : {}),
           ...(enc ? { enc } : {}),
+          ...(open
+            ? {
+                pluginId: open.pluginId,
+                screenId: open.screenId,
+                ...(open.params ? { params: JSON.stringify(open.params) } : {}),
+              }
+            : {}),
         }),
         redirect: "error",
         signal: AbortSignal.timeout(SEND_TIMEOUT_MS),

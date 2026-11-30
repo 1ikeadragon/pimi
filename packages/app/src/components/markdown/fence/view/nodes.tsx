@@ -13,7 +13,7 @@ type NodeOf<Type extends ViewNode["type"]> = Extract<ViewNode, { type: Type }>;
 const SPARKLINE_WIDTH = 96;
 const SPARKLINE_HEIGHT = 28;
 
-const BADGE_VARIANTS: Record<ViewTone, StatusBadgeVariant> = {
+export const BADGE_VARIANTS: Record<ViewTone, StatusBadgeVariant> = {
   neutral: "muted",
   positive: "success",
   negative: "error",
@@ -31,7 +31,7 @@ function toneColor(theme: Theme, tone: ViewTone): string {
   return byTone[tone];
 }
 
-const SPARKLINE_COLORS: Record<ViewTone, (theme: Theme) => { color: string }> = {
+export const SPARKLINE_COLORS: Record<ViewTone, (theme: Theme) => { color: string }> = {
   neutral: (theme) => ({ color: toneColor(theme, "neutral") }),
   positive: (theme) => ({ color: toneColor(theme, "positive") }),
   negative: (theme) => ({ color: toneColor(theme, "negative") }),

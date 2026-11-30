@@ -34,6 +34,8 @@ export interface PimiToolConfig {
 export interface PimiToolDefinition extends PimiToolConfig {
   name: string;
   description: string;
+  /** Listed in every session instead of behind `pimi_tools`. Plugin tools set it: the user installed them for agents to call. */
+  listed?: true;
   handler: (input: unknown, context: PimiToolExecutionContext) => Promise<PimiToolResult>;
 }
 

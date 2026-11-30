@@ -31,13 +31,14 @@ class PimiFirebaseMessagingService : ExpoFirebaseMessagingService() {
   private fun withPreview(message: RemoteMessage, enc: String): RemoteMessage {
     val target = JSONObject(message.data["body"] ?: "")
     val serverId = target.optString("serverId")
-    val agentId = target.optString("agentId")
+    // The sealed blob is bound to its subject: the agent for agent pushes, the notification id for plugins.
+    val subject = target.optString("agentId").ifEmpty { target.optString("id") }
     val reason = target.optString("reason")
     val store = PreviewKeyStore(this)
     // The setting wins over any key still on disk: with previews off the message is never opened.
     if (!store.previewsEnabled) return build(message, DEFAULT_TITLE, genericBody(reason))
     val preview =
-      PreviewCrypto.open(store.key(serverId), enc, "pimi-push-preview/1|$reason|$agentId")
+      PreviewCrypto.open(store.key(serverId), enc, "pimi-push-preview/1|$reason|$subject")
         ?.takeIf { store.acceptTs(serverId, it.ts) }
     val locked = store.hideWhenLocked && (getSystemService(KeyguardManager::class.java)?.isDeviceLocked ?: true)
     val showPreview = preview != null && !locked
@@ -78,7 +79,11 @@ class PimiFirebaseMessagingService : ExpoFirebaseMessagingService() {
   }
 
   private fun genericBody(reason: String) =
-    if (reason == "permission") "An agent needs your approval." else "An agent finished."
+    when (reason) {
+      "permission" -> "An agent needs your approval."
+      "plugin" -> "A plugin has an update."
+      else -> "An agent finished."
+    }
 
   private companion object {
     const val DEFAULT_TITLE = "Pimi"

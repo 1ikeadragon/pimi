@@ -575,6 +575,8 @@ export interface PimiSearchActions {
    */
   workspace: DaemonClient["searchWorkspace"];
   cancel(requestId: string): Promise<boolean>;
+  /** Definitions, references and symbols for a position in a workspace file. */
+  navigate: DaemonClient["queryCodeNavigation"];
 }
 
 export interface PimiApi {
@@ -839,6 +841,7 @@ export function createPimiApi(
       workspace: (input, onFiles, requestId) =>
         daemonClient.searchWorkspace(input, onFiles, requestId),
       cancel: (requestId) => daemonClient.cancelWorkspaceSearch(requestId),
+      navigate: (input) => daemonClient.queryCodeNavigation(input),
     },
     observeEvents,
     terminals,

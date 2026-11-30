@@ -116,6 +116,7 @@ export function splitToolsForLazyLoading(
   for (const tool of tools) {
     const group = toolGroupOf(tool.name);
     if (
+      tool.listed ||
       DEFAULT_TOOL_NAMES.has(tool.name) ||
       (listing.listAttackRunTools && ATTACK_RUN_GROUPS.has(group))
     ) {

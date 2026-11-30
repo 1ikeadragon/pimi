@@ -71,6 +71,17 @@ function titleText(value: unknown): string | undefined {
   return typeof text === "string" && text.trim() ? text.trim() : undefined;
 }
 
+/** Same rules as `parseChatVega`, for a spec that is already an object. */
+export function parseChatVegaSpec(value: unknown): ChatVega | null {
+  const result = specSchema.safeParse(value);
+  if (!result.success) return null;
+  const { title, ...spec } = result.data;
+  if (isRecord(title)) {
+    return { spec, title: titleText(title.text), subtitle: titleText(title.subtitle) };
+  }
+  return { spec, title: titleText(title) };
+}
+
 /** Returns null for anything that must not be handed to Vega; the caller then shows the source. */
 export function parseChatVega(source: string): ChatVega | null {
   let data: unknown;
@@ -79,11 +90,5 @@ export function parseChatVega(source: string): ChatVega | null {
   } catch {
     return null;
   }
-  const result = specSchema.safeParse(data);
-  if (!result.success) return null;
-  const { title, ...spec } = result.data;
-  if (isRecord(title)) {
-    return { spec, title: titleText(title.text), subtitle: titleText(title.subtitle) };
-  }
-  return { spec, title: titleText(title) };
+  return parseChatVegaSpec(data);
 }

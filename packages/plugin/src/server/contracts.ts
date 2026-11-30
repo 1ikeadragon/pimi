@@ -1,8 +1,10 @@
 import type { PimiApi } from "@pimi/client";
 import type { JsonValue } from "@pimi/protocol/agent-types";
 import type { ZodType, input as ZodInput, output as ZodOutput } from "zod";
+import type { PluginTopic } from "../topic.js";
 import type { PluginRpcContract, PluginSubscriptionContract, PluginWireInput } from "../rpc.js";
 import type { PluginCleanup } from "../contracts.js";
+import type { AgentToolDefinition } from "./agent-tools.js";
 import type { ProviderRegistration } from "./provider.js";
 import type { UsageSourceRegistration } from "./usage.js";
 import type { PluginLifecycleRegistration } from "./lifecycle.js";
@@ -49,6 +51,45 @@ export interface PluginServerStorage {
   keys(prefix?: string): Promise<readonly string[]>;
 }
 
+/** One notification to the user. Reuse an `id` to replace the earlier one for the same event. */
+export interface PluginNotification {
+  /** Stable per event; dedupes and replaces. Matches /^[\w-]{1,128}$/. */
+  id: string;
+  /** At most 80 characters. */
+  title: string;
+  /** At most 240 characters. */
+  body: string;
+  /**
+   * Screen to open when the user taps the notification. The serialized object is at most 512
+   * characters, and it reaches the push service in clear: put ids in `params`, never secrets.
+   */
+  open?: { screenId: string; params?: Record<string, string> };
+}
+
+export type PluginTimeSeriesPoint = Record<string, number | string | boolean | null>;
+
+export interface PluginTimeSeriesSample<Point> {
+  /** Epoch milliseconds. */
+  t: number;
+  v: Point;
+}
+
+/**
+ * Append-only points kept in files under `dataDirectory`, one file per UTC day. It suits about one
+ * point per second or slower. It is not a database.
+ */
+export interface PluginTimeSeries<Point extends PluginTimeSeriesPoint = PluginTimeSeriesPoint> {
+  /** `at` is epoch milliseconds and defaults to now. */
+  append(point: Point, at?: number): Promise<void>;
+  /** Oldest first. `limit` keeps the newest N inside the range. */
+  range(query?: {
+    from?: number;
+    to?: number;
+    limit?: number;
+  }): Promise<Array<PluginTimeSeriesSample<Point>>>;
+  clear(): Promise<void>;
+}
+
 export interface PluginServerContext extends PluginLifecycleRegistration {
   /** The plugin's own directory for files. Created on first use, deleted when the plugin is removed. */
   readonly dataDirectory: string;
@@ -75,6 +116,22 @@ export interface PluginServerContext extends PluginLifecycleRegistration {
       context: PluginHandlerContext,
     ) => PluginWireInput<ZodInput<OutputSchema>> | Promise<PluginWireInput<ZodInput<OutputSchema>>>,
   ): void;
+  /** Shows an OS and phone notification. Rate limited by the daemon; rejects when refused. */
+  readonly notifications: { send(notification: PluginNotification): Promise<void> };
+  /**
+   * Vault secrets the user granted this plugin on the Plugins page. Resolves `undefined` when the
+   * name is not granted or does not exist; rejects when the vault is locked or disabled.
+   */
+  readonly secrets: { get(name: string): Promise<string | undefined> };
+  /** Sets the topic's value, keeps it for late subscribers, and sends it to every `useTopic`. */
+  publish<Schema extends ZodType>(topic: PluginTopic<Schema>, value: ZodInput<Schema>): void;
+  /** Time series named `name`; `retentionDays` defaults to 30. */
+  timeSeries<Point extends PluginTimeSeriesPoint = PluginTimeSeriesPoint>(
+    name: string,
+    options?: { retentionDays?: number },
+  ): PluginTimeSeries<Point>;
+  /** Attaches the tool to every agent opened while the plugin runs; no hook needed. */
+  registerAgentTool(tool: AgentToolDefinition): void;
   registerProvider(provider: ProviderRegistration): void;
   registerUsageSource(source: UsageSourceRegistration): void;
 }

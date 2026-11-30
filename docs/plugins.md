@@ -577,6 +577,9 @@ one section's order from built-ins, plugin groups, and the section's preference
   the responder system, so the row's own press anchors too. Until a press, the first mounted row
   holds the anchor. An item that renders no kit component
   anchors to its section container.
+- `SidebarRow.badge` (count or short text) and `status` (a `Tone` dot beside the icon) are for live
+  state, such as a running-job count. `badge` is ignored when `trailing` is set. An item reads the
+  value with `useTopic`, so the row updates without its own polling.
 - `SidebarSeparator` reuses the app's separator and cancels the footer's horizontal padding, so
   the line runs edge to edge in both sections.
 - `SidebarRow.trailing` sits in a second `Pressable` beside the row's button, since web cannot nest
@@ -695,6 +698,10 @@ client.addSlashCommand({
 });
 ```
 
+`context: "any"` also runs in a new chat with no workspace or agent; its callback gets
+`{ args, serverId, workspaceId?, agentId?, navigation }` and nothing else, since there may be no
+workspace to act on.
+
 Pimi owns the autocomplete row, input clearing, and error toast. It never sends the command text to
 the agent. Built-in client commands win name and alias collisions, plugin commands win
 provider-command collisions, and the first plugin in stable catalog order wins collisions between
@@ -790,6 +797,43 @@ reload path: that path disposes the plugin and would destroy open drafts after e
 `server.registerSettings(definition)` returns a server-side handle. Use `read()` for the current
 `ready` or `invalid` state and `subscribe()` for successful saves, resets, and migrations. The
 subscription cleanup belongs in the plugin's contribution cleanup when it outlives the entry.
+
+## Server services for monitoring plugins
+
+A plugin that watches something outside Pimi (a training run, a deploy, a queue) uses these
+`PluginServerContext` services together. `plugin-examples/run-monitor` uses all of them. The author
+contract is in the public reference.
+
+- **Host calls.** `notifications.send` and `secrets.get` are the plugin process asking the daemon
+  over its IPC channel (`host.call` and `host.result` or `host.error` in
+  `plugin-process-protocol.ts`). The daemon knows the plugin from the channel, so a normal client
+  cannot send them. `PluginService.bindHost` supplies the port late, because the vault is built
+  after the plugin service in `bootstrap.ts`.
+- **Secrets.** A plugin reads only the Vault names the user granted on the Plugins page (**Vault
+  secrets** row). The grant is stored in daemon config under the plugin's entry. It is a consent
+  record, not a boundary: same-user code can edit the file (see [vault.md](vault.md)). The plugin
+  log is passed through the vault redactor before it is written to `daemon.log`.
+- **Notifications.** Delivery follows [notifications.md](notifications.md). Rate limit is 1 per 5
+  seconds per plugin with a burst of 5. Push reaches Android only, needs a relay that knows the
+  `plugin` kind, and carries `pluginId`, `screenId`, and `params` in clear.
+- **Topics.** `server.publish(topic, value)` keeps the last value per topic in the daemon
+  (`plugins/topics.ts`) and fans it out through the reserved subscription method `pimi.topic`.
+  `useTopic` keeps one subscription per topic per installation and resubscribes after the stream
+  closes, so a restarted plugin recovers. Plugin methods cannot start with `pimi.`.
+- **Time series.** `server.timeSeries` writes JSON lines to
+  `<dataDirectory>/series/<hash of name>/<UTC day>.jsonl` from the plugin process. Retention
+  deletes whole day files on the first append of each day. About one point per second at most.
+- **Always-on tools.** `registerAgentTool` tools ride in the `ready` message and attach on every
+  `agent.open.before`, whether or not the plugin registered that hook. An agent opened before the
+  plugin loaded keeps its old tool list until it is reopened. Plugin tools, hooked or always-on,
+  are listed in every session; built-in groups stay behind `pimi_tools`
+  (`packages/server/src/server/agent/tools/lazy-tool-groups.ts`). An agent asked to call a tool by
+  name searches its tool list, not `pimi_tools`.
+
+The UI kit adds `Card`, `Badge`, `ProgressBar`, `Sparkline`, `MetricCard`, `Chart`, and `LineChart`
+(`packages/app/src/plugins/react-native/charts.tsx`). They wrap the chat fence views and the lazy
+Vega renderer, so a chart costs nothing until a plugin draws one. `Chart` accepts self-contained
+Vega-Lite only, and a plugin must keep its `spec` or `series` referentially stable.
 
 ## Change the app's UI
 

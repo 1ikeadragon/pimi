@@ -240,20 +240,20 @@ dependencies. `/client/host` is private to the app host; plugins cannot import i
 
 Pimi provides these modules to client code:
 
-| Module                           | Use it for                                                                                        |
-| -------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `@pimi/plugin`                   | Shared data, `defineRpc`, `defineSettings`, `defineAttachmentSource`, `RpcInput`, and `RpcOutput` |
-| `@pimi/plugin/client/ui`         | Pimi UI components and UI hooks                                                                   |
-| `@pimi/plugin/client`            | Client contribution contexts, `usePimi`, `useRpc`, `useSettings`, and data hooks                  |
-| `@tanstack/react-query`          | Request state and caching                                                                         |
-| `react`                          | Components and hooks                                                                              |
-| `react/jsx-runtime`              | Compiled JSX                                                                                      |
-| `react-native`                   | Cross-platform UI                                                                                 |
-| `react-native-svg`               | Drawing: `Svg`, `Rect`, `Path`, `Text`, and the rest of the package                               |
-| `react-native-reanimated`        | Animation                                                                                         |
-| `react-native-gesture-handler`   | Pan, pinch, and tap gestures                                                                      |
-| `react-native-safe-area-context` | Safe-area insets                                                                                  |
-| `zod`                            | Shared schemas                                                                                    |
+| Module                           | Use it for                                                                                                       |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `@pimi/plugin`                   | Shared data, `defineRpc`, `defineTopic`, `defineSettings`, `defineAttachmentSource`, `RpcInput`, and `RpcOutput` |
+| `@pimi/plugin/client/ui`         | Pimi UI components and UI hooks                                                                                  |
+| `@pimi/plugin/client`            | Client contribution contexts, `usePimi`, `useRpc`, `useTopic`, `useSettings`, and data hooks                     |
+| `@tanstack/react-query`          | Request state and caching                                                                                        |
+| `react`                          | Components and hooks                                                                                             |
+| `react/jsx-runtime`              | Compiled JSX                                                                                                     |
+| `react-native`                   | Cross-platform UI                                                                                                |
+| `react-native-svg`               | Drawing: `Svg`, `Rect`, `Path`, `Text`, and the rest of the package                                              |
+| `react-native-reanimated`        | Animation                                                                                                        |
+| `react-native-gesture-handler`   | Pan, pinch, and tap gestures                                                                                     |
+| `react-native-safe-area-context` | Safe-area insets                                                                                                 |
+| `zod`                            | Shared schemas                                                                                                   |
 
 The host owns its paired React and renderer versions. The SDK's React peer range permits patch
 versions for tooling and Node consumers; it does not change the app's pinned React version or
@@ -682,19 +682,26 @@ export default function contribute(client: PluginClientContext) {
 }
 ```
 
-| Call                                           | Effect                                                                                    |
-| ---------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `overrideComponent(id, Component, options?)`   | Replaces the point. The component receives the point's props and `Original`.              |
-| `wrapComponent(id, Wrapper, options?)`         | Wraps it. The wrapper receives `{ props, children, Original }` and renders `children`.    |
-| `addToSlot(id, { id, order?, Component })`     | Appends UI at a slot, in `order` then plugin and item id.                                 |
-| `addMenuItem({ menu, id, title, icon?, run })` | Adds an item to a core menu: `file-tree-row` or `sidebar-workspace-row`.                  |
-| `unstable.overrideComponent(id, Component)`    | Reaches any extension point with Pimi's internal props. Unsupported; props change freely. |
+| Call                                           | Effect                                                                                     |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `overrideComponent(id, Component, options?)`   | Replaces the point. The component receives the point's props and `Original`.               |
+| `wrapComponent(id, Wrapper, options?)`         | Wraps it. The wrapper receives `{ props, children, Original }` and renders `children`.     |
+| `addToSlot(id, { id, order?, Component })`     | Appends UI at a slot, in `order` then plugin and item id.                                  |
+| `addMenuItem({ menu, id, title, icon?, run })` | Adds an item to a core menu: `file-tree-row`, `sidebar-workspace-row`, or `workspace-tab`. |
+| `unstable.overrideComponent(id, Component)`    | Reaches any extension point with Pimi's internal props. Unsupported; props change freely.  |
 
 `Original` is the next layer in: another plugin's replacement, else Pimi's own component. Render it
 to keep the original behavior. Pass a partial of the point's props to change what it receives, for
 example `<Original markdown={edited} />` on `chat.assistantMessage`. A point honors the props it can
 map back to Pimi's component, such as the text, status, and phase of a chat message, and ignores the
 rest.
+
+Two more places for `addToSlot` and `addMenuItem`:
+
+- Slot `"home.top"`, context `{ serverId: string | null }`: renders at the top of the home screen
+  (the new-chat screen). Use it for a status card that belongs to no workspace.
+- Menu `"workspace-tab"`, context `{ serverId, workspaceId, tabId, kind }`: an item in the context
+  menu of a workspace tab. It exists on desktop only; the phone has no tab menu.
 
 Rules:
 
@@ -754,6 +761,83 @@ const file = await pimi.files.read(cwd, "src/index.ts");
 `server.storage` is JSON key-value storage private to the plugin: `get`, `set`, `delete`, and
 `keys(prefix?)`. `server.dataDirectory` is the plugin's own directory for files. Both live under
 `$PIMI_HOME/plugin-data/<pluginId>/` on the daemon host and are deleted when the plugin is removed.
+
+### Time series
+
+`server.timeSeries(name, { retentionDays? })` keeps numbers over time, for a chart. It is
+append-only: `append(point, at?)` takes an object of numbers, strings, booleans, or `null` and an
+epoch-millisecond time (default now); `range({ from?, to?, limit? })` returns `{ t, v }` samples,
+oldest first, and `limit` keeps the newest N; `clear()` deletes the series. `retentionDays`
+defaults to 30; Pimi drops whole UTC days older than that on the first append of each day.
+
+```ts
+const loss = server.timeSeries<{ loss: number }>("loss");
+await loss.append({ loss: 0.42 });
+const samples = await loss.range({ from: Date.now() - 3_600_000, limit: 500 });
+```
+
+The points are files under `dataDirectory`, so they survive a daemon restart and go away when the
+plugin is removed. It suits about one point per second or slower; it is not a database.
+
+### Notifications
+
+`server.notifications.send({ id, title, body, open? })` shows an OS notification on the desktop
+when Pimi is not focused, and a push on a paired Android phone.
+
+| Field   | Rule                                                                                                     |
+| ------- | -------------------------------------------------------------------------------------------------------- |
+| `id`    | Stable per event, `/^[\w-]{1,128}$/`. Sending the same `id` again replaces the earlier notification.     |
+| `title` | At most 80 characters.                                                                                   |
+| `body`  | At most 240 characters.                                                                                  |
+| `open`  | `{ screenId, params? }`: the plugin screen a tap opens. The serialized object is at most 512 characters. |
+
+`send` rejects when Pimi refuses it. The daemon allows one notification per 5 seconds per plugin
+with a burst of 5, so notify on a change of state, not on every poll.
+
+- **Phone push is Android only**, and needs a relay that supports plugin push. A self-hosted relay
+  must be updated. iOS gets a local notification while the app is connected and nothing when it is
+  closed.
+- **The push service sees `pluginId`, `screenId`, and `params` in clear.** Put ids in `params`,
+  never secrets or text.
+- **A plugin push carries no plaintext title.** A device with a push key gets the sealed title
+  and body; a device without one gets a generic line ("A plugin has an update.").
+
+### Secrets
+
+`server.secrets.get(name)` returns a Vault secret the user granted to this plugin.
+
+```ts
+const token = await server.secrets.get("RUNS_API_KEY");
+if (token === undefined) throw new Error('Grant "RUNS_API_KEY" to this plugin on the Plugins page');
+```
+
+It resolves `undefined` when the name is not granted or does not exist, and rejects when the Vault
+is locked or disabled. The user grants names in **Settings > Plugins > Vault secrets**, a row on
+the plugin; a secret must be granted there before `get` returns it. The grant is a consent record
+kept in daemon config, not a security boundary: code running as the same OS user can edit it (see
+the [Vault doc](../../docs/vault.md)). Pimi redacts granted values from the plugin's logs, but do
+not log, store, or publish a token yourself.
+
+### Always-on agent tools
+
+`server.registerAgentTool(tool)` attaches a `defineAgentTool` tool to every agent opened while the
+plugin runs, with no `agent.open.before` hook. Agents see it in their tool list by name, like a
+built-in tool.
+
+```ts
+server.registerAgentTool(
+  defineAgentTool({
+    name: "run_monitor_status",
+    description: "Report the state of the watched run.",
+    input: z.object({}),
+    execute: () => ({ text: "finished" }),
+  }),
+);
+```
+
+An agent that was opened before the plugin loaded does not get the tool until it is reopened. To
+attach a tool to selected agents only, return it from the hook instead (see
+[hooks](hooks.md)).
 
 ## Screens and sidebar items
 
@@ -862,10 +946,21 @@ closes the popover.
 
 Render the item with the sidebar kit from `@pimi/plugin/client/ui`:
 
-| Component          | Props and behavior                                                                                                                                                                                                                                                                                 |
-| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `SidebarRow`       | Required `onPress`; optional `icon` (any [icon](#icons) form), `label`, `active`, `trailing`, `id`. A full-width row. `trailing` renders beside the row's pressable, so a button in it presses on its own; a press elsewhere in it presses the row. `id` tells rows of one item apart in test IDs. |
-| `SidebarSeparator` | No props. The sidebar's separator line, between groups of rows.                                                                                                                                                                                                                                    |
+| Component          | Props and behavior                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SidebarRow`       | Required `onPress`; optional `icon` (any [icon](#icons) form), `label`, `active`, `trailing`, `badge`, `status`, `id`. A full-width row. `trailing` renders beside the row's pressable, so a button in it presses on its own; a press elsewhere in it presses the row. `badge` is a count or short text at the right edge and is ignored when `trailing` is set. `status` is a colored dot beside the icon: `"neutral"`, `"positive"`, `"negative"`, or `"warning"`. `id` tells rows of one item apart in test IDs. |
+| `SidebarSeparator` | No props. The sidebar's separator line, between groups of rows.                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+
+```tsx
+<SidebarRow
+  icon="Activity"
+  badge={running}
+  status={failed ? "negative" : "positive"}
+  onPress={open}
+/>
+```
+
+Read live values with `useTopic` inside the item, so the badge updates without polling.
 
 A popover anchors to the row that was pressed, whether the press landed on the row or on its
 `trailing` content, so a per-row "More" button opens its popover next to its own row.
@@ -1010,6 +1105,38 @@ export function IssueActions({ theme }: PluginSurfaceProps) {
   );
 }
 ```
+
+### Cards, badges, and charts
+
+These components draw the same visuals as Pimi's own chat blocks, in the app theme. They need no
+dependencies. `Tone` is `"neutral" | "positive" | "negative" | "warning"`.
+
+| Component     | Props                                                                                                                                                    |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Card`        | `title?`, `subtitle?`, `children`, `testID?`. A titled surface.                                                                                          |
+| `Badge`       | `label`, `tone?`. A small status pill.                                                                                                                   |
+| `ProgressBar` | `label`, `value`, `max?` (default 1, so `value` is a fraction), `tone?`.                                                                                 |
+| `Sparkline`   | `values` (numbers), `width?`, `height?`, `tone?`. A small trend line with no axes.                                                                       |
+| `MetricCard`  | `label`, `value` (string), `delta?`, `hint?`, `tone?`, `trend?` (numbers drawn as a sparkline).                                                          |
+| `LineChart`   | `series: [{ name, points: [{ x, y }] }]`, `x?` (`"time"` reads x as epoch ms; default `"linear"`), `xTitle?`, `yTitle?`, `height?`. One line per series. |
+| `Chart`       | `spec` (a Vega-Lite object), `fallback?`. Draws any self-contained Vega-Lite spec.                                                                       |
+
+```tsx
+import { LineChart, MetricCard } from "@pimi/plugin/client/ui";
+
+const series = useMemo(() => [{ name: "loss", points }], [points]);
+return (
+  <>
+    <MetricCard label="Loss" value="0.42" delta="-0.03" tone="positive" trend={recent} />
+    <LineChart series={series} x="time" yTitle="Loss" height={220} />
+  </>
+);
+```
+
+`Chart` takes Vega-Lite only, and the spec must carry its own data: no `url` or `href`. When the
+spec is invalid or fails to render, Pimi draws `fallback` instead. Keep `spec` and `series`
+referentially stable with `useMemo`: a chart redraws when the object changes, so a new object on
+every render redraws on every render. Colors come from the theme; do not set them in a spec.
 
 ### Markdown
 
@@ -1226,7 +1353,8 @@ client.addWorkspacePanel({ id: "review", title: "Review", icon: { svg: reviewIco
 #### Render an icon
 
 `Icon` from `@pimi/plugin/client/ui` draws an icon in your own UI. Plugin bundles do
-not import `lucide-react-native` or `react-native-svg`.
+not import `lucide-react-native`; use `Icon` for Lucide icons. `react-native-svg` is importable
+for your own drawing (see [Client runtime](#client-runtime)).
 
 | Prop    | Type         | Required         | Behavior                                                     |
 | ------- | ------------ | ---------------- | ------------------------------------------------------------ |
@@ -2073,8 +2201,13 @@ client.addSlashCommand({
 | `name`         | Yes      | Command name without the leading slash.        |
 | `description`  | Yes      | Composer autocomplete description.             |
 | `argumentHint` | Yes      | Short usage hint shown after the command name. |
-| `context`      | Yes      | `"workspace"` or `"agent"`.                    |
+| `context`      | Yes      | `"workspace"`, `"agent"`, or `"any"`.          |
 | `onSubmit`     | Yes      | Client callback for the matching context.      |
+
+`"any"` makes the command available in every composer, including a new chat with no workspace or
+agent yet. Its `onSubmit` receives `{ args, serverId, workspaceId?, agentId?, navigation }`, where
+`workspaceId` and `agentId` are present only when the composer belongs to one; open a screen with
+`navigation.openScreen`.
 
 `onSubmit` receives the matching Command Center callback context plus `args`. For `/review src`,
 `args` is `"src"`; Pimi trims only the remainder's leading and trailing whitespace and leaves
@@ -2640,6 +2773,43 @@ stop(); // or await stop.release()
 
 RPCs and subscriptions share one name space; registering the same name for both fails the plugin
 load.
+
+### Topics
+
+A topic is one named value the daemon keeps current for every client. Use it for state a screen,
+a panel, and a sidebar row all show, such as "the run is at step 40". Use a subscription for events
+and plugin RPC for an answer to a question.
+
+Define it once in `shared/` and use the same object on both sides:
+
+```ts
+// shared/status.ts
+import { defineTopic } from "@pimi/plugin";
+import { z } from "zod";
+
+export const runStatus = defineTopic({
+  name: "run.status",
+  value: z.object({ state: z.enum(["running", "finished"]), step: z.number() }),
+});
+```
+
+```ts
+// index.server.ts
+server.publish(runStatus, { state: "running", step: 40 });
+```
+
+```tsx
+// any surface
+const status = useTopic(runStatus); // undefined until the first value arrives
+```
+
+- `publish` validates the value with the topic schema and sends the schema's input form; the
+  client parses it with the same schema, so transforms and defaults run on the client.
+- Pimi keeps the last value. A client that opens later gets it at once, and a client that
+  reconnects or follows a plugin restart gets the latest value again.
+- Every mounted `useTopic` for one topic shares one daemon subscription.
+- Topic names match `/^[\w.-]{1,128}$/`. Plugin RPC and subscription names cannot start with `pimi.`.
+- A value is plugin wire data (JSON and `Uint8Array`), like an RPC result.
 
 ### Handler lifetime
 

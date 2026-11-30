@@ -1,4 +1,5 @@
-import type { PluginHookAgent } from "@pimi/plugin/server";
+import type { PluginHookAgent, PluginNotification } from "@pimi/plugin/server";
+import { agentToolMetadataSchema, type AgentToolMetadata } from "./agent-tools.js";
 import { UsageScopeSchema, type UsageScope } from "@pimi/plugin/server/usage";
 import type {
   ProviderConnectRequest,
@@ -31,7 +32,14 @@ export interface PluginUsageSourceMetadata {
   icon?: string;
 }
 
+/** What a plugin child asks the daemon to do for it. The daemon answers with `host.result` or `host.error`. */
+export type PluginHostCall =
+  | { kind: "notifications.send"; notification: PluginNotification }
+  | { kind: "secrets.get"; name: string };
+
 export type PluginProcessRequest =
+  | { type: "host.result"; requestId: string; value?: string }
+  | { type: "host.error"; requestId: string; error: string }
   | { type: "tool.call"; requestId: string; agent: PluginHookAgent; name: string; input: unknown }
   | { type: "tool.cancel"; requestId: string }
   | { type: "tools.detach"; agentId: string }
@@ -87,6 +95,7 @@ export type PluginProcessRequest =
   | { type: "pimi_close" };
 
 export type PluginProcessMessage =
+  | { type: "host.call"; requestId: string; call: PluginHostCall }
   | { type: "settings.changed"; settingsId: string }
   | { type: "hooks.changed"; hooks: string[] }
   | {
@@ -96,6 +105,7 @@ export type PluginProcessMessage =
       providers: PluginProviderMetadata[];
       usageSources?: PluginUsageSourceMetadata[];
       hooks?: string[];
+      tools?: AgentToolMetadata[];
     }
   | { type: "result"; requestId: string; output: unknown }
   | { type: "error"; requestId: string; error: string }
@@ -120,6 +130,29 @@ export type PluginProcessMessage =
   | { type: "provider.closed"; connectionId: string; error?: string }
   | { type: "pimi_frame"; data: string | Uint8Array; isBinary: boolean }
   | { type: "pimi_close" };
+
+export const PluginNotificationSchema: z.ZodType<PluginNotification> = z
+  .object({
+    id: z.string().regex(/^[\w-]{1,128}$/),
+    title: z.string().min(1).max(80),
+    body: z.string().max(240),
+    open: z
+      .object({
+        screenId: z.string().min(1),
+        params: z.record(z.string(), z.string()).optional(),
+      })
+      .strict()
+      .refine((open) => JSON.stringify(open).length <= 512, "open must serialize to 512 characters")
+      .optional(),
+  })
+  .strict();
+
+const hostCallSchema: z.ZodType<PluginHostCall> = z.discriminatedUnion("kind", [
+  z
+    .object({ kind: z.literal("notifications.send"), notification: PluginNotificationSchema })
+    .strict(),
+  z.object({ kind: z.literal("secrets.get"), name: z.string().min(1).max(64) }).strict(),
+]);
 
 const hooksSchema = z.array(z.string());
 
@@ -157,6 +190,20 @@ const frameFields = {
 export const PluginProcessRequestSchema: z.ZodType<PluginProcessRequest> = z.discriminatedUnion(
   "type",
   [
+    z
+      .object({
+        type: z.literal("host.result"),
+        requestId: z.string().min(1),
+        value: z.string().optional(),
+      })
+      .strict(),
+    z
+      .object({
+        type: z.literal("host.error"),
+        requestId: z.string().min(1),
+        error: z.string(),
+      })
+      .strict(),
     z
       .object({
         type: z.literal("tool.call"),
@@ -289,6 +336,9 @@ export const PluginProcessRequestSchema: z.ZodType<PluginProcessRequest> = z.dis
 export const PluginProcessMessageSchema: z.ZodType<PluginProcessMessage> = z.discriminatedUnion(
   "type",
   [
+    z
+      .object({ type: z.literal("host.call"), requestId: z.string().min(1), call: hostCallSchema })
+      .strict(),
     z.object({ type: z.literal("settings.changed"), settingsId: z.string() }).strict(),
     z.object({ type: z.literal("hooks.changed"), hooks: hooksSchema }).strict(),
     z
@@ -299,6 +349,7 @@ export const PluginProcessMessageSchema: z.ZodType<PluginProcessMessage> = z.dis
         providers: z.array(providerMetadataSchema),
         usageSources: z.array(usageSourceMetadataSchema).optional(),
         hooks: hooksSchema.optional(),
+        tools: z.array(agentToolMetadataSchema).optional(),
       })
       .strict(),
     z

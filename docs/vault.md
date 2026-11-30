@@ -1,6 +1,6 @@
 # Vault
 
-The vault lets an agent use a secret without being handed it. Secrets are never put in an agent's environment, never written to a timeline, and never returned by an RPC. An agent calls `vault_run` with a command and secret names; the daemon runs the command with the secrets in its environment and returns the output with the values removed.
+The vault lets an agent use a secret without being handed it. Secrets are never put in an agent's environment, never written to a timeline, and never returned by an RPC to a client. (A granted plugin is the one exception: see [Plugins](#plugins).) An agent calls `vault_run` with a command and secret names; the daemon runs the command with the secrets in its environment and returns the output with the values removed.
 
 Read [SECURITY.md](../SECURITY.md#local-daemon-trust-boundary) and [permissions.md](permissions.md) first. The vault is built on a hostile premise those docs state: agents run as your OS user, with no sandbox.
 
@@ -43,6 +43,10 @@ Do not rely on the vault for any of these.
 - **A locked vault does not redact.** Redaction only knows values while the vault is unlocked. Nothing can run with a secret while it is locked.
 - **A Touch ID prompt you did not start.** Any same-user process can start the helper or send `vault.quick_unlock.prove`, and the Mac then shows a real Touch ID prompt. If you touch it, the caller gets what the passphrase would give: a reflex touch is easier to give than a 12-character passphrase. The prompt names the process that asked and the dialog says what it is for; approve one only when you started it. It is opt-in for this reason.
 - **Denial of service.** Anyone admitted can lock the vault, and repeated wrong passphrases from any client slow your own unlock attempts (see Passphrase attempts).
+
+## Plugins
+
+A plugin reads a secret with `ctx.secrets.get(name)`, which returns the value to the plugin process. Access is per plugin and per name: Settings > Plugins has a "Vault secrets" row that sends `plugin.secrets.set.request { pluginId, names }`, which replaces that plugin's allowed names. The request needs a vault operator connection (the same proof as `vault.set_grant`); an agent cannot grant itself a secret. A name that is not granted or does not exist returns `undefined`; a locked or disabled vault rejects. Each read marks the secret used. The grant is a consent record in daemon config, not a boundary: same-user code can edit that file, as the trust notes above already say. Plugin stdout and stderr pass through the vault's redaction before they reach the plugin log, and values are never logged.
 
 ## Storage
 
