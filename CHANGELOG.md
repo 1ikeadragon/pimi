@@ -2,7 +2,7 @@
 
 [Upstream release history and contributor credits](https://github.com/1ikeadragon/pimi/blob/9eb9f9e9fe879845e4c398b066ef03a60ecc74d9/CHANGELOG.md#0153---2026-11-06)
 
-## Unreleased
+## 0.17.81 - 2026-11-30
 
 - Spaces is an infinite canvas. Draw with a pen, boxes, ellipses, diamonds, arrows, lines and text, pick from six colors, and double-click empty space for a sticky note. Arrows stick to the shapes they connect, and shapes drawn near each other become one drawing.
 - Agents read a drawing as an image plus an outline of its labelled shapes and arrows.
