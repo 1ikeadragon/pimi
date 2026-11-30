@@ -13,6 +13,7 @@
 - Codex usage counts the whole chat and no longer counts cached input twice, so Attack token budgets are accurate.
 - The agent grid opens from a button in the title bar, next to the Agent, IDE and Attack switch.
 - The Library group is gone from the sidebar; Skills and Spaces are top-level items, and Skills and Review have new icons.
+- Skills: write a new skill, edit a SKILL.md, or delete one from the Skills screen, and choose which agents get it: Claude Code, Codex and Copilot, with OpenCode reading both.
 
 ## 0.17.80 - 2026-11-30
 

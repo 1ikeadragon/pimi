@@ -2136,11 +2136,14 @@ export const AgentSkillOperationSchema = z.discriminatedUnion("kind", [
 ]);
 export type AgentSkillOperation = z.infer<typeof AgentSkillOperationSchema>;
 
+export const SkillHomeSchema = z.enum(["claude", "agents", "codex"]);
+export type SkillHome = z.infer<typeof SkillHomeSchema>;
+
 export const HostSkillSchema = z
   .object({
     name: z.string(),
     description: z.string(),
-    homes: z.array(z.enum(["claude", "agents", "codex"])),
+    homes: z.array(SkillHomeSchema),
   })
   .strict();
 export type HostSkill = z.infer<typeof HostSkillSchema>;
@@ -2190,6 +2193,29 @@ export const AgentSkillsImportLegacySelectionRequestSchema = z
     type: z.literal("agent.skills.import_legacy_selection.request"),
     requestId: z.string(),
     selection: AgentSkillSelectionSchema,
+  })
+  .strict();
+
+/** Reads one skill's SKILL.md and the homes that hold it. */
+export const AgentSkillsReadRequestSchema = z
+  .object({
+    type: z.literal("agent.skills.read.request"),
+    requestId: z.string(),
+    name: z.string(),
+  })
+  .strict();
+/**
+ * Writes SKILL.md into every home in `homes` and removes the skill from the others. `name` is the
+ * skill being edited, or null for a new one; the new name comes from the frontmatter. Empty
+ * `homes` deletes the skill.
+ */
+export const AgentSkillsWriteRequestSchema = z
+  .object({
+    type: z.literal("agent.skills.write.request"),
+    requestId: z.string(),
+    name: z.string().nullable(),
+    markdown: z.string().max(262_144),
+    homes: z.array(SkillHomeSchema),
   })
   .strict();
 
@@ -4336,6 +4362,8 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   AgentSkillsUninstallRequestSchema,
   AgentSkillsSaveSelectionRequestSchema,
   AgentSkillsImportLegacySelectionRequestSchema,
+  AgentSkillsReadRequestSchema,
+  AgentSkillsWriteRequestSchema,
   TerminalHooksGetStatusRequestSchema,
   TerminalHooksReconcileRequestSchema,
   GetDaemonConfigRequestMessageSchema,
@@ -8548,6 +8576,18 @@ export const AgentSkillsSaveSelectionResponseSchema = z.object({
   type: z.literal("agent.skills.save_selection.response"),
   payload: AgentSkillsSaveResultSchema.extend({ requestId: z.string() }),
 });
+export const AgentSkillsReadResponseSchema = z.object({
+  type: z.literal("agent.skills.read.response"),
+  payload: z.object({
+    requestId: z.string(),
+    name: z.string(),
+    markdown: z.string(),
+    homes: z.array(SkillHomeSchema),
+  }),
+});
+export const AgentSkillsWriteResponseSchema = agentSkillsStatusResponse(
+  "agent.skills.write.response",
+);
 export const AgentSkillsImportLegacySelectionResponseSchema = z.object({
   type: z.literal("agent.skills.import_legacy_selection.response"),
   payload: z.object({
@@ -8608,6 +8648,8 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   AgentSkillsUninstallResponseSchema,
   AgentSkillsSaveSelectionResponseSchema,
   AgentSkillsImportLegacySelectionResponseSchema,
+  AgentSkillsReadResponseSchema,
+  AgentSkillsWriteResponseSchema,
   ActivityLogMessageSchema,
   AssistantChunkMessageSchema,
   AudioOutputMessageSchema,

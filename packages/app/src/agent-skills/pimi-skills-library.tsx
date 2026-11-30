@@ -1,17 +1,29 @@
 import { useCallback, useMemo, useState } from "react";
 import { useFocusEffect } from "expo-router/react-navigation";
-import { Text, View } from "react-native";
-import { StyleSheet } from "react-native-unistyles";
+import { View } from "react-native";
 import type { HostSkill } from "@pimi/protocol/messages";
 import { SettingsCard, SettingsRow, SettingsSection } from "@/components/settings";
+import { SettingsRowHeader } from "@/components/settings/row-header";
 import { Button } from "@/components/ui/button";
 import { SkillSelectionSheet } from "./selection-sheet";
+import { SkillEditorSheet, type SkillEditorTarget } from "./skill-editor-sheet";
 import { useAgentSkills } from "./use-agent-skills";
 
 export function PimiSkillsLibrary({ serverId }: { serverId: string }) {
   const { connected, status, isLoading, isWorking, refresh, reconcile, saveSelection } =
     useAgentSkills(serverId);
   const [chooserHost, setChooserHost] = useState<string | null>(null);
+  const [editor, setEditor] = useState<SkillEditorTarget | null>(null);
+  const closeEditor = useCallback(() => setEditor(null), []);
+  const openNew = useCallback(() => setEditor({ kind: "new" }), []);
+  const newSkill = useMemo(
+    () => (
+      <Button variant="secondary" onPress={openNew} testID="pimi-skills-new">
+        New skill
+      </Button>
+    ),
+    [openNew],
+  );
   const retry = useCallback(() => void refresh(), [refresh]);
   const apply = useCallback(() => void reconcile(), [reconcile]);
   const openChooser = useCallback(() => setChooserHost(serverId), [serverId]);
@@ -68,22 +80,17 @@ export function PimiSkillsLibrary({ serverId }: { serverId: string }) {
   return (
     <View testID="pimi-skills-library">
       <SettingsSection
-        title="On this host"
-        info="Skills in ~/.claude/skills, ~/.agents/skills and ~/.codex/skills that Pimi does not manage."
+        title="Your skills"
+        info="Skills in ~/.claude/skills, ~/.agents/skills and ~/.codex/skills that Pimi does not manage. Open one to edit it or choose which agents get it."
         testID="pimi-skills-host"
+        trailing={newSkill}
       >
         <SettingsCard>
           {ownSkills.length === 0 ? (
-            <SettingsRow label="No other skills installed" />
+            <SettingsRow label="No skills of your own yet" />
           ) : (
             ownSkills.map((skill) => (
-              <SettingsRow
-                key={skill.name}
-                label={skill.name}
-                hint={skill.description || undefined}
-              >
-                <Text style={styles.homes}>{skill.homes.map(homeLabel).join(", ")}</Text>
-              </SettingsRow>
+              <HostSkillRow key={skill.name} skill={skill} onOpen={setEditor} />
             ))
           )}
         </SettingsCard>
@@ -141,20 +148,38 @@ export function PimiSkillsLibrary({ serverId }: { serverId: string }) {
         onSave={saveSelection}
         onClose={closeChooser}
       />
+      {editor ? (
+        <SkillEditorSheet serverId={serverId} target={editor} onClose={closeEditor} />
+      ) : null}
     </View>
   );
 }
 
-const HOME_LABELS: Record<HostSkill["homes"][number], string> = {
-  claude: "Claude",
-  agents: "Agents",
-  codex: "Codex",
-};
-
-function homeLabel(home: HostSkill["homes"][number]): string {
-  return HOME_LABELS[home];
+function HostSkillRow({
+  skill,
+  onOpen,
+}: {
+  skill: HostSkill;
+  onOpen: (target: SkillEditorTarget) => void;
+}) {
+  const open = useCallback(() => onOpen({ kind: "edit", name: skill.name }), [onOpen, skill.name]);
+  return (
+    <SettingsRowHeader
+      label={skill.name}
+      hint={skill.description || undefined}
+      summary={agentsFor(skill.homes)}
+      onPress={open}
+      testID={`pimi-skills-host-${skill.name}`}
+    />
+  );
 }
 
-const styles = StyleSheet.create((theme) => ({
-  homes: { color: theme.colors.foregroundMuted, fontSize: theme.fontSize.sm },
-}));
+/** The agents that load a skill from these homes. OpenCode reads both shared folders. */
+function agentsFor(homes: HostSkill["homes"]): string {
+  const agents: string[] = [];
+  if (homes.includes("claude")) agents.push("Claude Code");
+  if (homes.includes("agents") || homes.includes("codex")) agents.push("Codex");
+  if (homes.includes("agents")) agents.push("Copilot");
+  if (homes.includes("claude") || homes.includes("agents")) agents.push("OpenCode");
+  return agents.join(", ");
+}
