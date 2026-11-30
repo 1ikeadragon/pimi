@@ -152,7 +152,7 @@ export function RecapNarrativeSections({ narrative }: { narrative: RecapNarrativ
 
 const styles = StyleSheet.create((theme) => ({
   card: {
-    flex: 1,
+    flexGrow: 1,
     borderColor: theme.colors.border,
     borderWidth: theme.borderWidth[1],
     borderRadius: theme.borderRadius.lg,
@@ -193,6 +193,7 @@ const styles = StyleSheet.create((theme) => ({
   },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: theme.spacing[2] },
   chip: {
+    maxWidth: "100%",
     paddingHorizontal: theme.spacing[3],
     paddingVertical: theme.spacing[1],
     borderRadius: theme.borderRadius.md,

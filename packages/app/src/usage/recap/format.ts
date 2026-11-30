@@ -1,5 +1,6 @@
 export function formatDuration(ms: number): string {
   const minutes = Math.round(ms / 60_000);
+  if (minutes < 1) return "<1m";
   if (minutes < 60) return `${minutes}m`;
   const hours = Math.floor(minutes / 60);
   return `${hours}h ${minutes % 60}m`;
