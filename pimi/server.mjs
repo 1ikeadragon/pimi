@@ -97,6 +97,7 @@ export async function startPimi({
         ["/app.js", "app.js", "text/javascript; charset=utf-8"],
         ["/memory.js", "memory.js", "text/javascript; charset=utf-8"],
         ["/spaces.js", "spaces.js", "text/javascript; charset=utf-8"],
+        ["/spaces-drawing.js", "spaces-drawing.js", "text/javascript; charset=utf-8"],
         ["/spaces.css", "spaces.css", "text/css; charset=utf-8"],
         ["/style.css", "style.css", "text/css; charset=utf-8"],
         ["/pimi-mark.svg", "pimi-mark.svg", "image/svg+xml"],

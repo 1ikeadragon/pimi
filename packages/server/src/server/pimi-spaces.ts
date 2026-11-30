@@ -8,6 +8,7 @@ import { parsePimiSpaceUrl, pimiSpaceEmbed } from "@pimi/protocol/pimi-task";
 import { writePrivateFileAtomic } from "./private-files.js";
 import { SpacesSearch } from "./pimi-spaces-search.js";
 import { fetchSpaceLinkPreview, SpaceLinkPreview } from "./pimi-space-link-preview.js";
+import { type DrawingElement, drawingOutline, parseDrawing } from "./pimi-space-drawing.js";
 
 const MAX_CARDS = 200;
 const PREVIEW_TIMEOUT_MS = 4_000;
@@ -16,6 +17,12 @@ export const SpaceItemId = z.uuid();
 export const SpaceNote = z.string().max(65536).regex(/\S/, "Enter a note.");
 export const SpaceSearchQuery = z.string().trim().min(1).max(160);
 export const SpaceImageType = z.enum(["image/png", "image/jpeg", "image/webp"]);
+// Where a card sits on the Spaces canvas. The bound keeps a stray drag from storing a number
+// the page can't place.
+const Coordinate = z.number().finite().min(-1_000_000).max(1_000_000);
+export const SpacePoint = z.strictObject({ x: Coordinate, y: Coordinate });
+export type SpacePoint = z.infer<typeof SpacePoint>;
+const Layout = z.record(z.string(), SpacePoint);
 type ImageType = z.infer<typeof SpaceImageType>;
 
 const imageExtensions = {
@@ -27,17 +34,27 @@ const imageTypes = new Map(
   Object.entries(imageExtensions).map(([mime, ext]) => [ext, mime as ImageType]),
 );
 
-interface ItemFile {
-  id: string;
-  path: string;
-  mime: ImageType | null;
-  link: boolean;
-}
+type TextKind = "note" | "link" | "drawing";
+const textExtensions = { note: "txt", link: "link", drawing: "drawing" } satisfies Record<
+  TextKind,
+  string
+>;
+const textKinds = new Map(
+  Object.entries(textExtensions).map(([kind, ext]) => [ext, kind as TextKind]),
+);
+
+type ItemFile = { id: string; path: string } & (
+  | { kind: "image"; mime: ImageType }
+  | { kind: TextKind }
+);
 export type SpaceCard = { id: string; updatedAt: string } & (
   | { kind: "note"; text: string }
   | { kind: "image"; mime: ImageType }
   | { kind: "link"; url: string; embedUrl: string | null; preview?: SpaceLinkPreview }
+  | { kind: "drawing"; elements: DrawingElement[]; outline: string }
 );
+/** A card as the Spaces canvas lists it; `at` is missing until the card is first placed. */
+export type PlacedSpaceCard = SpaceCard & { at?: SpacePoint };
 type LinkCard = Extract<SpaceCard, { kind: "link" }>;
 
 export class SpaceInputError extends Error {
@@ -69,30 +86,65 @@ export class PimiSpaces {
         throw error;
       },
     );
-    return entries.flatMap((entry) => {
+    return entries.flatMap((entry): ItemFile[] => {
       if (!entry.isFile()) return [];
+      // Three-part names (`<id>.preview.json`, `<id>.drawing.png`) belong to a card.
       const [id, ext, extra] = entry.name.split(".");
+      if (extra !== undefined || !SpaceItemId.safeParse(id).success) return [];
+      const file = { id, path: path.join(this.root, entry.name) };
       const mime = imageTypes.get(ext);
-      if (
-        extra !== undefined ||
-        !SpaceItemId.safeParse(id).success ||
-        (!["txt", "link"].includes(ext) && !mime)
-      )
-        return [];
-      return [
-        { id, path: path.join(this.root, entry.name), mime: mime ?? null, link: ext === "link" },
-      ];
+      if (mime) return [{ ...file, kind: "image", mime }];
+      const kind = textKinds.get(ext);
+      return kind ? [{ ...file, kind }] : [];
     });
   }
 
-  async list(): Promise<SpaceCard[]> {
+  async list(): Promise<PlacedSpaceCard[]> {
     return this.serialize(async () => {
       const files = await this.files();
-      const items = await Promise.all(files.map((file) => this.listIO(() => this.card(file))));
-      return items.sort(
-        (a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id),
-      );
+      const [items, layout] = await Promise.all([
+        Promise.all(files.map((file) => this.listIO(() => this.card(file)))),
+        this.readLayout(),
+      ]);
+      return items
+        .map(
+          (item): PlacedSpaceCard =>
+            Object.assign(item, layout[item.id] && { at: layout[item.id] }),
+        )
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
     });
+  }
+
+  private layoutPath(): string {
+    return path.join(this.root, "layout.json");
+  }
+
+  private async readLayout(): Promise<Record<string, SpacePoint>> {
+    try {
+      const result = Layout.safeParse(JSON.parse(await readFile(this.layoutPath(), "utf8")));
+      return result.success ? result.data : {};
+    } catch (error) {
+      if (error instanceof SyntaxError || (error as NodeJS.ErrnoException).code === "ENOENT")
+        return {};
+      throw error;
+    }
+  }
+
+  /** Call inside `serialize`. Drops entries for cards that no longer exist. */
+  private async writeLayout(changes: Record<string, SpacePoint | null>) {
+    const ids = new Set((await this.files()).map((file) => file.id));
+    const layout = { ...(await this.readLayout()), ...changes };
+    const kept = Object.entries(layout).filter(
+      (entry): entry is [string, SpacePoint] => entry[1] !== null && ids.has(entry[0]),
+    );
+    await writePrivateFileAtomic(this.layoutPath(), JSON.stringify(Object.fromEntries(kept)));
+  }
+
+  /** Moves cards on the canvas. Unknown ids are ignored; the card may have just been removed. */
+  place(positions: { id: string; at: SpacePoint }[]) {
+    return this.serialize(() =>
+      this.writeLayout(Object.fromEntries(positions.map(({ id, at }) => [id, at]))),
+    );
   }
 
   async search(query: string, limit = MAX_CARDS) {
@@ -112,9 +164,21 @@ export class PimiSpaces {
 
   private async card(file: ItemFile): Promise<SpaceCard> {
     const updatedAt = (await stat(file.path)).mtime.toISOString();
-    if (file.mime) return { id: file.id, updatedAt, kind: "image", mime: file.mime };
+    if (file.kind === "image") return { id: file.id, updatedAt, kind: "image", mime: file.mime };
     const text = await readFile(file.path, "utf8");
-    if (!file.link) return { id: file.id, updatedAt, kind: "note", text };
+    if (file.kind === "note") return { id: file.id, updatedAt, kind: "note", text };
+    if (file.kind === "drawing") {
+      const drawing = parseDrawing(text);
+      if ("error" in drawing) throw new SpaceInputError("This card contains an invalid drawing.");
+      const { elements } = drawing;
+      return {
+        id: file.id,
+        updatedAt,
+        kind: "drawing",
+        elements,
+        outline: drawingOutline(elements),
+      };
+    }
     const url = parsePimiSpaceUrl(text);
     if (!url) throw new SpaceInputError("This card contains an invalid link.");
     const preview = await this.readPreview(file.id);
@@ -130,6 +194,10 @@ export class PimiSpaces {
 
   private previewPath(id: string): string {
     return path.join(this.root, `${id}.preview.json`);
+  }
+
+  private drawingImagePath(id: string): string {
+    return path.join(this.root, `${id}.drawing.png`);
   }
 
   private async readPreview(id: string): Promise<SpaceLinkPreview | null> {
@@ -189,6 +257,10 @@ export class PimiSpaces {
       const item = await this.card(file);
       if (item.kind === "image")
         return { ...item, data: (await readFile(file.path)).toString("base64") };
+      if (item.kind === "drawing") {
+        const image = await readFile(this.drawingImagePath(id));
+        return { ...item, mime: "image/png" as const, data: image.toString("base64") };
+      }
       return item.kind === "link" ? await this.previewLink(item) : item;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
@@ -196,17 +268,35 @@ export class PimiSpaces {
     }
   }
 
-  async addNote(text: string) {
+  async addNote(text: string, at?: SpacePoint) {
     const url = parsePimiSpaceUrl(text.trim());
-    const card = url ? await this.add(url.href, null, true) : await this.add(text, null);
-    return card.kind === "link" ? this.previewLink(card) : card;
+    const card = url
+      ? await this.add({ type: { kind: "link" }, data: url.href, at })
+      : await this.add({ type: { kind: "note" }, data: text, at });
+    return card.kind === "link" ? { ...(await this.previewLink(card)), at: card.at } : card;
   }
 
-  addImage(data: Buffer, mime: ImageType) {
-    return this.add(data, mime);
+  addImage(data: Buffer, mime: ImageType, at?: SpacePoint) {
+    return this.add({ type: { kind: "image", mime }, data, at });
   }
 
-  private add(data: string | Buffer, mime: ImageType | null, link = false) {
+  /** `elements` must come from parseDrawing. */
+  addDrawing(elements: DrawingElement[], image: Buffer, at?: SpacePoint) {
+    const data = JSON.stringify({ elements });
+    return this.add({ type: { kind: "drawing" }, data, drawingImage: image, at });
+  }
+
+  private add({
+    type,
+    data,
+    drawingImage,
+    at,
+  }: {
+    type: { kind: "image"; mime: ImageType } | { kind: TextKind };
+    data: string | Buffer;
+    drawingImage?: Buffer;
+    at?: SpacePoint;
+  }): Promise<PlacedSpaceCard> {
     return this.serialize(async () => {
       if ((await this.files()).length >= MAX_CARDS) {
         throw new SpaceInputError(
@@ -215,26 +305,52 @@ export class PimiSpaces {
         );
       }
       const id = randomUUID();
-      const extension = mime ? imageExtensions[mime] : "txt";
-      const file = {
-        id,
-        path: path.join(this.root, `${id}.${link ? "link" : extension}`),
-        mime,
-        link,
-      };
+      const extension =
+        type.kind === "image" ? imageExtensions[type.mime] : textExtensions[type.kind];
+      const file = { ...type, id, path: path.join(this.root, `${id}.${extension}`) };
+      // The image goes first so a listed drawing always has one.
+      if (drawingImage) await writePrivateFileAtomic(this.drawingImagePath(id), drawingImage);
       await writePrivateFileAtomic(file.path, data);
-      return this.card(file);
+      if (at) await this.writeLayout({ [id]: at });
+      const card = await this.card(file);
+      return at ? { ...card, at } : card;
     });
   }
 
   editNote(id: string, text: string) {
     return this.serialize(async () => {
-      const file = (await this.files()).find(
-        (entry) => entry.id === id && entry.mime === null && !entry.link,
-      );
+      const file = (await this.files()).find((entry) => entry.id === id && entry.kind === "note");
       if (!file) throw new SpaceInputError("This note no longer exists.", 404);
       await writePrivateFileAtomic(file.path, text);
       return this.card(file);
+    });
+  }
+
+  /**
+   * `elements` must come from parseDrawing. A drawing grows to fit what is drawn in it, so an
+   * edit can move its corner; `at` is saved with the content.
+   */
+  editDrawing({
+    id,
+    elements,
+    image,
+    at,
+  }: {
+    id: string;
+    elements: DrawingElement[];
+    image: Buffer;
+    at?: SpacePoint;
+  }) {
+    return this.serialize(async () => {
+      const file = (await this.files()).find(
+        (entry) => entry.id === id && entry.kind === "drawing",
+      );
+      if (!file) throw new SpaceInputError("This drawing no longer exists.", 404);
+      await writePrivateFileAtomic(this.drawingImagePath(id), image);
+      await writePrivateFileAtomic(file.path, JSON.stringify({ elements }));
+      if (at) await this.writeLayout({ [id]: at });
+      const card = await this.card(file);
+      return at ? { ...card, at } : card;
     });
   }
 
@@ -243,7 +359,9 @@ export class PimiSpaces {
       const file = (await this.files()).find((entry) => entry.id === id);
       if (!file) return;
       await rm(file.path, { force: true });
-      if (file.link) {
+      await this.writeLayout({ [id]: null });
+      if (file.kind === "drawing") await rm(this.drawingImagePath(id), { force: true });
+      if (file.kind === "link") {
         await rm(this.previewPath(id), { force: true });
         this.previewRetries.delete(id);
       }

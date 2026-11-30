@@ -86,6 +86,7 @@ function describeCard(card: SpaceCard) {
   const base = { reference: `space:${card.id}`, kind: card.kind, updatedAt: card.updatedAt };
   if (card.kind === "note") return { ...base, excerpt: excerpt(card.text) };
   if (card.kind === "image") return base;
+  if (card.kind === "drawing") return { ...base, excerpt: excerpt(card.outline) };
   return {
     ...base,
     url: card.url,
@@ -96,6 +97,7 @@ function describeCard(card: SpaceCard) {
 function cardLabel(card: SpaceCard): string {
   if (card.kind === "note") return excerpt(card.text).slice(0, 80);
   if (card.kind === "image") return "image";
+  if (card.kind === "drawing") return "drawing";
   return (card.preview?.title || card.url).slice(0, 80);
 }
 
