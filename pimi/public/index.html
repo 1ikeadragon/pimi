@@ -56,6 +56,45 @@
         <path d="M11 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5" />
         <path d="m10 14 1-4 7-7 3 3-7 7-4 1Z" />
       </symbol>
+      <symbol id="glyph-pen" viewBox="0 0 24 24">
+        <path d="M4 20l1-4L16 5l3 3L8 19Z" />
+        <path d="M14 7l3 3" />
+      </symbol>
+      <symbol id="glyph-rect" viewBox="0 0 24 24">
+        <rect x="4" y="6" width="16" height="12" rx="1.5" />
+      </symbol>
+      <symbol id="glyph-ellipse" viewBox="0 0 24 24">
+        <ellipse cx="12" cy="12" rx="8.5" ry="6.5" />
+      </symbol>
+      <symbol id="glyph-diamond" viewBox="0 0 24 24">
+        <path d="M12 3.5 20.5 12 12 20.5 3.5 12Z" />
+      </symbol>
+      <symbol id="glyph-arrow" viewBox="0 0 24 24">
+        <path d="M5 19 19 5m-8 0h8v8" />
+      </symbol>
+      <symbol id="glyph-line" viewBox="0 0 24 24">
+        <path d="M5 19 19 5" />
+      </symbol>
+      <symbol id="glyph-text" viewBox="0 0 24 24">
+        <path d="M5 7V5h14v2M12 5v14m-3 0h6" />
+      </symbol>
+      <symbol id="glyph-sticky" viewBox="0 0 24 24">
+        <path d="M5 5h14v9l-5 5H5Z" />
+        <path d="M14 19v-5h5" />
+      </symbol>
+      <symbol id="glyph-pointer" viewBox="0 0 24 24">
+        <path d="M5 3l14 7-6 2-2 6z" />
+      </symbol>
+      <symbol id="glyph-hand" viewBox="0 0 24 24">
+        <path
+          d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11m0-6.5a1.5 1.5 0 0 1 3 0V11m0-5a1.5 1.5 0 0 1 3 0v8a7 7 0 0 1-7 7h-.5a6 6 0 0 1-4.6-2.2L3.5 15a1.6 1.6 0 0 1 2.4-2l2.1 2"
+        />
+      </symbol>
+      <symbol id="glyph-image" viewBox="0 0 24 24">
+        <rect x="3" y="4" width="18" height="16" rx="2" />
+        <circle cx="9" cy="10" r="2" />
+        <path d="M21 16l-5-5-9 9" />
+      </symbol>
       <symbol id="glyph-more" viewBox="0 0 24 24">
         <path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3" />
       </symbol>
@@ -247,30 +286,241 @@
         <template id="spaces-paper-icon"
           ><svg class="glyph" aria-hidden="true"><use href="#glyph-list" /></svg
         ></template>
-        <div class="section-header spaces-header">
-          <div>
-            <h1>Spaces</h1>
-            <p class="subtitle">Paste a note, image, or link into your scratchbook.</p>
-          </div>
-          <div class="spaces-controls">
-            <label class="task-search-box">
-              <svg class="glyph" aria-hidden="true"><use href="#glyph-search" /></svg>
-              <input
-                id="spaces-search"
-                type="search"
-                maxlength="160"
-                aria-label="Search Spaces"
-                placeholder="Search Spaces"
-              />
-            </label>
-            <button id="spaces-new" class="button secondary" type="button">
-              <svg class="glyph" aria-hidden="true"><use href="#glyph-compose" /></svg> New note
-            </button>
-          </div>
+        <div
+          id="spaces-viewport"
+          class="spaces-viewport"
+          tabindex="0"
+          aria-label="Spaces canvas"
+          data-tool="select"
+        >
+          <div id="spaces-items" class="spaces-world"></div>
         </div>
-        <p id="spaces-error" class="warning" role="alert" hidden></p>
-        <p id="spaces-status" class="subtitle" role="status" hidden></p>
-        <div class="spaces-board" tabindex="0" aria-label="Scratchbook">
+        <div class="spaces-overlay spaces-overlay-start">
+          <h1>Spaces</h1>
+          <p class="subtitle">Paste, write or draw to explain to an agent.</p>
+        </div>
+        <div class="spaces-overlay spaces-tools" role="toolbar" aria-label="Spaces tools">
+          <button
+            class="spaces-tool"
+            type="button"
+            data-tool="select"
+            title="Select · V"
+            aria-pressed="true"
+            aria-label="Select"
+          >
+            <svg class="glyph" aria-hidden="true"><use href="#glyph-pointer" /></svg>
+          </button>
+          <button
+            class="spaces-tool"
+            type="button"
+            data-tool="hand"
+            title="Pan · H or hold Space"
+            aria-pressed="false"
+            aria-label="Pan"
+          >
+            <svg class="glyph" aria-hidden="true"><use href="#glyph-hand" /></svg>
+          </button>
+          <span class="spaces-tools-divider" aria-hidden="true"></span>
+          <button
+            class="spaces-tool"
+            type="button"
+            data-tool="pen"
+            title="Pen · P"
+            aria-pressed="false"
+            aria-label="Pen"
+          >
+            <svg class="glyph" aria-hidden="true"><use href="#glyph-pen" /></svg>
+          </button>
+          <button
+            class="spaces-tool"
+            type="button"
+            data-tool="rect"
+            title="Rectangle · R"
+            aria-pressed="false"
+            aria-label="Rectangle"
+          >
+            <svg class="glyph" aria-hidden="true"><use href="#glyph-rect" /></svg>
+          </button>
+          <button
+            class="spaces-tool"
+            type="button"
+            data-tool="ellipse"
+            title="Ellipse · O"
+            aria-pressed="false"
+            aria-label="Ellipse"
+          >
+            <svg class="glyph" aria-hidden="true"><use href="#glyph-ellipse" /></svg>
+          </button>
+          <button
+            class="spaces-tool"
+            type="button"
+            data-tool="diamond"
+            title="Diamond · D"
+            aria-pressed="false"
+            aria-label="Diamond"
+          >
+            <svg class="glyph" aria-hidden="true"><use href="#glyph-diamond" /></svg>
+          </button>
+          <button
+            class="spaces-tool"
+            type="button"
+            data-tool="arrow"
+            title="Arrow · A"
+            aria-pressed="false"
+            aria-label="Arrow"
+          >
+            <svg class="glyph" aria-hidden="true"><use href="#glyph-arrow" /></svg>
+          </button>
+          <button
+            class="spaces-tool"
+            type="button"
+            data-tool="line"
+            title="Line · L"
+            aria-pressed="false"
+            aria-label="Line"
+          >
+            <svg class="glyph" aria-hidden="true"><use href="#glyph-line" /></svg>
+          </button>
+          <button
+            class="spaces-tool"
+            type="button"
+            data-tool="text"
+            title="Text · T"
+            aria-pressed="false"
+            aria-label="Text"
+          >
+            <svg class="glyph" aria-hidden="true"><use href="#glyph-text" /></svg>
+          </button>
+          <button
+            class="spaces-tool"
+            type="button"
+            data-tool="sticky"
+            title="Sticky note · N"
+            aria-pressed="false"
+            aria-label="Sticky note"
+          >
+            <svg class="glyph" aria-hidden="true"><use href="#glyph-sticky" /></svg>
+          </button>
+          <button
+            id="spaces-image"
+            class="spaces-tool"
+            type="button"
+            title="Image · I"
+            aria-label="Add image"
+          >
+            <svg class="glyph" aria-hidden="true"><use href="#glyph-image" /></svg>
+          </button>
+          <input
+            id="spaces-image-file"
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            multiple
+            hidden
+          />
+        </div>
+        <div
+          id="spaces-colors"
+          class="spaces-overlay spaces-colors"
+          role="group"
+          aria-label="Colour"
+          hidden
+        >
+          <button
+            class="spaces-swatch draw-ink"
+            type="button"
+            data-color="ink"
+            aria-label="Ink"
+            title="Ink"
+            aria-pressed="false"
+          ></button>
+          <button
+            class="spaces-swatch draw-red"
+            type="button"
+            data-color="red"
+            aria-label="Red"
+            title="Red"
+            aria-pressed="false"
+          ></button>
+          <button
+            class="spaces-swatch draw-blue"
+            type="button"
+            data-color="blue"
+            aria-label="Blue"
+            title="Blue"
+            aria-pressed="false"
+          ></button>
+          <button
+            class="spaces-swatch draw-green"
+            type="button"
+            data-color="green"
+            aria-label="Green"
+            title="Green"
+            aria-pressed="false"
+          ></button>
+          <button
+            class="spaces-swatch draw-amber"
+            type="button"
+            data-color="amber"
+            aria-label="Amber"
+            title="Amber"
+            aria-pressed="false"
+          ></button>
+          <button
+            class="spaces-swatch draw-pink"
+            type="button"
+            data-color="pink"
+            aria-label="Pink"
+            title="Pink"
+            aria-pressed="false"
+          ></button>
+        </div>
+        <div class="spaces-overlay spaces-overlay-end">
+          <label class="task-search-box">
+            <svg class="glyph" aria-hidden="true"><use href="#glyph-search" /></svg>
+            <input
+              id="spaces-search"
+              type="search"
+              maxlength="160"
+              aria-label="Search Spaces"
+              placeholder="Search Spaces"
+            />
+          </label>
+          <span id="spaces-matches" class="subtitle" role="status" hidden></span>
+        </div>
+        <div class="spaces-overlay spaces-zoom" role="group" aria-label="Zoom">
+          <button
+            id="spaces-zoom-out"
+            class="spaces-tool"
+            type="button"
+            title="Zoom out · −"
+            aria-label="Zoom out"
+          >
+            −
+          </button>
+          <button
+            id="spaces-zoom-reset"
+            class="spaces-tool spaces-zoom-level"
+            type="button"
+            title="Reset zoom · 0"
+          >
+            100%
+          </button>
+          <button
+            id="spaces-zoom-in"
+            class="spaces-tool"
+            type="button"
+            title="Zoom in · +"
+            aria-label="Zoom in"
+          >
+            +
+          </button>
+          <button id="spaces-zoom-fit" class="spaces-tool" type="button" title="Show all cards · 1">
+            Fit
+          </button>
+        </div>
+        <div class="spaces-overlay spaces-messages">
+          <p id="spaces-error" class="warning" role="alert" hidden></p>
+          <p id="spaces-status" class="subtitle" role="status" hidden></p>
           <p id="spaces-copy-feedback" class="spaces-copy-feedback" role="status" hidden>
             <svg class="glyph" aria-hidden="true" viewBox="0 0 24 24">
               <circle cx="12" cy="12" r="8" />
@@ -278,12 +528,13 @@
             </svg>
             Card ID copied
           </p>
-          <p id="spaces-empty" class="spaces-empty" hidden>
-            <svg class="glyph" aria-hidden="true"><use href="#glyph-spaces" /></svg>
-            <span id="spaces-empty-text">Your cards will appear here.</span>
-          </p>
-          <div id="spaces-items" class="spaces-grid"></div>
         </div>
+        <p id="spaces-empty" class="spaces-empty" hidden>
+          <svg class="glyph" aria-hidden="true"><use href="#glyph-spaces" /></svg>
+          <span id="spaces-empty-text"
+            >Paste anything, draw, or double-click for a sticky note.</span
+          >
+        </p>
         <dialog
           id="spaces-card-dialog"
           class="settings-dialog spaces-dialog"
@@ -309,12 +560,9 @@
               Card ID copied
             </p>
             <div class="spaces-card-heading">
-              <h2 id="spaces-card-title">New note</h2>
+              <h2 id="spaces-card-title">Link</h2>
               <code id="spaces-card-reference"></code>
             </div>
-            <label id="spaces-note-label"
-              >Note<textarea id="spaces-note-text" rows="7" maxlength="65536" required></textarea>
-            </label>
             <img id="spaces-card-image" alt="Pasted image" hidden />
             <div id="spaces-card-link" class="spaces-card-link-detail" hidden>
               <p id="spaces-card-url"></p>
@@ -338,15 +586,10 @@
             </div>
             <p id="spaces-card-error" class="warning" role="alert" hidden></p>
             <div class="spaces-dialog-actions">
-              <button id="spaces-remove" class="button quiet" type="button" hidden>
-                Remove card
-              </button>
+              <button id="spaces-remove" class="button quiet" type="button">Remove card</button>
               <div>
-                <button id="spaces-copy" class="button quiet" type="button" hidden>
-                  Copy reference
-                </button>
-                <button id="spaces-close" class="button secondary" type="button">Cancel</button>
-                <button id="spaces-save" class="button primary" type="submit">Save note</button>
+                <button id="spaces-copy" class="button quiet" type="button">Copy reference</button>
+                <button id="spaces-close" class="button secondary" type="button">Close</button>
               </div>
             </div>
           </form>

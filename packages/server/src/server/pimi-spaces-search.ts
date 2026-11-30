@@ -9,7 +9,7 @@ const CHUNK_STEP = 432;
 const CHUNK_OVERLAP = 80;
 const SEMANTIC_MATCH = 0.32;
 
-type SearchableCard = Extract<SpaceCard, { kind: "note" | "link" }>;
+type SearchableCard = Exclude<SpaceCard, { kind: "image" }>;
 interface Chunk {
   offset: number;
   vector: Float32Array;
@@ -17,6 +17,12 @@ interface Chunk {
 interface Entry {
   content: string;
   chunks: Promise<Chunk[]>;
+}
+
+function cardText(card: Exclude<SearchableCard, { kind: "image" }>): string {
+  if (card.kind === "note") return card.text;
+  if (card.kind === "drawing") return card.outline;
+  return [card.preview?.title, card.preview?.text, card.url].filter(Boolean).join("\n");
 }
 
 function cosine(left: Float32Array, right: Float32Array): number {
@@ -68,10 +74,7 @@ export class SpacesSearch {
 
     for (const card of cards) {
       if (card.kind === "image") continue;
-      const content =
-        card.kind === "note"
-          ? card.text
-          : [card.preview?.title, card.preview?.text, card.url].filter(Boolean).join("\n");
+      const content = cardText(card);
       const normalized = content.toLowerCase();
       const exact = terms.every((term) => normalized.includes(term));
       let chunks: Chunk[] = [];

@@ -1,4 +1,20 @@
 // Pimi. PolyForm-Noncommercial-1.0.0.
+import {
+  PAD,
+  SHAPES,
+  connectorEnds,
+  contentBounds,
+  createSvg,
+  elementNode,
+  hitElement,
+  indexElements,
+  rasterize,
+  renderDrawing,
+  resizeCorner,
+  shapeAt,
+  textBox,
+} from "./spaces-drawing.js";
+
 const imageTypes = new Set(["image/png", "image/jpeg", "image/webp"]);
 
 function imageInput(file) {
@@ -53,17 +69,38 @@ function githubRepository(url) {
   return match ? `${match[1]}/${match[2]}` : null;
 }
 
+const tenth = (value) => Math.round(value * 10) / 10;
+const DRAW_TOOLS = new Set(["pen", "rect", "ellipse", "diamond", "arrow", "line", "text"]);
+const MAX_ELEMENTS = 2000;
+const MAX_POINTS = 5000;
+// A stroke started this close to a drawing joins it, so one diagram stays one card.
+const JOIN_DISTANCE = 240;
+const HISTORY = 200;
+
+// A connector attached to shapes keeps the ends it shows now and lets go of them.
+function freeze(connector, byId) {
+  const [a, b] = connectorEnds(connector, byId);
+  connector.x = tenth(a.x);
+  connector.y = tenth(a.y);
+  connector.points = [
+    [0, 0],
+    [tenth(b.x - a.x), tenth(b.y - a.y)],
+  ];
+  delete connector.start;
+  delete connector.end;
+}
+
 export function createSpacesView({ $, api, button, element, message }) {
   const section = $("spaces");
-  const grid = $("spaces-items");
+  const world = $("spaces-items");
+  const viewport = $("spaces-viewport");
   const searchInput = $("spaces-search");
   const editor = $("spaces-card-dialog");
   const confirmation = $("spaces-remove-dialog");
-  const form = $("spaces-card-form");
-  const text = $("spaces-note-text");
   const preview = $("spaces-card-image");
   const reader = $("spaces-paper-reader");
   const paperUnavailable = $("spaces-paper-unavailable");
+  const colors = $("spaces-colors");
   const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
   let current;
   let active = false;
@@ -78,6 +115,203 @@ export function createSpacesView({ $, api, button, element, message }) {
   const sources = new WeakMap();
   const signatures = new WeakMap();
   const unavailablePapers = new Set();
+  const items = new Map();
+
+  // The canvas. A world point p shows at p * zoom + pan inside the viewport. Card positions are
+  // world points of a card's top-left corner; the page holds the latest copy of each.
+  const CARD_WIDTH = 260;
+  const GAP = 24;
+  const MIN_ZOOM = 0.1;
+  const MAX_ZOOM = 3;
+  const LIMIT = 1_000_000;
+  const VIEW_KEY = "pimi.spaces.view";
+  const positions = new Map();
+  let view = readView();
+  let tool = "select";
+  let spaceHeld = false;
+  let topLayer = 1;
+  let pointer = null;
+  let gesture = null;
+  let justDragged = false;
+  let viewSaveTimer;
+  let listGeneration = 0;
+  let matches = null;
+  let matchCursor = -1;
+
+  // Drawings. Each drawing card is a frame that grows around what is drawn in it; its state is
+  // keyed by the card node. Undo covers drawing edits across frames, newest last.
+  const frames = new WeakMap();
+  const stickies = new WeakMap();
+  const undoStack = [];
+  const redoStack = [];
+  let selectedCard = null;
+  let selectedFrame = null;
+  let currentColor = "ink";
+
+  function readView() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(VIEW_KEY));
+      if ([saved?.x, saved?.y, saved?.z].every(Number.isFinite))
+        return { x: saved.x, y: saved.y, z: saved.z, saved: true };
+    } catch {
+      // Storage can be unavailable; the canvas fits its cards instead.
+    }
+    return { x: 0, y: 0, z: 1, saved: false };
+  }
+
+  function applyView() {
+    world.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.z})`;
+    // Far out the dots would merge into a wash; skip to every second, fourth, ... dot.
+    let dot = 17 * view.z;
+    while (dot < 10) dot *= 2;
+    viewport.style.setProperty("--spaces-dot", dot + "px");
+    viewport.style.backgroundPosition = `${view.x}px ${view.y}px`;
+    $("spaces-zoom-reset").textContent = Math.round(view.z * 100) + "%";
+    clearTimeout(viewSaveTimer);
+    viewSaveTimer = setTimeout(() => {
+      try {
+        localStorage.setItem(VIEW_KEY, JSON.stringify({ x: view.x, y: view.y, z: view.z }));
+      } catch {
+        // The view resets next time; nothing else depends on it.
+      }
+    }, 300);
+  }
+
+  function toWorld(clientX, clientY) {
+    const box = viewport.getBoundingClientRect();
+    return { x: (clientX - box.left - view.x) / view.z, y: (clientY - box.top - view.y) / view.z };
+  }
+
+  function viewCenter() {
+    const box = viewport.getBoundingClientRect();
+    return toWorld(box.left + box.width / 2, box.top + box.height / 2);
+  }
+
+  const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
+
+  // Where a new card goes so that its top middle sits near `point`.
+  function cardSpot(point, offset = 0) {
+    return {
+      x: Math.round(clamp(point.x - CARD_WIDTH / 2 + offset, -LIMIT, LIMIT)),
+      y: Math.round(clamp(point.y - 40 + offset, -LIMIT, LIMIT)),
+    };
+  }
+
+  function zoomTo(next, clientX, clientY) {
+    const box = viewport.getBoundingClientRect();
+    const sx = (clientX ?? box.left + box.width / 2) - box.left;
+    const sy = (clientY ?? box.top + box.height / 2) - box.top;
+    const z = clamp(next, MIN_ZOOM, MAX_ZOOM);
+    view.x = sx - (sx - view.x) * (z / view.z);
+    view.y = sy - (sy - view.y) * (z / view.z);
+    view.z = z;
+    applyView();
+  }
+
+  // Saved cards on the canvas. A drawing that is still being made, or one drawn empty, is not.
+  function cards() {
+    return [...world.querySelectorAll(":scope > .spaces-card[data-id]:not([hidden])")];
+  }
+
+  function cardBox(node) {
+    const at = positions.get(node.dataset.id) ?? { x: 0, y: 0 };
+    return { x: at.x, y: at.y, w: node.offsetWidth, h: node.offsetHeight };
+  }
+
+  function showBox(box, maxZoom) {
+    const area = viewport.getBoundingClientRect();
+    if (!area.width) return;
+    const pad = 80;
+    const z = clamp(
+      Math.min((area.width - pad * 2) / box.w, (area.height - pad * 2) / box.h, maxZoom),
+      MIN_ZOOM,
+      MAX_ZOOM,
+    );
+    view = {
+      x: area.width / 2 - (box.x + box.w / 2) * z,
+      y: area.height / 2 - (box.y + box.h / 2) * z,
+      z,
+      saved: true,
+    };
+    applyView();
+  }
+
+  function fit() {
+    const boxes = cards().map(cardBox);
+    if (!boxes.length) {
+      showBox({ x: 0, y: 0, w: CARD_WIDTH, h: 120 }, 1);
+      return;
+    }
+    const x = Math.min(...boxes.map((box) => box.x));
+    const y = Math.min(...boxes.map((box) => box.y));
+    const right = Math.max(...boxes.map((box) => box.x + box.w));
+    const bottom = Math.max(...boxes.map((box) => box.y + box.h));
+    showBox({ x, y, w: right - x, h: bottom - y }, 1);
+  }
+
+  function centerOn(node) {
+    const box = cardBox(node);
+    const area = viewport.getBoundingClientRect();
+    view.x = area.width / 2 - (box.x + box.w / 2) * view.z;
+    view.y = area.height / 2 - (box.y + box.h / 2) * view.z;
+    applyView();
+  }
+
+  function place(node, at) {
+    node.style.left = at.x + "px";
+    node.style.top = at.y + "px";
+    const frame = frames.get(node);
+    if (frame) frame.at = { ...at };
+  }
+
+  function lift(node) {
+    node.style.zIndex = String(++topLayer);
+  }
+
+  async function savePositions(entries) {
+    try {
+      for (let start = 0; start < entries.length; start += 200)
+        await api("spaces", { action: "layout", positions: entries.slice(start, start + 200) });
+    } catch (error) {
+      message("spaces-error", "Couldn’t save where the card sits: " + error.message);
+    }
+  }
+
+  // Cards from before the canvas, or added by an agent, have no position. They go in columns
+  // under everything already placed, measured as they render, and the result is saved.
+  function layoutUnplaced() {
+    if (!viewport.offsetWidth) return;
+    const all = cards();
+    const pending = all.filter((node) => !positions.has(node.dataset.id));
+    if (!pending.length) return;
+    const boxes = all.filter((node) => positions.has(node.dataset.id)).map(cardBox);
+    const left = boxes.length ? Math.min(...boxes.map((box) => box.x)) : 0;
+    const top = boxes.length ? Math.max(...boxes.map((box) => box.y + box.h)) + GAP * 2 : 0;
+    const heights = [top, top, top, top];
+    const entries = [];
+    for (const node of pending) {
+      const column = heights.indexOf(Math.min(...heights));
+      const at = { x: left + column * (CARD_WIDTH + GAP), y: heights[column] };
+      // A link's page text arrives after this and makes the card taller.
+      const growing =
+        node.classList.contains("spaces-card-link") &&
+        node.querySelector(".spaces-link-summary")?.hidden;
+      heights[column] += node.offsetHeight + GAP + (growing ? 72 : 0);
+      positions.set(node.dataset.id, at);
+      place(node, at);
+      entries.push({ id: node.dataset.id, at });
+    }
+    void savePositions(entries);
+    if (!view.saved) fit();
+  }
+
+  function setTool(name) {
+    tool = name;
+    viewport.dataset.tool = name;
+    for (const control of section.querySelectorAll(".spaces-tool[data-tool]"))
+      control.setAttribute("aria-pressed", String(control.dataset.tool === name));
+    updateColors();
+  }
 
   function embedFrame(embed) {
     const frame = element("iframe");
@@ -147,11 +381,11 @@ export function createSpacesView({ $, api, button, element, message }) {
 
   function updateEmbedVisibility() {
     if (!active || document.hidden) {
-      for (const frame of grid.querySelectorAll(".spaces-embed iframe"))
+      for (const frame of world.querySelectorAll(".spaces-embed iframe"))
         fillPoster(frame.parentElement);
     } else {
       // Re-observing reports each visible card again, which loads its embed.
-      for (const slot of grid.querySelectorAll(".spaces-embed")) {
+      for (const slot of world.querySelectorAll(".spaces-embed")) {
         if (autoLoad(sources.get(slot)) && !slot.hidden) {
           observer.unobserve(slot);
           observer.observe(slot);
@@ -174,27 +408,23 @@ export function createSpacesView({ $, api, button, element, message }) {
 
   function resume() {
     active = true;
+    layoutUnplaced();
     updateEmbedVisibility();
   }
 
   document.addEventListener("visibilitychange", updateEmbedVisibility);
 
   function showEmpty() {
-    $("spaces-empty").hidden = !ready || grid.childElementCount > 0;
-    $("spaces-empty-text").textContent = searchInput.value.trim()
-      ? "No matching cards."
-      : "Your cards will appear here.";
+    $("spaces-empty").hidden =
+      !ready || Boolean(world.querySelector(":scope > .spaces-card:not([hidden])"));
   }
 
-  // A background run only fetches cards. The header, New note and the open editor stay usable
-  // while it runs; only Save waits, so a save never races the list that is still arriving.
+  // A background run only fetches cards; the canvas stays usable while it runs.
   function setBusy(value, background) {
     busy = value;
     mutating = value && !background;
-    $("spaces-new").disabled = mutating;
-    $("spaces-save").disabled = busy;
+    $("spaces-image").disabled = mutating;
     for (const id of ["spaces-close", "spaces-remove"]) $(id).disabled = mutating;
-    text.readOnly = mutating;
   }
 
   async function run(action, errorId = "spaces-error", background = false) {
@@ -255,8 +485,8 @@ export function createSpacesView({ $, api, button, element, message }) {
   // Saved links read their page text when Spaces loads, not only when a card is opened. The
   // host fetches a few at a time and backs off a failed page, so this asks once per card.
   const hydrating = new Set();
-  async function hydratePreviews(items) {
-    for (const item of items) {
+  async function hydratePreviews(list) {
+    for (const item of list) {
       if (item.kind !== "link" || item.preview || hydrating.has(item.id)) continue;
       hydrating.add(item.id);
       try {
@@ -291,117 +521,736 @@ export function createSpacesView({ $, api, button, element, message }) {
     if (link && !link.preview) void loadLinkText(link);
   }
 
-  function openCard(item, draftText = "") {
+  // Links and images open in a dialog; notes and drawings are edited where they sit.
+  function openCard(item) {
     current = item;
-    const isImage = item?.kind === "image";
-    const isLink = item?.kind === "link";
-    const isNote = !isImage && !isLink;
-    const paper = isLink && inlineEmbed(item.embedUrl)?.kind === "arxiv";
-    const titles = { note: "Edit note", image: "Image", link: paper ? "arXiv paper" : "Link" };
+    const paper = isPaper(item);
     editor.classList.toggle("spaces-dialog-paper", paper);
-    $("spaces-card-title").textContent = item ? titles[item.kind] : "New note";
-    $("spaces-card-reference").textContent = item ? "space:" + item.id : "";
-    $("spaces-note-label").hidden = !isNote;
-    $("spaces-save").hidden = !isNote;
-    text.required = isNote;
-    text.value = item?.text ?? draftText;
-    preview.hidden = !isImage;
-    if (isImage) preview.src = imageUrl(item.id);
+    let title = "Image";
+    if (item.kind === "link") title = paper ? "arXiv paper" : "Link";
+    $("spaces-card-title").textContent = title;
+    $("spaces-card-reference").textContent = "space:" + item.id;
+    preview.hidden = item.kind !== "image";
+    if (item.kind === "image") preview.src = imageUrl(item.id);
     else preview.removeAttribute("src");
-    $("spaces-remove").hidden = !item;
-    $("spaces-copy").hidden = !item;
-    $("spaces-close").textContent = isNote ? "Cancel" : "Close";
     message("spaces-card-error", "");
     editor.showModal();
     pushCardEntry();
     openLinkDetails(item);
     updatePaperReader();
-    (isNote ? text : $("spaces-close")).focus();
+    $("spaces-close").focus();
   }
 
-  function card(item) {
-    const node = element("article", "spaces-card spaces-card-" + item.kind);
-    node.id = "space-card-" + item.id;
-    const open = button("spaces-card-body", "", () => openCard(item));
-    if (item.kind === "image") {
-      open.setAttribute("aria-label", "Open pasted image");
-      const img = element("img");
-      img.alt = "Pasted image";
-      img.loading = "lazy";
-      img.src = imageUrl(item.id);
-      open.append(img);
-    } else if (item.kind === "link") {
-      const url = new URL(item.url);
-      const embed = inlineEmbed(item.embedUrl);
-      const repository = githubRepository(url);
-      const title = item.preview?.title || (embed?.name ?? repository ?? url.host);
-      const badge = element("span", "spaces-link-icon");
-      const icon = embed?.icon ?? (repository ? "repo" : "link");
-      badge.append($(`spaces-${icon}-icon`).content.cloneNode(true));
-      const caption = element("span", "spaces-link-caption");
-      const summary = element(
-        "span",
-        "spaces-link-summary",
-        embed?.kind === "arxiv" ? "" : item.preview?.text,
-      );
-      summary.hidden = !summary.textContent;
-      caption.append(
-        element("strong", "", title),
-        element("span", "subtitle", repository ? "GitHub repository" : url.host + url.pathname),
-        summary,
-      );
-      open.append(badge, caption);
-      if (embed) {
-        const slot = element("div", "spaces-embed");
-        slot.dataset.embedKind = embed.kind;
-        sources.set(slot, embed);
-        fillPoster(slot);
-        slot.hidden = unavailablePapers.has(embed.url);
-        if (embed.kind === "arxiv") {
-          const peek = button("spaces-paper-peek", "", () => openCard(item));
-          peek.tabIndex = -1;
-          peek.setAttribute("aria-label", "Open arXiv paper");
-          const previewArea = element("div", "spaces-paper-peek-area");
-          previewArea.hidden = slot.hidden;
-          previewArea.append(slot, peek);
-          node.append(previewArea);
-        } else {
-          node.append(slot);
-        }
-      }
-    } else {
-      open.append(element("span", "spaces-note-preview", item.text));
-    }
+  function referenceButton(id) {
     const copy = button(
       "button quiet glyph-button spaces-reference",
       "",
-      () => void copyReference(item.id, copy),
+      () => void copyReference(id, copy),
     );
     copy.setAttribute("aria-label", "Copy reference");
-    copy.title = "Copy reference · space:" + item.id;
+    copy.title = "Copy reference · space:" + id;
     copy.append($("spaces-copy-icon").content.cloneNode(true));
+    return copy;
+  }
+
+  function linkBody(item, node, open) {
+    const url = new URL(item.url);
+    const embed = inlineEmbed(item.embedUrl);
+    const repository = githubRepository(url);
+    const title = item.preview?.title || (embed?.name ?? repository ?? url.host);
+    const badge = element("span", "spaces-link-icon");
+    const icon = embed?.icon ?? (repository ? "repo" : "link");
+    badge.append($(`spaces-${icon}-icon`).content.cloneNode(true));
+    const caption = element("span", "spaces-link-caption");
+    const summary = element(
+      "span",
+      "spaces-link-summary",
+      embed?.kind === "arxiv" ? "" : item.preview?.text,
+    );
+    summary.hidden = !summary.textContent;
+    caption.append(
+      element("strong", "", title),
+      element("span", "subtitle", repository ? "GitHub repository" : url.host + url.pathname),
+      summary,
+    );
+    open.append(badge, caption);
+    if (!embed) return;
+    const slot = element("div", "spaces-embed");
+    slot.dataset.embedKind = embed.kind;
+    sources.set(slot, embed);
+    fillPoster(slot);
+    slot.hidden = unavailablePapers.has(embed.url);
+    if (embed.kind !== "arxiv") {
+      node.append(slot);
+      return;
+    }
+    const peek = button("spaces-paper-peek", "", () => openCard(item));
+    peek.tabIndex = -1;
+    peek.setAttribute("aria-label", "Open arXiv paper");
+    const previewArea = element("div", "spaces-paper-peek-area");
+    previewArea.hidden = slot.hidden;
+    previewArea.append(slot, peek);
+    node.append(previewArea);
+  }
+
+  function stickyCard(item) {
+    const node = element("article", "spaces-card spaces-card-note spaces-sticky");
+    const body = element("div", "spaces-sticky-text", item?.text ?? "");
+    body.tabIndex = 0;
+    node.append(body);
+    stickies.set(node, item ?? null);
+    return node;
+  }
+
+  function card(item) {
+    items.set(item.id, item);
+    let node;
+    if (item.kind === "drawing") {
+      const at = positions.get(item.id) ?? item.at ?? cardSpot(viewCenter());
+      node = buildFrame(item.id, structuredClone(item.elements), at).node;
+    } else if (item.kind === "note") {
+      node = stickyCard(item);
+    } else {
+      node = element("article", "spaces-card spaces-card-" + item.kind);
+      const open = button("spaces-card-body", "", () => openCard(item));
+      if (item.kind === "image") {
+        open.setAttribute("aria-label", "Open pasted image");
+        const img = element("img");
+        img.alt = "Pasted image";
+        img.loading = "lazy";
+        img.src = imageUrl(item.id);
+        open.append(img);
+      } else linkBody(item, node, open);
+      node.append(open);
+    }
+    node.id = "space-card-" + item.id;
+    node.dataset.id = item.id;
     const footer = element("div", "spaces-card-footer");
     const time = element("time", "subtitle", date.format(new Date(item.updatedAt)));
     time.dateTime = item.updatedAt;
-    footer.append(time, copy);
-    node.append(open, footer);
+    footer.append(time, referenceButton(item.id));
+    node.append(footer);
     return node;
+  }
+
+  // A card leaves the canvas: its embed stops being watched and its drawing history goes.
+  function discard(node) {
+    const slot = node.querySelector(".spaces-embed");
+    if (slot) observer.unobserve(slot);
+    const frame = frames.get(node);
+    if (frame) forget(frame);
+    if (selectedCard === node) selectCard(null);
+    node.remove();
   }
 
   function removeCard(id) {
     const node = $("space-card-" + id);
-    const slot = node?.querySelector(".spaces-embed");
-    if (slot) observer.unobserve(slot);
-    node?.remove();
+    if (node) discard(node);
+    items.delete(id);
     if (searchInput.value.trim()) searchPending = true;
   }
 
+  // The position is not part of a card's content; moving a card must not rebuild it.
+  function signature(item) {
+    return JSON.stringify({ ...item, at: undefined });
+  }
+
   function insert(item) {
+    // A list fetched before this change would drop the new card.
+    listGeneration++;
+    const at = positions.get(item.id) ?? item.at ?? cardSpot(viewCenter());
+    if (!item.at && !positions.has(item.id)) void savePositions([{ id: item.id, at }]);
+    positions.set(item.id, at);
     removeCard(item.id);
     const node = card(item);
-    grid.prepend(node);
+    signatures.set(node, signature(item));
+    place(node, at);
+    lift(node);
+    world.append(node);
+    showEmpty();
+    return node;
+  }
+
+  // ---- Drawings -------------------------------------------------------------------------
+
+  function buildFrame(id, elements, at) {
+    const node = element("article", "spaces-card spaces-frame");
+    const svg = createSvg();
+    node.append(svg);
+    const state = {
+      id,
+      node,
+      svg,
+      elements,
+      at: { ...at },
+      timer: 0,
+      saving: Promise.resolve(),
+      dirty: false,
+      writing: false,
+      selected: null,
+      editing: null,
+    };
+    frames.set(node, state);
+    place(node, at);
+    sizeFrame(state);
+    return state;
+  }
+
+  function nearbyFrame(point) {
+    let best = null;
+    let bestDistance = JOIN_DISTANCE;
+    // Unsaved drawings count too; they have no id yet.
+    for (const node of world.querySelectorAll(":scope > .spaces-frame:not([hidden])")) {
+      const state = frames.get(node);
+      if (!state?.elements.length) continue;
+      const dx = Math.max(state.at.x - point.x, 0, point.x - (state.at.x + node.offsetWidth));
+      const dy = Math.max(state.at.y - point.y, 0, point.y - (state.at.y + node.offsetHeight));
+      const distance = Math.hypot(dx, dy);
+      if (distance <= bestDistance) {
+        best = state;
+        bestDistance = distance;
+      }
+    }
+    return best;
+  }
+
+  function newFrame(point) {
+    const at = {
+      x: Math.round(clamp(point.x - PAD, -LIMIT, LIMIT)),
+      y: Math.round(clamp(point.y - PAD, -LIMIT, LIMIT)),
+    };
+    const state = buildFrame(null, [], at);
+    world.append(state.node);
+    lift(state.node);
+    return state;
+  }
+
+  function render(state) {
+    const shown = state.editing
+      ? state.elements.map((entry) => (entry.id === state.editing ? { ...entry, text: "" } : entry))
+      : state.elements;
+    renderDrawing(state.svg, shown, state.editing ? null : state.selected);
+  }
+
+  function sizeFrame(state) {
+    const box = contentBounds(state.elements);
+    state.node.style.width = (box ? box.x + box.w + PAD : PAD * 2) + "px";
+    state.node.style.height = (box ? box.y + box.h + PAD : PAD * 2) + "px";
+    render(state);
+  }
+
+  // An empty frame hides until its save removes the card; undo can bring it back.
+  function syncFrame(state) {
+    const empty = !state.elements.length;
+    state.node.hidden = empty;
+    if (empty && !state.id) state.node.remove();
+    if (empty && selectedCard === state.node) selectCard(null);
+    if (!empty && !state.node.isConnected) {
+      world.append(state.node);
+      lift(state.node);
+    }
+    sizeFrame(state);
     showEmpty();
   }
+
+  // Elements start PAD inside the frame; the frame moves so nothing on the canvas shifts.
+  function normalize(state) {
+    const box = contentBounds(state.elements);
+    if (!box) return;
+    const dx = Math.round(PAD - box.x);
+    const dy = Math.round(PAD - box.y);
+    if (!dx && !dy) return;
+    for (const entry of state.elements) {
+      entry.x = tenth(entry.x + dx);
+      entry.y = tenth(entry.y + dy);
+    }
+    const at = { x: state.at.x - dx, y: state.at.y - dy };
+    place(state.node, at);
+    if (state.id) positions.set(state.id, at);
+  }
+
+  function snapshot(state) {
+    return { state, elements: structuredClone(state.elements), at: { ...state.at } };
+  }
+
+  function forget(state) {
+    clearTimeout(state.timer);
+    state.dirty = false;
+    for (const stack of [undoStack, redoStack]) {
+      const kept = stack.filter((entry) => entry.state !== state);
+      stack.splice(0, stack.length, ...kept);
+    }
+    if (selectedFrame === state) selectedFrame = null;
+  }
+
+  // Ends an edit: records it for undo and saves it, unless nothing changed.
+  function finish(state, before) {
+    normalize(state);
+    const changed =
+      JSON.stringify(state.elements) !== JSON.stringify(before.elements) ||
+      state.at.x !== before.at.x ||
+      state.at.y !== before.at.y;
+    if (changed) {
+      undoStack.push(before);
+      if (undoStack.length > HISTORY) undoStack.shift();
+      redoStack.length = 0;
+      scheduleSave(state);
+    }
+    syncFrame(state);
+    updateColors();
+  }
+
+  function restore(entry) {
+    const { state } = entry;
+    state.elements = structuredClone(entry.elements);
+    state.selected = null;
+    if (selectedFrame === state) selectedFrame = null;
+    place(state.node, entry.at);
+    if (state.id) positions.set(state.id, entry.at);
+    syncFrame(state);
+    scheduleSave(state);
+    updateColors();
+  }
+
+  function undo() {
+    const entry = undoStack.pop();
+    if (!entry) return;
+    redoStack.push(snapshot(entry.state));
+    restore(entry);
+  }
+
+  function redo() {
+    const entry = redoStack.pop();
+    if (!entry) return;
+    undoStack.push(snapshot(entry.state));
+    restore(entry);
+  }
+
+  function scheduleSave(state) {
+    state.dirty = true;
+    clearTimeout(state.timer);
+    state.timer = setTimeout(() => {
+      // A stroke still being drawn saves once it ends.
+      if (gesture?.state === state || state.editing) scheduleSave(state);
+      else void flush(state);
+    }, 500);
+  }
+
+  // Saves run one at a time per frame, so an edit never races the add that gave it an id.
+  function flush(state) {
+    clearTimeout(state.timer);
+    if (!state.dirty) return state.saving;
+    state.dirty = false;
+    state.saving = state.saving
+      .then(() => saveFrame(state))
+      .catch((error) => {
+        state.dirty = true;
+        message("spaces-error", "Couldn’t save the drawing: " + error.message);
+      })
+      .finally(() => {
+        state.writing = false;
+      });
+    return state.saving;
+  }
+
+  async function saveFrame(state) {
+    state.writing = true;
+    const elements = structuredClone(state.elements);
+    const at = { ...state.at };
+    if (!elements.length) {
+      if (state.id) await dropFrame(state);
+      if (!state.elements.length) state.node.remove();
+      showEmpty();
+      return;
+    }
+    const box = contentBounds(elements);
+    const png = await rasterize(elements, box.x + box.w + PAD, box.y + box.h + PAD);
+    const drawing = JSON.stringify({ elements });
+    const { item } = await api(
+      "spaces",
+      state.id
+        ? { action: "edit-drawing", id: state.id, drawing, png, at }
+        : { action: "add-drawing", drawing, png, at },
+    );
+    adopt(state, item);
+  }
+
+  async function dropFrame(state) {
+    await api("spaces", { action: "remove", id: state.id });
+    positions.delete(state.id);
+    items.delete(state.id);
+    state.node.querySelector(".spaces-card-footer")?.remove();
+    state.node.removeAttribute("id");
+    delete state.node.dataset.id;
+    state.id = null;
+  }
+
+  function adopt(state, item) {
+    items.set(item.id, item);
+    if (!state.id) {
+      state.id = item.id;
+      state.node.id = "space-card-" + item.id;
+      state.node.dataset.id = item.id;
+      const footer = element("div", "spaces-card-footer");
+      footer.append(referenceButton(item.id));
+      state.node.append(footer);
+      listGeneration++;
+    }
+    positions.set(item.id, { ...state.at });
+    signatures.set(state.node, signature(item));
+  }
+
+  function selectCard(node) {
+    if (selectedCard === node) return;
+    selectedCard?.classList.remove("spaces-selected");
+    selectedCard = node;
+    node?.classList.add("spaces-selected");
+  }
+
+  function selectElement(state, id) {
+    if (selectedFrame && selectedFrame !== state) {
+      selectedFrame.selected = null;
+      render(selectedFrame);
+    }
+    selectedFrame = state && id ? state : null;
+    if (state) {
+      state.selected = id;
+      render(state);
+    }
+    updateColors();
+  }
+
+  function selectedElement() {
+    const id = selectedFrame?.selected;
+    return id ? selectedFrame.elements.find((entry) => entry.id === id) : null;
+  }
+
+  function updateColors() {
+    const chosen = selectedElement();
+    colors.hidden = !chosen && !DRAW_TOOLS.has(tool);
+    const color = chosen?.color ?? currentColor;
+    for (const swatch of colors.querySelectorAll("[data-color]"))
+      swatch.setAttribute("aria-pressed", String(swatch.dataset.color === color));
+  }
+
+  function setColor(color) {
+    currentColor = color;
+    const chosen = selectedElement();
+    if (chosen && chosen.color !== color) {
+      const before = snapshot(selectedFrame);
+      chosen.color = color;
+      finish(selectedFrame, before);
+    }
+    updateColors();
+  }
+
+  function localPoint(state, event) {
+    const point = toWorld(event.clientX, event.clientY);
+    return { x: point.x - state.at.x, y: point.y - state.at.y };
+  }
+
+  function startDraw(event, node) {
+    event.preventDefault();
+    const point = toWorld(event.clientX, event.clientY);
+    const state = (node && frames.get(node)) || nearbyFrame(point) || newFrame(point);
+    if (state.elements.length >= MAX_ELEMENTS) {
+      message("spaces-error", "This drawing is full. Start a new one on an empty spot.");
+      syncFrame(state);
+      return;
+    }
+    const before = snapshot(state);
+    const local = { x: tenth(point.x - state.at.x), y: tenth(point.y - state.at.y) };
+    const shape = {
+      id: crypto.randomUUID(),
+      type: tool,
+      x: local.x,
+      y: local.y,
+      w: 0,
+      h: 0,
+      color: currentColor,
+    };
+    selectCard(state.node);
+    if (tool === "text") {
+      shape.y = tenth(local.y - 11);
+      shape.text = "";
+      state.elements.push(shape);
+      setTool("select");
+      selectElement(state, shape.id);
+      editLabel(state, shape, before);
+      return;
+    }
+    if (tool === "pen") shape.points = [[0, 0]];
+    if (tool === "arrow" || tool === "line") {
+      shape.points = [
+        [0, 0],
+        [0, 0],
+      ];
+      const start = shapeAt(state.elements, local);
+      if (start) shape.start = start.id;
+    }
+    state.elements.push(shape);
+    selectElement(null, null);
+    render(state);
+    gesture = {
+      kind: "draw",
+      state,
+      element: shape,
+      before,
+      origin: local,
+      byId: indexElements(state.elements),
+      node: state.svg.lastChild,
+    };
+    viewport.setPointerCapture(event.pointerId);
+  }
+
+  function moveDraw(event) {
+    const { state, element: shape, origin } = gesture;
+    const local = localPoint(state, event);
+    if (shape.type === "pen") {
+      const last = shape.points.at(-1);
+      const x = tenth(local.x - shape.x);
+      const y = tenth(local.y - shape.y);
+      if (shape.points.length >= MAX_POINTS) return;
+      if (Math.hypot(x - last[0], y - last[1]) < 1.5 / view.z) return;
+      shape.points.push([x, y]);
+    } else if (SHAPES.has(shape.type)) {
+      shape.x = tenth(Math.min(origin.x, local.x));
+      shape.y = tenth(Math.min(origin.y, local.y));
+      shape.w = tenth(Math.abs(local.x - origin.x));
+      shape.h = tenth(Math.abs(local.y - origin.y));
+    } else {
+      shape.points[1] = [tenth(local.x - shape.x), tenth(local.y - shape.y)];
+    }
+    // Only the element being drawn is rebuilt while the pointer moves.
+    const next = elementNode(shape, gesture.byId);
+    gesture.node.replaceWith(next);
+    gesture.node = next;
+  }
+
+  function endDraw() {
+    const { state, element: shape, before } = gesture;
+    const keep = settleDrawn(state, shape);
+    if (!keep) state.elements = state.elements.filter((entry) => entry !== shape);
+    finish(state, before);
+    if (!keep || shape.type === "pen") return;
+    setTool("select");
+    selectElement(state, shape.id);
+  }
+
+  // Gives a click-sized shape a default size and attaches a connector's far end.
+  function settleDrawn(state, shape) {
+    if (shape.type === "pen") {
+      if (shape.points.length < 2) shape.points.push([0.1, 0.1]);
+      return true;
+    }
+    if (SHAPES.has(shape.type)) {
+      if (shape.w < 4 && shape.h < 4) {
+        Object.assign(shape, { x: shape.x - 60, y: shape.y - 32, w: 120, h: 64 });
+      }
+      return true;
+    }
+    const [dx, dy] = shape.points[1];
+    if (Math.hypot(dx, dy) < 4) return false;
+    const others = state.elements.filter((entry) => entry !== shape);
+    const end = shapeAt(others, { x: shape.x + dx, y: shape.y + dy });
+    if (end && end.id !== shape.start) shape.end = end.id;
+    return true;
+  }
+
+  // Select tool on a drawing: the resize handle, then the element under the pointer.
+  function startElementGesture(event, state) {
+    const local = localPoint(state, event);
+    const chosen = selectedFrame === state ? selectedElement() : null;
+    const base = { state, before: snapshot(state), x: event.clientX, y: event.clientY };
+    if (chosen && SHAPES.has(chosen.type)) {
+      const corner = resizeCorner(chosen);
+      if (Math.hypot(local.x - corner.x, local.y - corner.y) <= 8 / view.z) {
+        event.preventDefault();
+        gesture = { ...base, kind: "resize", element: chosen, from: { w: chosen.w, h: chosen.h } };
+        viewport.setPointerCapture(event.pointerId);
+        return true;
+      }
+    }
+    const hit = hitElement(state.elements, local, 6 / view.z);
+    selectElement(state, hit?.id ?? null);
+    if (!hit) return false;
+    event.preventDefault();
+    gesture = { ...base, kind: "element", element: hit, from: null, moved: false };
+    return true;
+  }
+
+  function moveElement(event) {
+    const dx = event.clientX - gesture.x;
+    const dy = event.clientY - gesture.y;
+    const { state, element: shape } = gesture;
+    if (!gesture.moved) {
+      if (Math.hypot(dx, dy) < 3) return;
+      gesture.moved = true;
+      viewport.setPointerCapture(event.pointerId);
+      viewport.classList.add("spaces-dragging");
+      if (shape.start || shape.end) freeze(shape, indexElements(state.elements));
+      gesture.from = { x: shape.x, y: shape.y };
+    }
+    shape.x = tenth(gesture.from.x + dx / view.z);
+    shape.y = tenth(gesture.from.y + dy / view.z);
+    render(state);
+  }
+
+  function moveResize(event) {
+    const { element: shape, from, state } = gesture;
+    shape.w = tenth(Math.max(8, from.w + (event.clientX - gesture.x) / view.z));
+    shape.h = tenth(Math.max(8, from.h + (event.clientY - gesture.y) / view.z));
+    render(state);
+  }
+
+  function endElement() {
+    if (gesture.kind === "element" && !gesture.moved) return;
+    finish(gesture.state, gesture.before);
+  }
+
+  function deleteElement() {
+    const state = selectedFrame;
+    const id = state.selected;
+    const before = snapshot(state);
+    const byId = indexElements(state.elements);
+    for (const entry of state.elements) {
+      if (entry.start === id || entry.end === id) freeze(entry, byId);
+    }
+    state.elements = state.elements.filter((entry) => entry.id !== id);
+    selectElement(null, null);
+    finish(state, before);
+  }
+
+  // Text on a shape, a connector or loose on the canvas is typed in place.
+  function fitLabel(state, shape, input) {
+    input.style.height = "0";
+    const height = Math.max(22, input.scrollHeight);
+    input.style.height = height + "px";
+    let box;
+    if (shape.type === "text") {
+      box = { x: shape.x, y: shape.y, w: textBox(input.value || " ").w + 24 };
+    } else if (SHAPES.has(shape.type)) {
+      box = { x: shape.x, y: shape.y + shape.h / 2 - height / 2, w: shape.w };
+    } else {
+      const [a, b] = connectorEnds(shape, indexElements(state.elements));
+      box = { x: (a.x + b.x) / 2 - 90, y: (a.y + b.y) / 2 - height / 2, w: 180 };
+    }
+    input.style.left = box.x + "px";
+    input.style.top = box.y + "px";
+    input.style.width = box.w + "px";
+  }
+
+  function editLabel(state, shape, before = snapshot(state)) {
+    const input = element("textarea", "spaces-draw-input draw-" + shape.color);
+    input.maxLength = 4000;
+    input.value = shape.text ?? "";
+    input.setAttribute("aria-label", shape.type === "text" ? "Text" : "Label");
+    input.classList.toggle("spaces-draw-input-free", shape.type === "text");
+    state.editing = shape.id;
+    render(state);
+    state.node.append(input);
+    fitLabel(state, shape, input);
+    input.focus({ preventScroll: true });
+    input.select();
+    input.addEventListener("input", () => fitLabel(state, shape, input));
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" || (event.key === "Enter" && (event.metaKey || event.ctrlKey))) {
+        event.preventDefault();
+        input.blur();
+      }
+    });
+    input.addEventListener("blur", () => commitLabel(state, shape.id, input, before), {
+      once: true,
+    });
+  }
+
+  function commitLabel(state, id, input, before) {
+    const value = input.value.replace(/\s+$/, "");
+    input.remove();
+    state.editing = null;
+    const shape = state.elements.find((entry) => entry.id === id);
+    if (shape?.type === "text" && !value.trim()) {
+      state.elements = state.elements.filter((entry) => entry !== shape);
+      if (selectedFrame === state) selectElement(null, null);
+    } else if (shape) {
+      if (value.trim()) shape.text = value;
+      else delete shape.text;
+      if (shape.type === "text") Object.assign(shape, textBox(value));
+    }
+    finish(state, before);
+    viewport.focus({ preventScroll: true });
+  }
+
+  // ---- Sticky notes ---------------------------------------------------------------------
+
+  function newSticky(point, text = "") {
+    if (!ready || mutating) return;
+    const node = stickyCard(null);
+    place(node, cardSpot(point));
+    lift(node);
+    world.append(node);
+    selectCard(node);
+    showEmpty();
+    editSticky(node, text);
+  }
+
+  function editSticky(node, text) {
+    if (node.classList.contains("spaces-editing")) return;
+    const body = node.querySelector(".spaces-sticky-text");
+    const input = element("textarea", "spaces-sticky-input");
+    input.maxLength = 65536;
+    input.value = text ?? stickies.get(node)?.text ?? "";
+    input.setAttribute("aria-label", "Note");
+    node.classList.add("spaces-editing");
+    body.hidden = true;
+    node.insertBefore(input, body);
+    const grow = () => {
+      input.style.height = "0";
+      input.style.height = input.scrollHeight + "px";
+    };
+    grow();
+    input.focus({ preventScroll: true });
+    input.addEventListener("input", grow);
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" || (event.key === "Enter" && (event.metaKey || event.ctrlKey))) {
+        event.preventDefault();
+        input.blur();
+      }
+    });
+    input.addEventListener("blur", () => void commitSticky(node, input), { once: true });
+  }
+
+  async function commitSticky(node, input) {
+    const item = stickies.get(node);
+    const value = input.value;
+    const body = node.querySelector(".spaces-sticky-text");
+    input.remove();
+    node.classList.remove("spaces-editing");
+    body.hidden = false;
+    if (!value.trim() || value === item?.text) {
+      if (item) body.textContent = item.text;
+      else discard(node);
+      showEmpty();
+      return;
+    }
+    body.textContent = value;
+    const at = item ? undefined : { x: parseFloat(node.style.left), y: parseFloat(node.style.top) };
+    try {
+      const { item: saved } = await api(
+        "spaces",
+        item
+          ? { action: "edit-note", id: item.id, text: value }
+          : { action: "add-note", text: value, at },
+      );
+      if (!item) discard(node);
+      const next = insert(saved);
+      if (selectedCard === node || !item) selectCard(next);
+    } catch (error) {
+      message("spaces-error", "Couldn’t save the note: " + error.message);
+    }
+  }
+
+  // ---- Lists and search -----------------------------------------------------------------
 
   async function load(action) {
     active = true;
@@ -411,93 +1260,146 @@ export function createSpacesView({ $, api, button, element, message }) {
     }
     if (action?.kind === "search") searchInput.value = action.query;
     if (action && ["saved", "open", "remove"].includes(action.kind)) searchInput.value = "";
-    let cards;
+    let list;
     await run(
       async () => {
         unavailablePapers.clear();
-        cards = await loadCards();
+        list = await loadCards();
       },
       "spaces-error",
       true,
     );
-    if (active && cards && action) applyLoadedAction(action, cards);
+    if (active && list && action) applyLoadedAction(action, list);
   }
 
-  function applyLoadedAction(action, cards) {
+  function applyLoadedAction(action, list) {
     if (action.kind === "search") {
       searchInput.focus();
+      showNextMatch();
       return;
     }
     if (editor.open) return;
-    if (action.kind === "draft") openCard(undefined, action.text);
-    if (action.kind === "open" || action.kind === "remove") {
-      const item = cards.find((entry) => entry.id === action.id);
-      if (!item) {
-        message("spaces-status", "That card is no longer available.");
-        return;
-      }
-      openCard(item);
-      if (action.kind === "remove") confirmRemoval();
+    if (action.kind === "draft") newSticky(viewCenter(), action.text);
+    if (action.kind !== "open" && action.kind !== "remove") return;
+    const item = list.find((entry) => entry.id === action.id);
+    if (!item) {
+      message("spaces-status", "That card is no longer available.");
+      return;
     }
+    const node = $("space-card-" + item.id);
+    if (node) {
+      centerOn(node);
+      selectCard(node);
+    }
+    current = item;
+    if (item.kind === "link" || item.kind === "image") openCard(item);
+    if (action.kind === "remove") confirmRemoval();
+  }
+
+  // A card being edited, drawn on or saved keeps its local state over the listed one.
+  function holdsLocalState(node) {
+    const frame = frames.get(node);
+    if (node.classList.contains("spaces-editing")) return true;
+    if (!frame) return false;
+    return Boolean(frame.dirty || frame.writing || frame.editing || gesture?.state === frame);
   }
 
   // Reuse the card of every unchanged item so its images stay decoded and its embeds do not
-  // reload; only added, edited, removed or moved cards touch the DOM.
-  function reconcileCards(items) {
+  // reload; only added, edited and removed cards touch the DOM. Cards are never reordered,
+  // since moving an iframe in the DOM reloads it.
+  function reconcileCards(list) {
     const existing = new Map();
-    for (const node of grid.children) existing.set(node.id, node);
+    for (const node of world.querySelectorAll(":scope > .spaces-card[data-id]"))
+      existing.set(node.dataset.id, node);
     const wanted = new Set();
-    let cursor = grid.firstElementChild;
-    for (const item of items) {
-      const id = "space-card-" + item.id;
-      wanted.add(id);
-      const signature = JSON.stringify(item);
-      let node = existing.get(id);
-      if (!node || signatures.get(node) !== signature) {
-        const old = node?.querySelector(".spaces-embed");
-        if (old) observer.unobserve(old);
+    for (const item of list) {
+      wanted.add(item.id);
+      if (item.at && !positions.has(item.id)) positions.set(item.id, item.at);
+      let node = existing.get(item.id);
+      if (node && holdsLocalState(node)) continue;
+      items.set(item.id, item);
+      const sig = signature(item);
+      if (!node || signatures.get(node) !== sig) {
         const next = card(item);
-        signatures.set(next, signature);
-        if (node) node.replaceWith(next);
+        signatures.set(next, sig);
+        if (node) {
+          const frame = frames.get(node);
+          if (frame) forget(frame);
+          const old = node.querySelector(".spaces-embed");
+          if (old) observer.unobserve(old);
+          node.replaceWith(next);
+        } else world.append(next);
         node = next;
-        if (cursor === existing.get(id)) cursor = node;
-      } else {
-        // A reused card follows the cleared list of unavailable papers like a new one would.
-        const slot = node.querySelector(".spaces-embed");
-        if (slot) {
-          slot.hidden = unavailablePapers.has(sources.get(slot).url);
-          if (slot.parentElement !== node) slot.parentElement.hidden = slot.hidden;
-        }
-      }
-      if (node === cursor) cursor = cursor.nextElementSibling;
-      else grid.insertBefore(node, cursor);
+      } else refreshPaper(node);
+      const at = positions.get(item.id);
+      if (at && gesture?.node !== node) place(node, at);
     }
     for (const [id, node] of existing) {
-      if (wanted.has(id)) continue;
-      const slot = node.querySelector(".spaces-embed");
-      if (slot) observer.unobserve(slot);
-      node.remove();
+      if (wanted.has(id) || holdsLocalState(node)) continue;
+      discard(node);
+      positions.delete(id);
+      items.delete(id);
     }
+    layoutUnplaced();
+  }
+
+  // A reused card follows the cleared list of unavailable papers like a new one would.
+  function refreshPaper(node) {
+    const slot = node.querySelector(".spaces-embed");
+    if (!slot) return;
+    slot.hidden = unavailablePapers.has(sources.get(slot).url);
+    if (slot.parentElement !== node) slot.parentElement.hidden = slot.hidden;
   }
 
   async function loadCards() {
-    const generation = ++searchGeneration;
-    const query = searchInput.value.trim();
-    const result = await api("spaces", query ? { action: "search", query } : { action: "list" });
-    if (!active || generation !== searchGeneration || query !== searchInput.value.trim()) return;
+    const generation = ++listGeneration;
+    const result = await api("spaces", { action: "list" });
+    if (!active || generation !== listGeneration) return;
     ready = true;
     reconcileCards(result.items);
-    if (query && result.unindexedLinks) {
-      const count = result.unindexedLinks;
-      message(
-        "spaces-status",
-        `Link text unavailable for ${count} ${count === 1 ? "card" : "cards"}.`,
-      );
-    } else message("spaces-status", "");
     updateEmbedVisibility();
     showEmpty();
     void hydratePreviews(result.items);
+    await applySearch();
     return result.items;
+  }
+
+  // Search leaves every card where it is: matches stay lit, the rest fade, and Enter in the
+  // search box moves the view from one match to the next.
+  async function applySearch() {
+    const generation = ++searchGeneration;
+    const query = searchInput.value.trim();
+    let result = null;
+    if (query) {
+      result = await api("spaces", { action: "search", query });
+      if (!active || generation !== searchGeneration || query !== searchInput.value.trim()) return;
+    }
+    matches = result ? result.items.map((item) => item.id) : null;
+    matchCursor = -1;
+    const found = new Set(matches);
+    for (const node of cards()) {
+      node.classList.toggle("spaces-dim", Boolean(matches) && !found.has(node.dataset.id));
+      node.classList.toggle("spaces-match", Boolean(matches) && found.has(node.dataset.id));
+    }
+    const count = matches?.length ?? 0;
+    let summary = "";
+    if (matches && count) summary = `${count} ${count === 1 ? "match" : "matches"} · Enter to go`;
+    else if (matches) summary = "No matching cards";
+    message("spaces-matches", summary);
+    if (result?.unindexedLinks) {
+      const unindexed = result.unindexedLinks;
+      message(
+        "spaces-status",
+        `Link text unavailable for ${unindexed} ${unindexed === 1 ? "card" : "cards"}.`,
+      );
+    }
+  }
+
+  function showNextMatch() {
+    const nodes = (matches ?? []).map((id) => $("space-card-" + id)).filter(Boolean);
+    if (!nodes.length) return;
+    matchCursor = (matchCursor + 1) % nodes.length;
+    centerOn(nodes[matchCursor]);
   }
 
   function queueSearch() {
@@ -509,7 +1411,7 @@ export function createSpacesView({ $, api, button, element, message }) {
       const generation = searchGeneration + 1;
       try {
         message("spaces-error", "");
-        await loadCards();
+        await applySearch();
       } catch (error) {
         if (active && generation === searchGeneration) message("spaces-error", error.message);
       }
@@ -535,26 +1437,52 @@ export function createSpacesView({ $, api, button, element, message }) {
       message("spaces-error", "Wait for Spaces to load or finish saving, then paste again.");
       return;
     }
+    const at = pointer ?? viewCenter();
+    if (files.length) addImages(files, at);
+    else
+      void run(async () => {
+        const { item } = await api("spaces", { action: "add-note", text: note, at: cardSpot(at) });
+        insert(item);
+        message("spaces-status", "Added to Spaces.");
+      });
+  });
+
+  function addImages(files, at) {
     void run(async () => {
       for (const file of files) {
         if (!imageTypes.has(file.type) || file.size > 4 * 1024 * 1024) {
-          throw new Error("Paste a PNG, JPEG or WebP image up to 4 MB.");
+          throw new Error("Add a PNG, JPEG or WebP image up to 4 MB.");
         }
       }
-      if (files.length) {
-        for (const file of files) {
-          const { item } = await api("spaces", await imageInput(file));
-          insert(item);
-        }
-      } else {
-        const { item } = await api("spaces", { action: "add-note", text: note });
+      for (const [index, file] of files.entries()) {
+        const input = { ...(await imageInput(file)), at: cardSpot(at, index * GAP) };
+        const { item } = await api("spaces", input);
         insert(item);
       }
       message("spaces-status", "Added to Spaces.");
     });
-  });
+  }
 
-  $("spaces-new").addEventListener("click", () => openCard());
+  $("spaces-image").addEventListener("click", () => $("spaces-image-file").click());
+  $("spaces-image-file").addEventListener("change", (event) => {
+    const files = [...event.target.files];
+    event.target.value = "";
+    if (files.length) addImages(files, viewCenter());
+  });
+  for (const control of section.querySelectorAll(".spaces-tool[data-tool]"))
+    control.addEventListener("click", () => setTool(control.dataset.tool));
+  for (const swatch of colors.querySelectorAll("[data-color]"))
+    swatch.addEventListener("click", () => setColor(swatch.dataset.color));
+  $("spaces-zoom-in").addEventListener("click", () => zoomTo(view.z * 1.25));
+  $("spaces-zoom-out").addEventListener("click", () => zoomTo(view.z / 1.25));
+  $("spaces-zoom-reset").addEventListener("click", () => zoomTo(1));
+  $("spaces-zoom-fit").addEventListener("click", fit);
+  searchInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      showNextMatch();
+    }
+  });
   $("spaces-close").addEventListener("click", () => editor.close());
   window.pimiWorkspace?.onSpaceLinkError(() => {
     message("spaces-card-error", "Couldn’t open this link in your browser.");
@@ -562,7 +1490,7 @@ export function createSpacesView({ $, api, button, element, message }) {
   window.pimiWorkspace?.onPaperUnavailable?.((url) => {
     if (inlineEmbed(url)?.kind !== "arxiv") return;
     unavailablePapers.add(url);
-    for (const slot of grid.querySelectorAll('.spaces-embed[data-embed-kind="arxiv"]')) {
+    for (const slot of world.querySelectorAll('.spaces-embed[data-embed-kind="arxiv"]')) {
       if (sources.get(slot)?.url !== url) continue;
       observer.unobserve(slot);
       slot.replaceChildren();
@@ -583,44 +1511,26 @@ export function createSpacesView({ $, api, button, element, message }) {
   confirmation.addEventListener("close", () => {
     if (confirmation.returnValue !== "remove" || !current) return;
     const { id } = current;
+    const frame = frames.get($("space-card-" + id));
     void run(async () => {
+      if (frame) {
+        forget(frame);
+        await frame.saving;
+      }
       await api("spaces", { action: "remove", id });
       removeCard(id);
+      positions.delete(id);
       editor.close();
       showEmpty();
-      $("spaces-new").focus();
+      viewport.focus({ preventScroll: true });
       message("spaces-status", "Card removed.");
     }, "spaces-card-error");
   });
-  form.addEventListener("submit", (event) => {
-    event.preventDefault();
-    if (current && current.kind !== "note") return;
-    void run(async () => {
-      const request = current
-        ? { action: "edit-note", id: current.id, text: text.value }
-        : { action: "add-note", text: text.value };
-      const { item } = await api("spaces", request);
-      insert(item);
-      editor.close();
-      $("space-card-" + item.id)
-        .querySelector("button")
-        .focus();
-      message("spaces-status", "Note saved.");
-    }, "spaces-card-error");
-  });
 
-  // Every way out of an open card (Escape, the close button, a click on the backdrop, back)
-  // lands here. A note with unsaved text is saved first so closing never loses it; Cancel is
-  // the one explicit discard.
   function dismissCard() {
     if (!editor.open || mutating) return;
     if (confirmation.open) {
       confirmation.close();
-      return;
-    }
-    const editing = !current || current.kind === "note";
-    if (editing && text.value.trim() && text.value !== (current?.text ?? "")) {
-      form.requestSubmit();
       return;
     }
     editor.close();
@@ -678,6 +1588,277 @@ export function createSpacesView({ $, api, button, element, message }) {
     if (dismiss) dismissCard();
   });
 
+  // ---- Pointer --------------------------------------------------------------------------
+
+  function startPan(event) {
+    event.preventDefault();
+    gesture = { kind: "pan", x: event.clientX, y: event.clientY, from: { ...view } };
+    viewport.setPointerCapture(event.pointerId);
+    viewport.classList.add("spaces-panning");
+  }
+
+  // A card moves once the pointer travels a few pixels, so a plain click still opens it.
+  function startCardGesture(event, node) {
+    const frame = frames.get(node);
+    const from = frame?.at ?? positions.get(node.dataset.id);
+    if (!from) return;
+    gesture = { kind: "card", node, x: event.clientX, y: event.clientY, from, moved: false };
+  }
+
+  function moveCard(event) {
+    const dx = event.clientX - gesture.x;
+    const dy = event.clientY - gesture.y;
+    if (!gesture.moved) {
+      if (Math.hypot(dx, dy) < 4) return;
+      gesture.moved = true;
+      viewport.setPointerCapture(event.pointerId);
+      viewport.classList.add("spaces-dragging");
+      gesture.node.classList.add("spaces-card-lifted");
+      lift(gesture.node);
+    }
+    const at = {
+      x: Math.round(clamp(gesture.from.x + dx / view.z, -LIMIT, LIMIT)),
+      y: Math.round(clamp(gesture.from.y + dy / view.z, -LIMIT, LIMIT)),
+    };
+    if (gesture.node.dataset.id) positions.set(gesture.node.dataset.id, at);
+    place(gesture.node, at);
+  }
+
+  function endCard() {
+    if (!gesture.moved) return;
+    const { node } = gesture;
+    const id = node.dataset.id;
+    node.classList.remove("spaces-card-lifted");
+    // A drawing still being added carries its position in that save.
+    if (id) void savePositions([{ id, at: positions.get(id) }]);
+    else if (frames.has(node)) scheduleSave(frames.get(node));
+    justDragged = true;
+    setTimeout(() => {
+      justDragged = false;
+    });
+  }
+
+  function movePan(event) {
+    view.x = gesture.from.x + event.clientX - gesture.x;
+    view.y = gesture.from.y + event.clientY - gesture.y;
+    applyView();
+  }
+
+  const moves = {
+    pan: movePan,
+    card: moveCard,
+    draw: moveDraw,
+    element: moveElement,
+    resize: moveResize,
+  };
+  const ends = { card: endCard, draw: endDraw, element: endElement, resize: endElement };
+
+  viewport.addEventListener("pointerdown", (event) => {
+    if (event.target.closest("textarea")) return;
+    viewport.focus({ preventScroll: true });
+    if (event.button === 1 || (event.button === 0 && (tool === "hand" || spaceHeld))) {
+      startPan(event);
+      return;
+    }
+    if (event.button !== 0 || mutating || gesture) return;
+    const node = event.target.closest(".spaces-card");
+    if (DRAW_TOOLS.has(tool)) {
+      startDraw(event, node?.classList.contains("spaces-frame") ? node : null);
+      return;
+    }
+    if (tool === "sticky") {
+      event.preventDefault();
+      newSticky(toWorld(event.clientX, event.clientY));
+      setTool("select");
+      return;
+    }
+    if (!node) {
+      selectCard(null);
+      selectElement(null, null);
+      startPan(event);
+      return;
+    }
+    selectCard(node);
+    const frame = frames.get(node);
+    if (frame && startElementGesture(event, frame)) return;
+    if (!frame) selectElement(null, null);
+    startCardGesture(event, node);
+  });
+
+  viewport.addEventListener("pointermove", (event) => {
+    pointer = toWorld(event.clientX, event.clientY);
+    if (gesture) moves[gesture.kind](event);
+  });
+
+  function endGesture() {
+    if (gesture) ends[gesture.kind]?.();
+    gesture = null;
+    viewport.classList.remove("spaces-panning", "spaces-dragging");
+  }
+  viewport.addEventListener("pointerup", endGesture);
+  viewport.addEventListener("pointercancel", endGesture);
+  viewport.addEventListener("pointerleave", () => {
+    if (!gesture) pointer = null;
+  });
+  // The click that ends a drag must not open the card.
+  world.addEventListener(
+    "click",
+    (event) => {
+      if (!justDragged) return;
+      event.preventDefault();
+      event.stopPropagation();
+    },
+    true,
+  );
+
+  // Double-click writes: a sticky on the canvas, a label on a shape or connector, loose text
+  // inside a drawing.
+  viewport.addEventListener("dblclick", (event) => {
+    if (tool !== "select" || mutating || event.target.closest("textarea")) return;
+    const node = event.target.closest(".spaces-card");
+    if (!node) {
+      newSticky(toWorld(event.clientX, event.clientY));
+      return;
+    }
+    if (stickies.has(node)) {
+      editSticky(node);
+      return;
+    }
+    const frame = frames.get(node);
+    if (!frame) return;
+    const hit = hitElement(frame.elements, localPoint(frame, event), 6 / view.z);
+    if (hit && hit.type !== "pen") {
+      selectElement(frame, hit.id);
+      editLabel(frame, hit);
+    } else if (!hit) {
+      setTool("text");
+      startDraw(event, node);
+    }
+  });
+
+  // Scrolling pans; pinch or Ctrl/Cmd+scroll zooms around the pointer.
+  viewport.addEventListener(
+    "wheel",
+    (event) => {
+      event.preventDefault();
+      if (event.ctrlKey || event.metaKey) {
+        zoomTo(view.z * Math.exp(-event.deltaY * 0.01), event.clientX, event.clientY);
+        return;
+      }
+      const unit = event.deltaMode === 1 ? 16 : 1;
+      view.x -= event.deltaX * unit;
+      view.y -= event.deltaY * unit;
+      applyView();
+    },
+    { passive: false },
+  );
+
+  // Focus can scroll an overflow-hidden box; keep it at the origin and move the view instead.
+  viewport.addEventListener("scroll", () => {
+    viewport.scrollTop = 0;
+    viewport.scrollLeft = 0;
+  });
+  world.addEventListener("focusin", (event) => {
+    const node = event.target.closest(".spaces-card");
+    if (!node || gesture || !node.dataset.id) return;
+    const box = node.getBoundingClientRect();
+    const area = viewport.getBoundingClientRect();
+    const hidden =
+      box.right < area.left + 40 ||
+      box.left > area.right - 40 ||
+      box.bottom < area.top + 40 ||
+      box.top > area.bottom - 40;
+    if (hidden) centerOn(node);
+  });
+
+  // ---- Keys -----------------------------------------------------------------------------
+
+  function removeSelected() {
+    if (selectedFrame?.selected) {
+      deleteElement();
+      return;
+    }
+    const item = items.get(selectedCard?.dataset.id);
+    if (!item) return;
+    current = item;
+    confirmRemoval();
+  }
+
+  function editSelected(event) {
+    const sticky = event.target.closest?.(".spaces-sticky") ?? selectedCard;
+    const chosen = selectedElement();
+    if (chosen && chosen.type !== "pen") editLabel(selectedFrame, chosen);
+    else if (sticky && stickies.has(sticky)) editSticky(sticky);
+    else if (selectedCard && items.has(selectedCard.dataset.id)) {
+      const item = items.get(selectedCard.dataset.id);
+      if (item.kind === "link" || item.kind === "image") openCard(item);
+    }
+  }
+
+  const shortcuts = {
+    v: () => setTool("select"),
+    h: () => setTool("hand"),
+    p: () => setTool("pen"),
+    r: () => setTool("rect"),
+    o: () => setTool("ellipse"),
+    d: () => setTool("diamond"),
+    a: () => setTool("arrow"),
+    l: () => setTool("line"),
+    t: () => setTool("text"),
+    n: () => setTool("sticky"),
+    i: () => $("spaces-image-file").click(),
+    0: () => zoomTo(1),
+    1: fit,
+    "=": () => zoomTo(view.z * 1.25),
+    "+": () => zoomTo(view.z * 1.25),
+    "-": () => zoomTo(view.z / 1.25),
+  };
+  function canvasKeys(event) {
+    return (
+      !section.hidden &&
+      !editor.open &&
+      !confirmation.open &&
+      !event.target.closest?.("input, textarea, select, [contenteditable]")
+    );
+  }
+  const keyActions = {
+    Delete: removeSelected,
+    Backspace: removeSelected,
+    Enter: editSelected,
+    Escape: () => {
+      setTool("select");
+      selectCard(null);
+      selectElement(null, null);
+    },
+  };
+  document.addEventListener("keydown", (event) => {
+    if (!canvasKeys(event) || gesture) return;
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") {
+      event.preventDefault();
+      if (event.shiftKey) redo();
+      else undo();
+      return;
+    }
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === " " && !event.target.closest?.("button")) {
+      event.preventDefault();
+      spaceHeld = true;
+      viewport.classList.add("spaces-space-held");
+      return;
+    }
+    const action = keyActions[event.key] ?? shortcuts[event.key.toLowerCase()];
+    if (!action || event.repeat || mutating) return;
+    event.preventDefault();
+    action(event);
+  });
+  document.addEventListener("keyup", (event) => {
+    if (event.key !== " ") return;
+    spaceHeld = false;
+    viewport.classList.remove("spaces-space-held");
+  });
+  applyView();
+  updateColors();
+
   return {
     load,
     resume,
@@ -686,6 +1867,11 @@ export function createSpacesView({ $, api, button, element, message }) {
       clearTimeout(searchTimer);
       searchGeneration++;
       searchPending = false;
+      // Typing commits on blur, and the drawings save now instead of after their delay.
+      const typing = section.querySelector("textarea:focus");
+      typing?.blur();
+      for (const node of world.querySelectorAll(":scope > .spaces-frame"))
+        void flush(frames.get(node));
       updateEmbedVisibility();
       if (!editor.open) return;
       confirmation.close();

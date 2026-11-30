@@ -1,3 +1,249 @@
+/* Spaces is an infinite canvas: the section fills the window under the toolbar, cards sit at
+   stored positions on #spaces-items, and the controls float over it. */
+#spaces:not([hidden]) {
+  position: fixed;
+  inset: var(--toolbar-height) 0 0;
+  overflow: hidden;
+}
+
+.spaces-viewport {
+  --spaces-dot: 17px;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  outline: none;
+  touch-action: none;
+  cursor: default;
+  /* The dots move and scale with the canvas; spaces.js sets the size and offset. */
+  background-image: radial-gradient(
+    color-mix(in srgb, var(--control-line) 70%, transparent) 1px,
+    transparent 1px
+  );
+  background-size: var(--spaces-dot) var(--spaces-dot);
+}
+.spaces-viewport[data-tool="hand"],
+.spaces-viewport.spaces-space-held {
+  cursor: grab;
+}
+.spaces-viewport.spaces-panning,
+.spaces-viewport.spaces-panning * {
+  cursor: grabbing !important;
+}
+/* An iframe under the pointer would take the drag away from the page. */
+.spaces-viewport:is(.spaces-panning, .spaces-dragging, [data-tool="hand"], .spaces-space-held)
+  iframe {
+  pointer-events: none;
+}
+
+.spaces-world {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  transform-origin: 0 0;
+}
+
+.spaces-overlay {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+}
+.spaces-overlay > * {
+  pointer-events: auto;
+}
+.spaces-overlay-start {
+  top: 14px;
+  left: var(--gutter);
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+.spaces-overlay-start > * {
+  pointer-events: none;
+}
+.spaces-overlay-start h1 {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.spaces-overlay-start p {
+  margin: 0;
+  font-size: 0.92rem;
+}
+.spaces-overlay-end {
+  top: 12px;
+  right: var(--gutter);
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+.spaces-overlay-end .task-search-box {
+  border-color: var(--line);
+  background: var(--canvas);
+  box-shadow: var(--control-shadow);
+}
+.spaces-overlay-end .task-search-box:focus-within {
+  border-color: var(--control-line);
+}
+.spaces-overlay-end .task-search-box input {
+  min-height: 30px;
+  font-size: 0.92rem;
+}
+#spaces-matches {
+  margin: 0;
+  font-size: 12px;
+}
+
+.spaces-tools,
+.spaces-zoom {
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--canvas);
+  box-shadow: var(--control-shadow);
+  pointer-events: auto;
+}
+.spaces-tools {
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  gap: 2px;
+}
+.spaces-colors {
+  top: 58px;
+  left: 50%;
+  transform: translateX(-50%);
+  gap: 4px;
+  padding: 5px 7px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--canvas);
+  box-shadow: var(--control-shadow);
+  pointer-events: auto;
+}
+.spaces-colors[hidden] {
+  display: none;
+}
+.spaces-swatch {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  background: currentColor;
+  background-clip: content-box;
+  box-shadow: inset 0 0 0 3px var(--canvas);
+}
+.spaces-swatch[aria-pressed="true"] {
+  border-color: currentColor;
+}
+.spaces-zoom {
+  bottom: 14px;
+  left: var(--gutter);
+  gap: 2px;
+}
+.spaces-tool {
+  display: grid;
+  place-items: center;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.9rem;
+}
+.spaces-tool:hover:not(:disabled) {
+  background: var(--raised);
+  color: inherit;
+}
+.spaces-tool[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--focus) 16%, transparent);
+  color: var(--focus);
+}
+.spaces-tool .glyph {
+  width: 17px;
+  height: 17px;
+}
+.spaces-zoom-level {
+  min-width: 52px;
+  font-variant-numeric: tabular-nums;
+}
+.spaces-tools-divider {
+  width: 1px;
+  height: 20px;
+  margin-inline: 4px;
+  background: var(--line);
+}
+
+.spaces-messages {
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  flex-direction: column;
+  max-width: min(520px, calc(100vw - 32px));
+}
+.spaces-messages > p {
+  margin: 0;
+  padding: 6px 11px;
+  border-radius: 8px;
+  background: var(--canvas);
+  box-shadow: var(--control-shadow);
+}
+.spaces-copy-feedback {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid var(--line);
+  font-size: 12px;
+}
+.spaces-copy-feedback .glyph {
+  color: var(--muted);
+}
+
+.spaces-empty {
+  position: absolute;
+  top: 45%;
+  left: 50%;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+  margin: 0;
+  color: var(--muted);
+  text-align: center;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.spaces-empty .glyph {
+  width: 30px;
+  height: 30px;
+}
+
+.spaces-world > .spaces-card {
+  position: absolute;
+  width: 260px;
+  touch-action: none;
+}
+.spaces-card.spaces-card-lifted {
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.22);
+}
+.spaces-card.spaces-dim {
+  opacity: 0.25;
+}
+.spaces-card.spaces-match {
+  border-color: var(--focus);
+}
+
+/* Shared with the Memory header. */
 .spaces-header h1 {
   margin-bottom: 2px;
   font-size: 1.25rem;
@@ -8,28 +254,6 @@
   margin: 0;
   font-size: 0.92rem;
 }
-
-.spaces-controls {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-/* Same controls as the app's sidebar: a filled search field and a plain bordered button. */
-.spaces-controls .task-search-box {
-  border-color: transparent;
-  background: var(--raised);
-}
-.spaces-controls .task-search-box:focus-within {
-  border-color: var(--control-line);
-  background: var(--canvas);
-}
-.spaces-controls .task-search-box input {
-  min-height: 30px;
-  font-size: 0.92rem;
-}
-.spaces-controls .button,
 .memory-header-actions .button.secondary {
   gap: 6px;
   min-height: 32px;
@@ -37,75 +261,10 @@
   font-size: 0.92rem;
   font-weight: 500;
 }
-.spaces-controls .button .glyph,
 .memory-header-actions .button.secondary .glyph {
   width: 15px;
   height: 15px;
   color: var(--muted);
-}
-
-.spaces-copy-feedback {
-  position: absolute;
-  z-index: 2;
-  top: 10px;
-  right: 10px;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  margin: 0;
-  padding: 7px 11px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--canvas);
-  box-shadow: var(--control-shadow);
-  font-size: 12px;
-  pointer-events: none;
-}
-
-.spaces-copy-feedback .glyph {
-  color: var(--muted);
-}
-
-/* The dot grid covers the whole view, edge to edge, behind the header and cards. It lives on a
-   fixed layer instead of body so theme-specific body backgrounds keep their own layer lists. */
-#spaces::before {
-  content: "";
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  background-image: radial-gradient(
-    color-mix(in srgb, var(--control-line) 70%, transparent) 1px,
-    transparent 1px
-  );
-  background-size: 17px 17px;
-}
-
-.spaces-board {
-  position: relative;
-  min-height: 400px;
-}
-
-.spaces-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 9px;
-  margin: 128px 0 0;
-  color: var(--muted);
-  text-align: center;
-}
-
-.spaces-empty .glyph {
-  width: 30px;
-  height: 30px;
-}
-
-.spaces-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 245px), 1fr));
-  align-items: start;
-  gap: 13px;
 }
 
 .spaces-card {
@@ -116,9 +275,6 @@
   box-shadow: var(--control-shadow);
 }
 
-.spaces-card-note {
-  background: color-mix(in srgb, var(--canvas) 92%, var(--amber));
-}
 .spaces-card:hover {
   border-color: var(--control-line);
 }
@@ -138,15 +294,6 @@
 
 .spaces-card-body:focus-visible {
   outline-offset: -3px;
-}
-
-.spaces-note-preview {
-  display: -webkit-box;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 7;
 }
 
 .spaces-card-image .spaces-card-body {
@@ -358,15 +505,6 @@
 .spaces-card-heading code:empty {
   display: none;
 }
-.spaces-dialog label {
-  display: grid;
-  gap: 5px;
-  color: var(--muted);
-}
-.spaces-dialog textarea {
-  min-height: 145px;
-  resize: vertical;
-}
 .spaces-dialog img {
   max-width: 100%;
   max-height: 62vh;
@@ -394,4 +532,176 @@
 }
 .spaces-card-heading {
   padding-right: 36px;
+}
+
+/* Drawings: each is a frame that grows around what is drawn in it. The frame itself is
+   invisible; a dashed edge shows where it ends on hover or when it is selected. */
+.spaces-world > .spaces-frame {
+  overflow: visible;
+  border: 1px dashed transparent;
+  border-radius: 6px;
+  background: none;
+  box-shadow: none;
+}
+.spaces-world > .spaces-frame:hover,
+.spaces-world > .spaces-frame.spaces-selected {
+  border-color: var(--line);
+}
+.spaces-world > .spaces-frame:focus-within {
+  border-color: var(--line);
+}
+.spaces-viewport:not([data-tool="select"]) .spaces-frame:hover {
+  border-color: transparent;
+}
+.spaces-drawing-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.spaces-frame .spaces-card-footer {
+  position: absolute;
+  top: -34px;
+  right: -1px;
+  padding: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.spaces-frame:is(:hover, .spaces-selected) .spaces-card-footer {
+  opacity: 1;
+  pointer-events: auto;
+}
+.spaces-viewport[data-tool]:not([data-tool="select"]):not([data-tool="hand"]) {
+  cursor: crosshair;
+}
+.spaces-viewport[data-tool="text"] {
+  cursor: text;
+}
+
+.draw-ink {
+  color: var(--text);
+}
+.draw-red {
+  color: light-dark(#d64545, #f07171);
+}
+.draw-blue {
+  color: var(--blue);
+}
+.draw-green {
+  color: var(--green);
+}
+.draw-amber {
+  color: var(--amber);
+}
+.draw-pink {
+  color: light-dark(#d4508f, #f08cbf);
+}
+.draw-stroke {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.draw-stroke.draw-pen {
+  stroke-width: 2.5;
+}
+.draw-text {
+  fill: currentColor;
+  font-size: 16px;
+  line-height: 22px;
+  dominant-baseline: text-before-edge;
+}
+.draw-halo {
+  paint-order: stroke;
+  stroke: var(--canvas);
+  stroke-width: 6;
+  stroke-linejoin: round;
+}
+.draw-selection {
+  fill: none;
+  stroke: var(--focus);
+  stroke-width: 1;
+  stroke-dasharray: 4 3;
+  vector-effect: non-scaling-stroke;
+}
+.draw-handle {
+  fill: var(--canvas);
+  stroke: var(--focus);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+.spaces-draw-input {
+  position: absolute;
+  z-index: 2;
+  min-height: 22px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  outline: none;
+  background: none;
+  color: currentColor;
+  font-size: 16px;
+  line-height: 22px;
+  text-align: center;
+  resize: none;
+}
+.spaces-draw-input.spaces-draw-input-free {
+  text-align: start;
+}
+
+/* Sticky notes are written in place. */
+.spaces-world > .spaces-sticky {
+  overflow: visible;
+  border: 0;
+  border-radius: 4px;
+  background: light-dark(#fdf1c4, #4a4020);
+  color: light-dark(#3d3418, #f4ead0);
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 0.12),
+    0 6px 18px rgb(0 0 0 / 0.1);
+}
+.spaces-sticky.spaces-selected {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.spaces-sticky-text,
+.spaces-sticky-input {
+  display: block;
+  width: 100%;
+  min-height: 120px;
+  padding: 16px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  font: inherit;
+  line-height: 1.45;
+}
+.spaces-sticky-text {
+  max-height: 420px;
+  overflow: hidden;
+  outline: none;
+}
+.spaces-sticky-input {
+  overflow: hidden;
+  border: 0;
+  outline: none;
+  background: none;
+  color: inherit;
+  resize: none;
+}
+.spaces-sticky .spaces-card-footer {
+  opacity: 0;
+  color: inherit;
+}
+.spaces-sticky:is(:hover, .spaces-selected) .spaces-card-footer {
+  opacity: 1;
+}
+.spaces-sticky .spaces-card-footer time {
+  color: inherit;
+  opacity: 0.6;
+}
+.spaces-sticky.spaces-editing .spaces-card-footer {
+  display: none;
 }
