@@ -26,6 +26,8 @@ interface ContextWindowMeterProps {
   maxTokens: number | null;
   usedTokens: number | null;
   totalCostUsd?: number | null;
+  /** Share of the chat's prompt tokens read from cache. */
+  cacheHitPercentage?: number | null;
   showPercentage?: boolean;
   /** The ring's box and stroke when it sits in an icon toolbar. */
   toolbarRing?: ToolbarRing;
@@ -156,6 +158,7 @@ export function ContextWindowMeter({
   maxTokens,
   usedTokens,
   totalCostUsd,
+  cacheHitPercentage = null,
   showPercentage = false,
   toolbarRing,
 }: ContextWindowMeterProps) {
@@ -232,6 +235,7 @@ export function ContextWindowMeter({
             agentId={agentId}
             context={context}
             sessionCost={formattedSessionCost}
+            cacheHitPercentage={cacheHitPercentage}
             showTitle={false}
             refreshable
           />
@@ -273,6 +277,7 @@ export function ContextWindowMeter({
             agentId={agentId}
             context={context}
             sessionCost={formattedSessionCost}
+            cacheHitPercentage={cacheHitPercentage}
             showTitle
             refreshable={false}
           />
@@ -307,6 +312,7 @@ export function ContextWindowMeter({
           agentId={agentId}
           context={context}
           sessionCost={formattedSessionCost}
+          cacheHitPercentage={cacheHitPercentage}
           showTitle
           refreshable
         />

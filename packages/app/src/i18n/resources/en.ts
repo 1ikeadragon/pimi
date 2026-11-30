@@ -3392,6 +3392,7 @@ export const en = {
     used: "{{percentage}}% used",
     tokens: "{{used}} / {{max}} tokens",
     sessionCost: "Session cost {{cost}}",
+    cacheHit: "{{percentage}}% of this chat's input read from cache",
     accessibility: "Context window {{percentage}}% used",
   },
   review: {

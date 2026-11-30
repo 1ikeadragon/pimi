@@ -7,6 +7,9 @@
 - Spaces is an infinite canvas. Draw with a pen, boxes, ellipses, diamonds, arrows, lines and text, pick from six colors, and double-click empty space for a sticky note. Arrows stick to the shapes they connect, and shapes drawn near each other become one drawing.
 - Agents read a drawing as an image plus an outline of its labelled shapes and arrows.
 - The New note button and note dialog are gone; paste, draw or double-click instead.
+- Hovering the context ring shows how much of the chat's input was read from the prompt cache.
+- The context ring clears after `/compact` in OpenCode instead of showing the old percentage.
+- Codex usage counts the whole chat and no longer counts cached input twice, so Attack token budgets are accurate.
 
 ## 0.17.80 - 2026-11-30
 

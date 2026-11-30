@@ -1201,21 +1201,24 @@ export function toAgentUsage(tokenUsage: unknown): AgentUsage | undefined {
   const usage = toObjectRecord(tokenUsage);
   if (!usage) return undefined;
   const last = toObjectRecord(usage.last);
+  // Counters cover the whole thread; the context size is the last request's.
+  const total = toObjectRecord(usage.total);
+  const count = (value: unknown) => (typeof value === "number" ? value : undefined);
+  const input = count(total?.inputTokens);
+  const cachedInputTokens = count(total?.cachedInputTokens);
   const contextWindowMaxTokens = firstPositiveFiniteNumber(
     usage.model_context_window,
     usage.modelContextWindow,
   );
   const contextWindowUsedTokens = firstPositiveFiniteNumber(last?.total_tokens, last?.totalTokens);
   return {
-    reportScope: "request",
-    inputTokens: typeof last?.inputTokens === "number" ? last.inputTokens : undefined,
-    cachedInputTokens:
-      typeof last?.cachedInputTokens === "number" ? last.cachedInputTokens : undefined,
-    outputTokens: typeof last?.outputTokens === "number" ? last.outputTokens : undefined,
-    reasoningOutputTokens:
-      typeof last?.reasoningOutputTokens === "number" ? last.reasoningOutputTokens : undefined,
-    reportedTotalTokens:
-      typeof last?.totalTokens === "number" ? last.totalTokens : contextWindowUsedTokens,
+    reportScope: "session",
+    // Codex counts cache reads inside its input; Pimi's inputTokens leaves them out.
+    inputTokens: input === undefined ? undefined : Math.max(0, input - (cachedInputTokens ?? 0)),
+    cachedInputTokens,
+    outputTokens: count(total?.outputTokens),
+    reasoningOutputTokens: count(total?.reasoningOutputTokens),
+    reportedTotalTokens: count(total?.totalTokens),
     ...(contextWindowMaxTokens !== undefined ? { contextWindowMaxTokens } : {}),
     ...(contextWindowUsedTokens !== undefined ? { contextWindowUsedTokens } : {}),
   };
