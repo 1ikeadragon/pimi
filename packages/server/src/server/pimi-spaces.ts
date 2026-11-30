@@ -22,7 +22,15 @@ export const SpaceImageType = z.enum(["image/png", "image/jpeg", "image/webp"]);
 const Coordinate = z.number().finite().min(-1_000_000).max(1_000_000);
 export const SpacePoint = z.strictObject({ x: Coordinate, y: Coordinate });
 export type SpacePoint = z.infer<typeof SpacePoint>;
-const Layout = z.record(z.string(), SpacePoint);
+// A card's spot plus the width it was resized to; height follows the content. Without a width
+// the card takes the canvas default. Drawings resize by scaling their content and store none.
+export const SpacePlacement = z.strictObject({
+  x: Coordinate,
+  y: Coordinate,
+  w: z.number().finite().min(160).max(1_600).optional(),
+});
+export type SpacePlacement = z.infer<typeof SpacePlacement>;
+const Layout = z.record(z.string(), SpacePlacement);
 type ImageType = z.infer<typeof SpaceImageType>;
 
 const imageExtensions = {
@@ -54,7 +62,7 @@ export type SpaceCard = { id: string; updatedAt: string } & (
   | { kind: "drawing"; elements: DrawingElement[]; outline: string }
 );
 /** A card as the Spaces canvas lists it; `at` is missing until the card is first placed. */
-export type PlacedSpaceCard = SpaceCard & { at?: SpacePoint };
+export type PlacedSpaceCard = SpaceCard & { at?: SpacePlacement };
 type LinkCard = Extract<SpaceCard, { kind: "link" }>;
 
 export class SpaceInputError extends Error {
@@ -119,7 +127,7 @@ export class PimiSpaces {
     return path.join(this.root, "layout.json");
   }
 
-  private async readLayout(): Promise<Record<string, SpacePoint>> {
+  private async readLayout(): Promise<Record<string, SpacePlacement>> {
     try {
       const result = Layout.safeParse(JSON.parse(await readFile(this.layoutPath(), "utf8")));
       return result.success ? result.data : {};
@@ -131,17 +139,17 @@ export class PimiSpaces {
   }
 
   /** Call inside `serialize`. Drops entries for cards that no longer exist. */
-  private async writeLayout(changes: Record<string, SpacePoint | null>) {
+  private async writeLayout(changes: Record<string, SpacePlacement | null>) {
     const ids = new Set((await this.files()).map((file) => file.id));
     const layout = { ...(await this.readLayout()), ...changes };
     const kept = Object.entries(layout).filter(
-      (entry): entry is [string, SpacePoint] => entry[1] !== null && ids.has(entry[0]),
+      (entry): entry is [string, SpacePlacement] => entry[1] !== null && ids.has(entry[0]),
     );
     await writePrivateFileAtomic(this.layoutPath(), JSON.stringify(Object.fromEntries(kept)));
   }
 
-  /** Moves cards on the canvas. Unknown ids are ignored; the card may have just been removed. */
-  place(positions: { id: string; at: SpacePoint }[]) {
+  /** Moves or resizes cards. Unknown ids are ignored; the card may have just been removed. */
+  place(positions: { id: string; at: SpacePlacement }[]) {
     return this.serialize(() =>
       this.writeLayout(Object.fromEntries(positions.map(({ id, at }) => [id, at]))),
     );

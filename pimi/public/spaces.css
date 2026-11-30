@@ -705,3 +705,49 @@
 .spaces-sticky.spaces-editing .spaces-card-footer {
   display: none;
 }
+
+/* The corner handle that resizes a card. Shown on hover or selection with a mouse, always with
+   touch, and only with the select tool. */
+.spaces-resize {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  width: 18px;
+  height: 18px;
+  opacity: 0;
+  pointer-events: none;
+  cursor: nwse-resize;
+  touch-action: none;
+}
+.spaces-resize::after {
+  content: "";
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 8px;
+  height: 8px;
+  border-right: 2px solid var(--muted);
+  border-bottom: 2px solid var(--muted);
+  border-bottom-right-radius: 3px;
+}
+.spaces-card:is(:hover, .spaces-selected) > .spaces-resize {
+  opacity: 1;
+  pointer-events: auto;
+}
+@media (hover: none) {
+  .spaces-resize {
+    width: 28px;
+    height: 28px;
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+.spaces-viewport:not([data-tool="select"]) .spaces-resize,
+.spaces-sticky.spaces-editing > .spaces-resize {
+  display: none;
+}
+.spaces-viewport.spaces-resizing,
+.spaces-viewport.spaces-resizing * {
+  cursor: nwse-resize !important;
+}
