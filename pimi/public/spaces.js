@@ -120,6 +120,9 @@ export function createSpacesView({ $, api, button, element, message }) {
   // The canvas. A world point p shows at p * zoom + pan inside the viewport. Card positions are
   // world points of a card's top-left corner; the page holds the latest copy of each.
   const CARD_WIDTH = 260;
+  // A resized card's width; the server holds the same bounds.
+  const MIN_CARD_WIDTH = 160;
+  const MAX_CARD_WIDTH = 1600;
   const GAP = 24;
   const MIN_ZOOM = 0.1;
   const MAX_ZOOM = 3;
@@ -262,6 +265,14 @@ export function createSpacesView({ $, api, button, element, message }) {
     node.style.top = at.y + "px";
     const frame = frames.get(node);
     if (frame) frame.at = { ...at };
+    // A drawing sizes to its content; any other card takes its resized width or the default.
+    else node.style.width = at.w ? at.w + "px" : "";
+  }
+
+  function resizeHandle() {
+    const handle = element("div", "spaces-resize");
+    handle.setAttribute("aria-hidden", "true");
+    return handle;
   }
 
   function lift(node) {
@@ -353,6 +364,7 @@ export function createSpacesView({ $, api, button, element, message }) {
     play.setAttribute("aria-label", "Play video");
     const image = element("img");
     image.alt = "";
+    image.draggable = false;
     image.loading = "lazy";
     image.decoding = "async";
     image.src = "/api/spaces/poster?v=" + embed.url.split("/").pop();
@@ -617,6 +629,8 @@ export function createSpacesView({ $, api, button, element, message }) {
         open.setAttribute("aria-label", "Open pasted image");
         const img = element("img");
         img.alt = "Pasted image";
+        // The card moves by its picture too; a native image drag would take the pointer instead.
+        img.draggable = false;
         img.loading = "lazy";
         img.src = imageUrl(item.id);
         open.append(img);
@@ -630,6 +644,7 @@ export function createSpacesView({ $, api, button, element, message }) {
     time.dateTime = item.updatedAt;
     footer.append(time, referenceButton(item.id));
     node.append(footer);
+    if (!frames.has(node)) node.append(resizeHandle());
     return node;
   }
 
@@ -676,7 +691,7 @@ export function createSpacesView({ $, api, button, element, message }) {
   function buildFrame(id, elements, at) {
     const node = element("article", "spaces-card spaces-frame");
     const svg = createSvg();
-    node.append(svg);
+    node.append(svg, resizeHandle());
     const state = {
       id,
       node,
@@ -1617,6 +1632,7 @@ export function createSpacesView({ $, api, button, element, message }) {
       lift(gesture.node);
     }
     const at = {
+      ...gesture.from,
       x: Math.round(clamp(gesture.from.x + dx / view.z, -LIMIT, LIMIT)),
       y: Math.round(clamp(gesture.from.y + dy / view.z, -LIMIT, LIMIT)),
     };
@@ -1638,6 +1654,124 @@ export function createSpacesView({ $, api, button, element, message }) {
     });
   }
 
+  // The corner handle. A drawing scales what is drawn in it, keeping its shape; any other card
+  // changes width and its content reflows to a new height.
+  function startCardResize(event, node) {
+    const state = frames.get(node);
+    const base = { kind: "card-resize", node, x: event.clientX };
+    if (state) {
+      const box = contentBounds(state.elements);
+      if (!box) return;
+      gesture = {
+        ...base,
+        state,
+        box,
+        before: snapshot(state),
+        source: structuredClone(state.elements),
+      };
+    } else {
+      const from = positions.get(node.dataset.id);
+      if (!from) return;
+      gesture = { ...base, from, width: node.offsetWidth };
+    }
+    event.preventDefault();
+    viewport.setPointerCapture(event.pointerId);
+    viewport.classList.add("spaces-resizing");
+    lift(node);
+  }
+
+  function moveCardResize(event) {
+    const dx = (event.clientX - gesture.x) / view.z;
+    if (!gesture.state) {
+      const w = Math.round(clamp(gesture.width + dx, MIN_CARD_WIDTH, MAX_CARD_WIDTH));
+      const at = { ...gesture.from, w };
+      positions.set(gesture.node.dataset.id, at);
+      place(gesture.node, at);
+      return;
+    }
+    const { state, box, source } = gesture;
+    const longest = Math.max(box.w, box.h, 1);
+    const scale = clamp((box.w + dx) / Math.max(box.w, 1), 24 / longest, 20_000 / longest);
+    state.elements = source.map((entry) => scaleElement(entry, box, scale));
+    sizeFrame(state);
+  }
+
+  // Scales one element about the top-left of the drawing's content. Text keeps its font size,
+  // so only where it sits moves.
+  function scaleElement(entry, box, scale) {
+    const next = {
+      ...entry,
+      x: tenth(box.x + (entry.x - box.x) * scale),
+      y: tenth(box.y + (entry.y - box.y) * scale),
+    };
+    if (entry.type !== "text") {
+      next.w = tenth(entry.w * scale);
+      next.h = tenth(entry.h * scale);
+    }
+    if (entry.points)
+      next.points = entry.points.map(([x, y]) => [tenth(x * scale), tenth(y * scale)]);
+    return next;
+  }
+
+  function endCardResize() {
+    const { node, state } = gesture;
+    viewport.classList.remove("spaces-resizing");
+    if (state) finish(state, gesture.before);
+    else void savePositions([{ id: node.dataset.id, at: positions.get(node.dataset.id) }]);
+    justDragged = true;
+    setTimeout(() => {
+      justDragged = false;
+    });
+  }
+
+  // Two fingers zoom about their midpoint and pan as it moves: the canvas point first under
+  // the midpoint stays under it. A second touch takes over from whatever the first one began.
+  const touches = new Map();
+
+  function startPinch() {
+    if (gesture) dropGesture();
+    const [a, b] = [...touches.values()];
+    const area = viewport.getBoundingClientRect();
+    const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    gesture = {
+      kind: "pinch",
+      area,
+      distance: Math.max(Math.hypot(a.x - b.x, a.y - b.y), 1),
+      z: view.z,
+      anchor: {
+        x: (mid.x - area.left - view.x) / view.z,
+        y: (mid.y - area.top - view.y) / view.z,
+      },
+    };
+  }
+
+  function movePinch() {
+    const [a, b] = [...touches.values()];
+    const { area, anchor } = gesture;
+    const z = clamp(
+      (gesture.z * Math.hypot(a.x - b.x, a.y - b.y)) / gesture.distance,
+      MIN_ZOOM,
+      MAX_ZOOM,
+    );
+    view.x = (a.x + b.x) / 2 - area.left - anchor.x * z;
+    view.y = (a.y + b.y) / 2 - area.top - anchor.y * z;
+    view.z = z;
+    applyView();
+  }
+
+  // Ends the one-finger gesture a pinch interrupts. A stroke being drawn is thrown away, since
+  // the second finger means the first was not drawing; a move or resize keeps where it got to.
+  function dropGesture() {
+    if (gesture.kind === "draw") {
+      const { state, element: shape, before } = gesture;
+      state.elements = state.elements.filter((entry) => entry !== shape);
+      gesture = null;
+      finish(state, before);
+    } else ends[gesture.kind]?.();
+    gesture = null;
+    viewport.classList.remove("spaces-panning", "spaces-dragging", "spaces-resizing");
+  }
+
   function movePan(event) {
     view.x = gesture.from.x + event.clientX - gesture.x;
     view.y = gesture.from.y + event.clientY - gesture.y;
@@ -1650,10 +1784,30 @@ export function createSpacesView({ $, api, button, element, message }) {
     draw: moveDraw,
     element: moveElement,
     resize: moveResize,
+    "card-resize": moveCardResize,
+    pinch: movePinch,
   };
-  const ends = { card: endCard, draw: endDraw, element: endElement, resize: endElement };
+  const ends = {
+    card: endCard,
+    draw: endDraw,
+    element: endElement,
+    resize: endElement,
+    "card-resize": endCardResize,
+  };
+
+  // Records a touch; true when it is a second or later finger, which only pinches.
+  function extraTouch(event) {
+    if (event.pointerType !== "touch") return false;
+    touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (touches.size < 2) return false;
+    event.preventDefault();
+    viewport.setPointerCapture(event.pointerId);
+    if (touches.size === 2) startPinch();
+    return true;
+  }
 
   viewport.addEventListener("pointerdown", (event) => {
+    if (extraTouch(event)) return;
     if (event.target.closest("textarea")) return;
     viewport.focus({ preventScroll: true });
     if (event.button === 1 || (event.button === 0 && (tool === "hand" || spaceHeld))) {
@@ -1662,6 +1816,11 @@ export function createSpacesView({ $, api, button, element, message }) {
     }
     if (event.button !== 0 || mutating || gesture) return;
     const node = event.target.closest(".spaces-card");
+    if (tool === "select" && event.target.closest(".spaces-resize")) {
+      selectCard(node);
+      startCardResize(event, node);
+      return;
+    }
     if (DRAW_TOOLS.has(tool)) {
       startDraw(event, node?.classList.contains("spaces-frame") ? node : null);
       return;
@@ -1686,14 +1845,28 @@ export function createSpacesView({ $, api, button, element, message }) {
   });
 
   viewport.addEventListener("pointermove", (event) => {
+    if (touches.has(event.pointerId))
+      touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (gesture?.kind === "pinch") {
+      if (touches.has(event.pointerId)) movePinch();
+      return;
+    }
     pointer = toWorld(event.clientX, event.clientY);
     if (gesture) moves[gesture.kind](event);
   });
 
-  function endGesture() {
+  function endGesture(event) {
+    const pinching = gesture?.kind === "pinch";
+    touches.delete(event.pointerId);
+    // With three fingers down, lifting one pinches with the other two. A single finger left
+    // after a pinch does nothing until it lifts too.
+    if (pinching && touches.size >= 2) {
+      startPinch();
+      return;
+    }
     if (gesture) ends[gesture.kind]?.();
     gesture = null;
-    viewport.classList.remove("spaces-panning", "spaces-dragging");
+    viewport.classList.remove("spaces-panning", "spaces-dragging", "spaces-resizing");
   }
   viewport.addEventListener("pointerup", endGesture);
   viewport.addEventListener("pointercancel", endGesture);

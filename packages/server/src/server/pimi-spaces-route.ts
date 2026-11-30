@@ -7,6 +7,7 @@ import {
   SpaceInputError,
   SpaceItemId,
   SpaceNote,
+  SpacePlacement,
   SpacePoint,
   SpaceSearchQuery,
   type PimiSpaces,
@@ -73,7 +74,7 @@ const input = z.discriminatedUnion("action", [
   z.strictObject({
     action: z.literal("layout"),
     positions: z
-      .array(z.strictObject({ id: SpaceItemId, at: SpacePoint }))
+      .array(z.strictObject({ id: SpaceItemId, at: SpacePlacement }))
       .min(1)
       .max(200),
   }),

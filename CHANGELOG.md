@@ -7,9 +7,12 @@
 - Spaces is an infinite canvas. Draw with a pen, boxes, ellipses, diamonds, arrows, lines and text, pick from six colors, and double-click empty space for a sticky note. Arrows stick to the shapes they connect, and shapes drawn near each other become one drawing.
 - Agents read a drawing as an image plus an outline of its labelled shapes and arrows.
 - The New note button and note dialog are gone; paste, draw or double-click instead.
+- Resize any card in Spaces from its bottom-right corner. Drawings and images keep their shape; notes and links reflow. On touch screens, pinch to zoom and drag with two fingers to pan.
 - Hovering the context ring shows how much of the chat's input was read from the prompt cache.
 - The context ring clears after `/compact` in OpenCode instead of showing the old percentage.
 - Codex usage counts the whole chat and no longer counts cached input twice, so Attack token budgets are accurate.
+- The agent grid opens from a button in the title bar, next to the Agent, IDE and Attack switch.
+- The Library group is gone from the sidebar; Skills and Spaces are top-level items, and Skills and Review have new icons.
 
 ## 0.17.80 - 2026-11-30
 
