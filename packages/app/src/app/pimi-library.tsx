@@ -12,10 +12,6 @@ const Library = overridable("screen.library", PimiLibraryScreen, {
 
 export default function PimiLibraryRoute() {
   const { section } = useLocalSearchParams<{ section?: string }>();
-  // Flows and prompts run from any chat, so their libraries open in the browser and on a phone too.
-  const isChatLibrary = section === "flows" || section === "prompts";
-  if (!isChatLibrary && !getDesktopHost()?.showPimiWorkspace) {
-    return <Redirect href={buildOpenProjectRoute()} />;
-  }
-  return <Library section={isChatLibrary || section === "hooks" ? section : "skills"} />;
+  if (!getDesktopHost()?.showPimiWorkspace) return <Redirect href={buildOpenProjectRoute()} />;
+  return <Library section={section === "hooks" ? "hooks" : "skills"} />;
 }

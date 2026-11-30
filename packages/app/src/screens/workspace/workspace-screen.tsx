@@ -47,7 +47,6 @@ import { BackHandler, Text, View } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter, type Href } from "expo-router";
 import * as Clipboard from "expo-clipboard";
-import { FileDiff } from "lucide-react-native";
 import { useTranslation } from "@/i18n/use-translation";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
@@ -72,10 +71,6 @@ import {
 import { SplitContainer } from "@/components/split-container";
 import { RetainedPanel } from "@/components/retained-panel";
 import { WorkspaceActions } from "@/git/workspace-actions";
-import { WorkspaceOpenInEditorButton } from "@/workspace/open-in-editor/button";
-import { ToolbarButton } from "@/components/ui/pane-content-toolbar";
-import { ActionItemsHeaderButton } from "@/action-items/header-button";
-import { useActionItemsTabSync } from "@/action-items/tab-sync";
 import { WorkspaceScriptsButton, useWorkspaceScriptActions } from "@/screens/workspace/scripts";
 import { ImportSessionSheet } from "@/components/import-session-sheet";
 import { useNavigateToImportedAgent } from "@/hooks/use-import-session";
@@ -159,7 +154,6 @@ import { clearVisibleWorkspaceKey, setVisibleWorkspaceKey } from "./visible-work
 import { getDesktopHost } from "@/desktop/host";
 import { useWorkspaceChat } from "@/chats/workspace-chat";
 import { WorkspaceRenameModal } from "@/components/workspace-rename-modal";
-import { usePimiWorkspaceReview } from "@/desktop/use-pimi-workspace-review";
 import { buildProviderCommand } from "@/utils/provider-command-templates";
 import { generateDraftId } from "@/stores/draft-keys";
 import { resolveWorkspaceRouteId } from "@/utils/workspace-identity";
@@ -262,49 +256,14 @@ function getWorkspaceSetupStatus(workspace: WorkspaceDescriptor | null | undefin
   return workspace?.setupStatus ?? null;
 }
 
+function getWorkspaceProjectId(workspace: WorkspaceDescriptor | null | undefined) {
+  return workspace?.projectId ?? null;
+}
+
 function getWorkspaceScripts(
   workspaceDescriptor: WorkspaceDescriptor | null | undefined,
 ): WorkspaceDescriptor["scripts"] {
   return workspaceDescriptor?.scripts ?? EMPTY_WORKSPACE_SCRIPTS;
-}
-
-interface WorkspaceFileLocationFields {
-  path: string | null;
-  lineStart?: number;
-  lineEnd?: number;
-  columnStart?: number;
-  columnEnd?: number;
-}
-
-function getWorkspaceFileLocationFields(
-  tab: WorkspaceTabDescriptor | null,
-): WorkspaceFileLocationFields {
-  const target = tab?.target;
-  if (target?.kind !== "file") {
-    return { path: null };
-  }
-  return {
-    path: target.path,
-    lineStart: target.lineStart,
-    lineEnd: target.lineEnd,
-    columnStart: target.columnStart,
-    columnEnd: target.columnEnd,
-  };
-}
-
-function buildWorkspaceFileLocation(
-  fields: WorkspaceFileLocationFields,
-): WorkspaceFileLocation | null {
-  if (fields.path === null) {
-    return null;
-  }
-  return {
-    path: fields.path,
-    lineStart: fields.lineStart,
-    lineEnd: fields.lineEnd,
-    columnStart: fields.columnStart,
-    columnEnd: fields.columnEnd,
-  };
 }
 
 const ThemedLoadingSpinner = withUnistyles(LoadingSpinner);
@@ -606,18 +565,6 @@ const WorkspaceHeaderTitleBar = overridable("workspace.header", WorkspaceHeaderT
   }),
   merge: (core) => core,
 });
-
-const ThemedFileDiff = withUnistyles(FileDiff);
-
-function PimiReviewButton({ serverId, workspaceId }: { serverId: string; workspaceId: string }) {
-  const review = usePimiWorkspaceReview(serverId, workspaceId);
-  if (!review) return null;
-  return (
-    <ToolbarButton label="Review changes" onPress={review.open} testID="workspace-review-button">
-      <ThemedFileDiff size={16} uniProps={mutedColorMapping} />
-    </ToolbarButton>
-  );
-}
 
 type PaneDirection = "left" | "right" | "up" | "down";
 
@@ -1195,6 +1142,7 @@ function WorkspaceScreenContent({
   const client = useHostRuntimeClient(normalizedServerId);
   const isConnected = useHostRuntimeIsConnected(normalizedServerId);
   const workspaceDirectory = workspaceDescriptor?.workspaceDirectory || null;
+  const workspaceProjectId = getWorkspaceProjectId(workspaceDescriptor);
   const isMissingWorkspaceDirectory = Boolean(workspaceDescriptor) && !workspaceDirectory;
   const [isImportSheetVisible, setIsImportSheetVisible] = useState(false);
   const canOpenImportSheet = [client, isConnected, workspaceDirectory].every(Boolean);
@@ -1220,7 +1168,6 @@ function WorkspaceScreenContent({
       }),
     [normalizedServerId, normalizedWorkspaceId],
   );
-  useActionItemsTabSync(normalizedServerId, persistenceKey);
   const workbenchMode = usePimiWorkbenchMode(persistenceKey);
   const editorMode = workbenchMode === "editor";
   const openTab = useWorkspaceLayoutStore((state) => state.openTab);
@@ -2965,29 +2912,6 @@ function WorkspaceScreenContent({
   });
 
   const activeTabDescriptor = useMemo(() => activeTab?.descriptor ?? null, [activeTab]);
-  const activeFileFields = getWorkspaceFileLocationFields(activeTabDescriptor);
-  const activeFilePath = activeFileFields.path;
-  const activeFileLineStart = activeFileFields.lineStart;
-  const activeFileLineEnd = activeFileFields.lineEnd;
-  const activeFileColumnStart = activeFileFields.columnStart;
-  const activeFileColumnEnd = activeFileFields.columnEnd;
-  const activeFileLocation = useMemo<WorkspaceFileLocation | null>(
-    () =>
-      buildWorkspaceFileLocation({
-        path: activeFilePath,
-        lineStart: activeFileLineStart,
-        lineEnd: activeFileLineEnd,
-        columnStart: activeFileColumnStart,
-        columnEnd: activeFileColumnEnd,
-      }),
-    [
-      activeFileColumnEnd,
-      activeFileColumnStart,
-      activeFileLineEnd,
-      activeFileLineStart,
-      activeFilePath,
-    ],
-  );
   const shouldRenderDesktopPaneFallback = useMemo(
     () => !isMobile && !canRenderDesktopPaneSplits,
     [isMobile, canRenderDesktopPaneSplits],
@@ -3284,12 +3208,6 @@ function WorkspaceScreenContent({
   const headerRight = useMemo(
     () => (
       <View style={styles.headerRight}>
-        <PimiReviewButton serverId={normalizedServerId} workspaceId={normalizedWorkspaceId} />
-        <ActionItemsHeaderButton
-          serverId={normalizedServerId}
-          workspaceKey={persistenceKey}
-          agentId={focusedPaneAgentId}
-        />
         <PluginHeaderButtons serverId={normalizedServerId} workspaceId={normalizedWorkspaceId} />
         {workspaceDescriptor && workspaceDescriptor.scripts.length > 0 ? (
           <WorkspaceScriptsButton
@@ -3302,28 +3220,7 @@ function WorkspaceScreenContent({
           />
         ) : null}
         {workspaceDirectory ? (
-          <WorkspaceOpenInEditorButton
-            serverId={normalizedServerId}
-            cwd={workspaceDirectory}
-            projectId={workspaceDescriptor?.projectId ?? null}
-            activeFile={activeFileLocation}
-            hideLabels
-          />
-        ) : null}
-        {workspaceDirectory ? (
-          <>
-            <WorkspaceActions serverId={normalizedServerId} cwd={workspaceDirectory} />
-            {workspaceActionsInBar ? null : (
-              <WorkspaceHeaderExplorerToggle
-                owner={explorerToggleOwner}
-                onPress={handleToggleExplorerSidebar}
-                label={explorerSidebarToggleLabel}
-                tooltipLabel={t("workspace.tabs.explorerSidebar.toggle")}
-                style={styles.compactHeaderActionButton}
-                accessibilityState={explorerSidebarToggleAccessibilityState}
-              />
-            )}
-          </>
+          <WorkspaceActions serverId={normalizedServerId} cwd={workspaceDirectory} />
         ) : null}
       </View>
     ),
@@ -3331,19 +3228,33 @@ function WorkspaceScreenContent({
       workspaceDescriptor,
       normalizedServerId,
       normalizedWorkspaceId,
-      persistenceKey,
-      focusedPaneAgentId,
       workspaceDirectory,
-      activeFileLocation,
       liveTerminalIds,
       scriptActions,
       handleViewScriptTerminal,
       handleOpenUrlInNewBrowserTab,
+    ],
+  );
+  // Sits after the Agent/IDE/Attack switcher, at the edge the Explorer opens from.
+  const headerExplorerToggle = useMemo(
+    () =>
+      workspaceDirectory && !workspaceActionsInBar ? (
+        <WorkspaceHeaderExplorerToggle
+          owner={explorerToggleOwner}
+          onPress={handleToggleExplorerSidebar}
+          label={explorerSidebarToggleLabel}
+          tooltipLabel={t("workspace.tabs.explorerSidebar.toggle")}
+          style={styles.compactHeaderActionButton}
+          accessibilityState={explorerSidebarToggleAccessibilityState}
+        />
+      ) : null,
+    [
+      workspaceDirectory,
+      workspaceActionsInBar,
+      explorerToggleOwner,
       handleToggleExplorerSidebar,
       explorerSidebarToggleLabel,
       explorerSidebarToggleAccessibilityState,
-      explorerToggleOwner,
-      workspaceActionsInBar,
       t,
     ],
   );
@@ -3446,11 +3357,19 @@ function WorkspaceScreenContent({
                 {workspaceCrumbs}
                 {headerRight}
                 {inlineChrome?.switcher}
+                {headerExplorerToggle}
               </>
             ),
           }
         : null,
-    [headerRight, showScreenHeader, hasIdeTitlebar, workspaceCrumbs, inlineChrome],
+    [
+      headerRight,
+      headerExplorerToggle,
+      showScreenHeader,
+      hasIdeTitlebar,
+      workspaceCrumbs,
+      inlineChrome,
+    ],
   );
   const renderWorkspaceScreenHeader = useCallback(
     () => workspaceScreenHeader,
@@ -3907,6 +3826,8 @@ function WorkspaceScreenContent({
     <WorkspaceActionsMenuProvider
       serverId={normalizedServerId}
       workspaceId={normalizedWorkspaceId}
+      workspaceDirectory={workspaceDirectory}
+      projectId={workspaceProjectId}
       currentBranchName={currentBranchName}
       showWorkspaceSetup={showWorkspaceSetup}
       importAgentDisabled={!canOpenImportSheet}

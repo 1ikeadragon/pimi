@@ -21,7 +21,7 @@ import { useAutomationMutations } from "@/hooks/use-automation-mutations";
 import { useHostRuntimeIsConnected } from "@/runtime/host-runtime";
 import { confirmDialog } from "@/utils/confirm-dialog";
 import { toErrorMessage } from "@/utils/error-messages";
-import { buildNewWorkspaceRoute, buildProfilesRoute } from "@/utils/host-routes";
+import { buildNewWorkspaceRoute, buildSettingsSectionRoute } from "@/utils/host-routes";
 import { profileUsageKey, useProfileUsage } from "./use-profile-usage";
 
 const NEW_PROFILE_ID = "new";
@@ -88,7 +88,7 @@ const BACK_TO_PROFILES = <BackToProfilesButton />;
 function useBackToProfiles(): () => void {
   const router = useRouter();
   return useCallback(() => {
-    router.replace(buildProfilesRoute());
+    router.replace(buildSettingsSectionRoute("profiles"));
   }, [router]);
 }
 

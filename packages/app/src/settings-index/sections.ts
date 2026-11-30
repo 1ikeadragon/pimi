@@ -1,5 +1,6 @@
 import type { TFunction } from "i18next";
 import { Platform } from "react-native";
+import { getDesktopHost } from "@/desktop/host";
 import type { HostSectionSlug, SettingsSectionSlug } from "@/utils/host-routes";
 import type { SettingsIndexContext } from "./types";
 
@@ -69,6 +70,17 @@ export const APP_SETTINGS_PAGES = [
     titleKey: "settings.sections.notifications",
     keywords: ["alerts", "sounds", "microphone", "permissions", "privacy", "push", "desktop"],
     available: ({ isDesktopApp }) => isDesktopApp || Platform.OS === "android",
+  },
+  {
+    id: "profiles",
+    titleKey: "settings.sections.profiles",
+    keywords: ["agent profiles", "roles", "reviewer", "instructions", "presets"],
+  },
+  {
+    id: "memory",
+    titleKey: "settings.sections.memory",
+    keywords: ["notes", "shared notes", "remember", "knowledge"],
+    available: () => Boolean(getDesktopHost()?.showPimiWorkspace),
   },
   {
     id: "about",

@@ -1,3 +1,4 @@
+import { useActionItemsNote } from "@/action-items/note-store";
 import { openChat } from "@/chats/open-chat";
 import { pickNextAttentionTarget } from "@/keyboard/attention-target";
 import {
@@ -48,7 +49,12 @@ function openNextAttentionChat(ctx: ShortcutEffectContext): boolean {
 function openActionItems(ctx: ShortcutEffectContext): boolean {
   const workspaceKey = ctx.active ? buildWorkspaceTabPersistenceKey(ctx.active) : null;
   if (!workspaceKey) return false;
-  openExplorerSidebarView({ isCompact: ctx.isMobile, workspaceKey, view: "actionItems" });
+  // Desktop shows the list in the floating note over the chat; compact layouts in the Explorer.
+  if (ctx.isMobile) {
+    openExplorerSidebarView({ isCompact: true, workspaceKey, view: "actionItems" });
+  } else {
+    useActionItemsNote.getState().toggle(workspaceKey);
+  }
   return true;
 }
 

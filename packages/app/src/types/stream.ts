@@ -872,10 +872,6 @@ export interface TodoEntry {
   activeForm?: string;
 }
 
-export type TaskActivity =
-  | { type: "created"; count: number }
-  | { type: "added" | "started" | "completed"; task: string };
-
 export interface TodoListItem {
   kind: "todo_list";
   id: string;
@@ -884,7 +880,6 @@ export interface TodoListItem {
   timestamp: Date;
   provider: AgentProvider;
   items: TodoEntry[];
-  activity: TaskActivity;
 }
 
 export type StreamUpdateSource = "live" | "canonical";
@@ -1368,11 +1363,9 @@ function appendTodoList(
     (item) => item.kind === "todo_list" && item.provider === provider,
   );
   const previous = state[previousIndex];
-  const previousItems = previous?.kind === "todo_list" ? previous.items : [];
-  const activities = deriveTaskActivities(previousItems, normalizedItems);
-
-  if (activities.length === 0) {
-    if (!previous || previous.kind !== "todo_list") return state;
+  // A list that keeps any task of the previous one is that plan moving on: the card where the plan
+  // first appeared updates in place. A list with no task in common is a new plan and gets its own card.
+  if (previous?.kind === "todo_list" && sharesTask(previous.items, normalizedItems)) {
     const next = [...state];
     next[previousIndex] = {
       ...previous,
@@ -1382,78 +1375,27 @@ function appendTodoList(
     };
     return next;
   }
+  if (normalizedItems.length === 0) return state;
 
-  const lastItem = state[state.length - 1];
-  if (
-    activities.length === 1 &&
-    activities[0]?.type === "added" &&
-    lastItem?.kind === "todo_list" &&
-    lastItem.provider === provider &&
-    lastItem.activity.type === "created" &&
-    normalizedItems.every((item) => taskStatus(item) === "pending")
-  ) {
-    const next = [...state];
-    next[next.length - 1] = {
-      ...lastItem,
-      ...(timelineCursor ? { timelineCursor } : {}),
-      items: normalizedItems,
-      activity: { type: "created", count: normalizedItems.length },
-      timestamp,
-    };
-    return next;
-  }
-
-  const next = [...state];
-  for (const activity of activities) {
-    const idSeed = `${provider}:${JSON.stringify(activity)}:${JSON.stringify(normalizedItems)}`;
-    next.push({
+  const idSeed = `${provider}:${JSON.stringify(normalizedItems)}`;
+  return [
+    ...state,
+    {
       kind: "todo_list",
-      id: createUniqueTimelineId(next, "todo", idSeed, timestamp),
+      id: createUniqueTimelineId(state, "todo", idSeed, timestamp),
       ...(timelineCursor ? { timelineCursor } : {}),
       timestamp,
       provider,
       items: normalizedItems,
-      activity,
-    });
-  }
-  return next;
+    },
+  ];
 }
 
-function taskStatus(task: TodoEntry): NonNullable<TodoEntry["status"]> {
-  if (task.completed || task.status === "completed") return "completed";
-  return task.status === "in_progress" ? "in_progress" : "pending";
-}
-
-function taskKey(task: TodoEntry, index: number): string {
-  return task.id ?? `${index}:${task.text}`;
-}
-
-function deriveTaskActivities(
-  previous: readonly TodoEntry[],
-  current: readonly TodoEntry[],
-): TaskActivity[] {
-  if (previous.length === 0) {
-    return current.length > 0 ? [{ type: "created", count: current.length }] : [];
-  }
-
-  const previousByKey = new Map(previous.map((task, index) => [taskKey(task, index), task]));
-  const activities: TaskActivity[] = [];
-  for (const [index, task] of current.entries()) {
-    const prior = previousByKey.get(taskKey(task, index));
-    if (!prior) {
-      activities.push({ type: "added", task: task.text });
-      continue;
-    }
-    const before = taskStatus(prior);
-    const after = taskStatus(task);
-    if (before === after) continue;
-    if (after === "completed") {
-      activities.push({ type: "completed", task: task.text });
-    } else if (after === "in_progress") {
-      activities.push({ type: "started", task: task.text });
-    }
-  }
-  return activities;
+function sharesTask(previous: readonly TodoEntry[], current: readonly TodoEntry[]): boolean {
+  const keys = new Set(previous.flatMap((task) => (task.id ? [task.id, task.text] : [task.text])));
+  return current.some(
+    (task) => (task.id !== undefined && keys.has(task.id)) || keys.has(task.text),
+  );
 }
 
 function reduceTimelineToolCall(

@@ -14,6 +14,7 @@ import type { ProviderSubagentDescriptorPayload } from "@pimi/protocol/messages"
 import {
   managedSubagentStatusBucket,
   providerSubagentStatusBucket,
+  SUBAGENT_STATUS_ORDER,
   type SubagentStatusBucket,
 } from "./status";
 
@@ -87,6 +88,16 @@ function toSubagentRow(agent: Agent): SubagentRow {
   };
 }
 
+function compareSubagentRows(
+  left: { statusBucket: SubagentStatusBucket; createdAt: Date },
+  right: { statusBucket: SubagentStatusBucket; createdAt: Date },
+): number {
+  return (
+    SUBAGENT_STATUS_ORDER[left.statusBucket] - SUBAGENT_STATUS_ORDER[right.statusBucket] ||
+    left.createdAt.getTime() - right.createdAt.getTime()
+  );
+}
+
 export function selectSubagentsForParent(
   state: SessionStoreSnapshot,
   params: SelectSubagentsParams,
@@ -112,7 +123,7 @@ export function selectSubagentsForParent(
     return EMPTY_SUBAGENT_ROWS;
   }
 
-  rows.sort((left, right) => left.createdAt.getTime() - right.createdAt.getTime());
+  rows.sort(compareSubagentRows);
   return rows;
 }
 
@@ -175,7 +186,7 @@ export function selectProviderSubagentsForParent(
       statusBucket: providerSubagentStatusBucket(subagent.status),
     });
   }
-  rows.sort((left, right) => left.createdAt.getTime() - right.createdAt.getTime());
+  rows.sort(compareSubagentRows);
   return rows;
 }
 
@@ -205,7 +216,7 @@ export function useSubagentsForParent(params: SelectSubagentsParams): SubagentRo
     if (params.providerParentSubagentId) return providerRows;
     if (providerRows.length === 0) return pimiRows;
     const rows = [...pimiRows, ...providerRows];
-    rows.sort((left, right) => left.createdAt.getTime() - right.createdAt.getTime());
+    rows.sort(compareSubagentRows);
     return rows;
   }, [params.providerParentSubagentId, pimiRows, providerRows]);
 }

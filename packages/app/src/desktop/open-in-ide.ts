@@ -77,6 +77,7 @@ export async function openPathInIde(target: IdePathTarget): Promise<IdeOpenResul
   if (useWorkspaceLayoutStore.getState().switchWorkbench(workspaceKey, "editor") === "unsaved") {
     return "unsaved";
   }
+  rememberIdeReturn(target, workspaceKey, workspace.id);
   getDesktopHost()?.dismissPimiWorkspace?.();
   const relative = relativePath(workspace.workspaceDirectory, path);
   if (isFile) {
@@ -100,6 +101,29 @@ export async function openPathInIde(target: IdePathTarget): Promise<IdeOpenResul
     directoryPath: relative,
   });
   return "opened";
+}
+
+// A path from one chat can open in another (its folder is elsewhere, or a new chat was made for
+// it). Agent Mode from there goes back to the chat the path came from, not to that chat's launcher.
+let ideReturn: { workspaceKey: string; origin: { serverId: string; workspaceId: string } } | null =
+  null;
+
+function rememberIdeReturn(target: IdePathTarget, workspaceKey: string, workspaceId: string) {
+  const originId = target.originWorkspaceId;
+  ideReturn =
+    originId && originId !== workspaceId
+      ? { workspaceKey, origin: { serverId: target.serverId, workspaceId: originId } }
+      : null;
+}
+
+/** The chat to return to when Agent Mode is chosen in an IDE chat opened from another chat's path. */
+export function takeIdeReturn(
+  workspaceKey: string,
+): { serverId: string; workspaceId: string } | null {
+  if (ideReturn?.workspaceKey !== workspaceKey) return null;
+  const { origin } = ideReturn;
+  ideReturn = null;
+  return origin;
 }
 
 // The chat whose folder holds the path, else a new chat on its worktree (or folder) when the

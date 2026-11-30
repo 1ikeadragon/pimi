@@ -1,13 +1,5 @@
-import { router, useGlobalSearchParams, usePathname } from "expo-router";
-import {
-  MessageSquareText,
-  Zap,
-  History,
-  Plus,
-  Search,
-  SquarePen,
-  Workflow,
-} from "lucide-react-native";
+import { router, usePathname } from "expo-router";
+import { Zap, History, Plus, Search, SquarePen } from "lucide-react-native";
 import { memo, useCallback, useMemo, useRef, type ComponentType, type ReactNode } from "react";
 import { useTranslation } from "@/i18n/use-translation";
 import { Text, View, type StyleProp, type ViewStyle } from "react-native";
@@ -21,7 +13,6 @@ import { DensityIcon } from "@/components/ui/density-icon";
 import { SidebarHeaderRow } from "@/components/sidebar/sidebar-header-row";
 import { getDesktopHost } from "@/desktop/host";
 import { useShortcutKeys } from "@/hooks/use-shortcut-keys";
-import { openPimiLibrary, PIMI_LIBRARY_ROUTE } from "@/navigation/pimi-library";
 import { PluginSidebarItem } from "@/plugins/sidebar-items";
 import {
   builtinSidebarNavLabelKey,
@@ -88,10 +79,17 @@ export function SidebarNavRows({
 
   if (pimiSection) {
     const newWorkspace = visibleItems.find((item) => item.key === "new-workspace");
-    if (pimiSection === "create")
-      return newWorkspace ? (
-        <SidebarNewWorkspaceRow iconOnly onBeforeNavigate={onBeforeNavigate} />
-      ) : null;
+    if (pimiSection === "create") {
+      const history = visibleItems.some((item) => item.key === "history");
+      return (
+        <>
+          {history ? <SidebarHistoryRow iconOnly onBeforeNavigate={onBeforeNavigate} /> : null}
+          {newWorkspace ? (
+            <SidebarNewWorkspaceRow iconOnly onBeforeNavigate={onBeforeNavigate} />
+          ) : null}
+        </>
+      );
+    }
     const search = visibleItems.find((item) => item.key === "search");
     return (
       <View ref={groupRef} collapsable={false} style={style}>
@@ -99,10 +97,7 @@ export function SidebarNavRows({
           <View style={styles.pimiActions}>{search ? <SidebarSearchField /> : null}</View>
         ) : (
           visibleItems
-            .filter(
-              (item) =>
-                !["new-workspace", "search", "history", "flows", "prompts"].includes(item.key),
-            )
+            .filter((item) => !["new-workspace", "search", "history"].includes(item.key))
             .map(renderItem)
         )}
       </View>
@@ -144,7 +139,7 @@ function quickIconActiveStyle() {
 
 const SELECTED_STATE = { selected: true } as const;
 
-const QUICK_ICON_KEYS = ["history", "automations", "flows", "prompts"] as const;
+const QUICK_ICON_KEYS = ["history", "automations"] as const;
 
 export const SidebarSearchField = memo(function SidebarSearchField() {
   const { t } = useTranslation();
@@ -176,14 +171,12 @@ function SidebarQuickIcon({
 }: SidebarNavRowProps & { id: (typeof QUICK_ICON_KEYS)[number] }) {
   const { t } = useTranslation();
   const pathname = usePathname();
-  const { section } = useGlobalSearchParams<{ section?: string }>();
-  const inLibrary = pathname === PIMI_LIBRARY_ROUTE;
   const spec = QUICK_ICONS[id];
-  const active = spec.isActive({ pathname, inLibrary, section });
+  const active = spec.isActive({ pathname });
   const handlePress = useCallback(() => {
     onBeforeNavigate?.();
-    spec.open({ inLibrary });
-  }, [onBeforeNavigate, spec, inLibrary]);
+    spec.open();
+  }, [onBeforeNavigate, spec]);
   const label = t(builtinSidebarNavLabelKey(id));
   return (
     <Tooltip delayDuration={300}>
@@ -224,20 +217,6 @@ const QUICK_ICONS = {
     testID: "sidebar-automations",
     isActive: ({ pathname }: { pathname: string }) => pathname.includes("/automations"),
     open: () => router.push(buildAutomationsRoute()),
-  },
-  flows: {
-    icon: Workflow,
-    testID: "sidebar-flows",
-    isActive: ({ inLibrary, section }: { inLibrary: boolean; section?: string }) =>
-      inLibrary && section === "flows",
-    open: ({ inLibrary }: { inLibrary: boolean }) => openPimiLibrary("flows", inLibrary),
-  },
-  prompts: {
-    icon: MessageSquareText,
-    testID: "sidebar-prompts",
-    isActive: ({ inLibrary, section }: { inLibrary: boolean; section?: string }) =>
-      inLibrary && section === "prompts",
-    open: ({ inLibrary }: { inLibrary: boolean }) => openPimiLibrary("prompts", inLibrary),
   },
 } as const;
 
@@ -305,6 +284,7 @@ function SidebarHistoryRow({ onBeforeNavigate, iconOnly }: SidebarNavRowProps) {
   const pathname = usePathname();
   const handlePress = useCallback(() => {
     onBeforeNavigate?.();
+    getDesktopHost()?.dismissPimiWorkspace?.();
     router.push(buildSessionsRoute());
   }, [onBeforeNavigate]);
   const isActive = pathname.includes("/sessions");
@@ -392,60 +372,11 @@ function SidebarAutomationsRow({ onBeforeNavigate }: SidebarNavRowProps) {
   );
 }
 
-// Flows live in the Library screen. The Pimi desktop sidebar has its own Library > Flows row, so
-// this one serves the phone and the browser.
-function SidebarFlowsRow({ onBeforeNavigate }: SidebarNavRowProps) {
-  const { t } = useTranslation();
-  const pathname = usePathname();
-  const { section } = useGlobalSearchParams<{ section?: string }>();
-  const inLibrary = pathname === PIMI_LIBRARY_ROUTE;
-  const handlePress = useCallback(() => {
-    onBeforeNavigate?.();
-    openPimiLibrary("flows", inLibrary);
-  }, [inLibrary, onBeforeNavigate]);
-
-  return (
-    <SidebarHeaderRow
-      icon={Workflow}
-      label={t(builtinSidebarNavLabelKey("flows"))}
-      onPress={handlePress}
-      isActive={inLibrary && section === "flows"}
-      testID="sidebar-flows"
-      variant="compact"
-    />
-  );
-}
-
-// Prompts live in the Library screen too, on their own section.
-function SidebarPromptsRow({ onBeforeNavigate }: SidebarNavRowProps) {
-  const { t } = useTranslation();
-  const pathname = usePathname();
-  const { section } = useGlobalSearchParams<{ section?: string }>();
-  const inLibrary = pathname === PIMI_LIBRARY_ROUTE;
-  const handlePress = useCallback(() => {
-    onBeforeNavigate?.();
-    openPimiLibrary("prompts", inLibrary);
-  }, [inLibrary, onBeforeNavigate]);
-
-  return (
-    <SidebarHeaderRow
-      icon={MessageSquareText}
-      label={t(builtinSidebarNavLabelKey("prompts"))}
-      onPress={handlePress}
-      isActive={inLibrary && section === "prompts"}
-      testID="sidebar-prompts"
-      variant="compact"
-    />
-  );
-}
-
 const BUILTIN_ROWS: Record<BuiltinSidebarNavId, ComponentType<SidebarNavRowProps>> = {
   "new-workspace": SidebarNewWorkspaceRow,
   history: SidebarHistoryRow,
   search: SidebarSearchRow,
   automations: SidebarAutomationsRow,
-  flows: SidebarFlowsRow,
-  prompts: SidebarPromptsRow,
 };
 
 const styles = StyleSheet.create((theme) => ({

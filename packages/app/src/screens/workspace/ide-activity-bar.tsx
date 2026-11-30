@@ -3,6 +3,7 @@ import { View } from "react-native";
 import { Files, GitBranch, Search, type LucideIcon } from "lucide-react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { HeaderToggleButton } from "@/components/headers/header-toggle-button";
+import { IdeSidebarUtilities } from "@/components/left-sidebar";
 import { DensityIcon } from "@/components/ui/density-icon";
 import { useTranslation } from "@/i18n/use-translation";
 import { openExplorerSidebarView } from "@/workspace-tabs/explorer-sidebar";
@@ -57,6 +58,7 @@ export function IdeActivityBar({
           active={activeView === item.view}
         />
       ))}
+      <IdeSidebarUtilities />
     </View>
   );
 }

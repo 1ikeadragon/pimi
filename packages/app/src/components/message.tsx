@@ -29,7 +29,7 @@ import {
   buildToolCallPresentation,
   type ToolCallPresentationIcon,
 } from "@/tool-calls/presentation";
-import type { TaskActivity, TodoEntry, UserMessageImageAttachment } from "@/types/stream";
+import type { TodoEntry, UserMessageImageAttachment } from "@/types/stream";
 import { setAssistantMessageHeight } from "@/utils/assistant-message-height-estimate";
 import { isRenderProfileEnabled } from "@/utils/render-profiler";
 import { writeMarkdownToRichClipboard } from "@/utils/rich-clipboard";
@@ -51,7 +51,6 @@ import {
   Check,
   Copy,
   Info,
-  ListTodo,
   MessageSquarePlus,
   MicVocal,
   Scissors,
@@ -1153,73 +1152,38 @@ export const CompactionMarker = memo(function CompactionMarker({
 
 interface TodoListCardProps {
   items: TodoEntry[];
-  activity: TaskActivity;
   disableOuterSpacing?: boolean;
 }
 
 const todoListCardStylesheet = StyleSheet.create((theme) => ({
-  list: {
-    gap: theme.spacing[1],
-    paddingVertical: theme.spacing[1],
+  card: {
+    gap: theme.spacing[2],
+    paddingVertical: theme.spacing[3],
+    paddingHorizontal: theme.spacing[4],
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    borderRadius: theme.borderRadius.lg,
   },
-  emptyText: {
-    color: theme.colors.foregroundMuted,
-    fontSize: theme.fontSize.base,
+  spacing: {
+    marginVertical: theme.spacing[2],
   },
 }));
 
+// The agent's own plan: one card, open, updated in place as tasks start and finish.
 const TodoListCardBase = memo(function TodoListCard({
   items,
-  activity,
   disableOuterSpacing,
 }: TodoListCardProps) {
-  const { t } = useTranslation();
-  const [isExpanded, setIsExpanded] = useState(false);
-  const activityDisplay = useMemo(() => {
-    if (activity.type === "created") {
-      return {
-        label: t("message.todo.activity.created", { count: activity.count }),
-        target: undefined,
-      };
-    }
-    return {
-      label: t(`message.todo.activity.${activity.type}`),
-      target: activity.task,
-    };
-  }, [activity, t]);
-  const progress = useMemo(() => {
-    if (items.length === 0) return undefined;
-    const done = items.filter((item) => item.completed || item.status === "completed").length;
-    return `${done}/${items.length}`;
-  }, [items]);
-
-  const hold = useDisclosureHold();
-  const toggleExpanded = useCallback(() => setIsExpanded((prev) => !prev), []);
-  const handleToggle = useCallback(() => hold(toggleExpanded), [hold, toggleExpanded]);
-
-  const renderDetails = useCallback(() => {
-    return (
-      <View style={todoListCardStylesheet.list}>
-        {items.length === 0 ? (
-          <Text style={todoListCardStylesheet.emptyText}>{t("message.todo.empty")}</Text>
-        ) : (
-          items.map((item) => <TaskListRow key={item.id ?? item.text} task={item} />)
-        )}
-      </View>
-    );
-  }, [items, t]);
-
+  if (items.length === 0) return null;
   return (
-    <ActivityRow
-      icon={ListTodo}
-      verb={activityDisplay.label}
-      target={activityDisplay.target}
-      meta={progress}
-      isExpanded={isExpanded}
-      onToggle={handleToggle}
-      renderDetails={renderDetails}
-      disableOuterSpacing={disableOuterSpacing}
-    />
+    <View
+      testID="todo-list-card"
+      style={[todoListCardStylesheet.card, !disableOuterSpacing && todoListCardStylesheet.spacing]}
+    >
+      {items.map((item, index) => (
+        <TaskListRow key={item.id ?? `${index}:${item.text}`} task={item} />
+      ))}
+    </View>
   );
 });
 

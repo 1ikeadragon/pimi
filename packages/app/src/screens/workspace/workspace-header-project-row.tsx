@@ -7,7 +7,6 @@ import { useHostBadges } from "@/hosts/use-host-badges";
 import { LabelChips } from "@/labels";
 import { useWorkspaceChatTarget } from "@/labels/workspace-chat";
 import { useTargetLabelIds } from "@/labels/store";
-import { skinRadius } from "@/styles/skin";
 
 /**
  * Which project the workspace belongs to, and which machine it runs on.
@@ -107,19 +106,13 @@ const styles = StyleSheet.create((theme) => ({
   },
   project: {
     color: theme.colors.foregroundMuted,
-    fontSize: {
-      xs: theme.fontSize.sm,
-      md: theme.fontSize.base,
-    },
+    fontSize: theme.fontSize.sm,
     flexShrink: 1,
     minWidth: 0,
   },
   projectBesideHost: {
     color: theme.colors.foregroundMuted,
-    fontSize: {
-      xs: theme.fontSize.sm,
-      md: theme.fontSize.base,
-    },
+    fontSize: theme.fontSize.sm,
     flexShrink: 0,
     maxWidth: "60%",
   },
@@ -142,12 +135,8 @@ const styles = StyleSheet.create((theme) => ({
     flexDirection: "row",
     alignItems: "center",
     gap: 5,
-    height: 22,
-    paddingHorizontal: 7,
-    borderRadius: skinRadius(theme, 6),
     minWidth: 0,
     flexShrink: 1,
-    backgroundColor: theme.colors.surface2,
   },
   separator: {
     color: theme.colors.foregroundExtraMuted,

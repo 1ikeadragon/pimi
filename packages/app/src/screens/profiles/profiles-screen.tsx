@@ -1,14 +1,12 @@
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from "react";
-import { ScrollView, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { useRouter } from "expo-router";
-import { useIsFocused } from "expo-router/react-navigation";
 import { Plus } from "lucide-react-native";
 import { useTranslation } from "@/i18n/use-translation";
 import { StyleSheet } from "react-native-unistyles";
 import type { AgentProfile } from "@pimi/protocol/messages";
 import type { ProviderSnapshotEntry } from "@pimi/protocol/agent-types";
 import { AgentProfileGlyph, buildAgentProfileTags, useAgentProfiles } from "@/agent-profiles";
-import { MenuHeader } from "@/components/headers/menu-header";
 import { HostFilter } from "@/components/hosts/host-filter";
 import { ALL_HOSTS_OPTION_ID } from "@/components/hosts/host-picker";
 import { Button } from "@/components/ui/button";
@@ -20,15 +18,8 @@ import { buildProfileEditorRoute } from "@/utils/host-routes";
 import { profileUsageKey, useProfileUsage, type ProfileUsage } from "./use-profile-usage";
 
 import { skinRadius } from "@/styles/skin";
-export function ProfilesScreen(): ReactElement {
-  const isFocused = useIsFocused();
-  if (!isFocused) {
-    return <View style={styles.container} />;
-  }
-  return <ProfilesScreenContent />;
-}
-
-function ProfilesScreenContent(): ReactElement {
+/** Agent profiles on every connected host; the Settings Profiles page. */
+export function ProfilesList(): ReactElement {
   const { t } = useTranslation();
   const hosts = useHosts();
   const usage = useProfileUsage();
@@ -53,35 +44,27 @@ function ProfilesScreenContent(): ReactElement {
   const multipleHosts = hosts.length > 1;
 
   return (
-    <View style={styles.container}>
-      <MenuHeader title={t("profiles.title")} inPimiTitlebar />
-      <ScrollView
-        style={styles.scroll}
-        contentContainerStyle={styles.scrollContent}
-        keyboardShouldPersistTaps="handled"
-        testID="profiles-list"
-      >
-        <View style={styles.intro}>
-          <Text style={styles.description}>{t("profiles.description")}</Text>
-          {multipleHosts ? (
-            <HostFilter
-              hosts={hosts}
-              selectedHost={selectedHost}
-              onSelectHost={setSelectedHost}
-              triggerTestID="profiles-host-filter-trigger"
-            />
-          ) : null}
-        </View>
-        {visibleHosts.map((host) => (
-          <HostProfilesSection
-            key={host.serverId}
-            serverId={host.serverId}
-            serverName={host.label}
-            showHostName={multipleHosts}
-            usage={usage}
+    <View style={styles.list} testID="profiles-list">
+      <View style={styles.intro}>
+        <Text style={styles.description}>{t("profiles.description")}</Text>
+        {multipleHosts ? (
+          <HostFilter
+            hosts={hosts}
+            selectedHost={selectedHost}
+            onSelectHost={setSelectedHost}
+            triggerTestID="profiles-host-filter-trigger"
           />
-        ))}
-      </ScrollView>
+        ) : null}
+      </View>
+      {visibleHosts.map((host) => (
+        <HostProfilesSection
+          key={host.serverId}
+          serverId={host.serverId}
+          serverName={host.label}
+          showHostName={multipleHosts}
+          usage={usage}
+        />
+      ))}
     </View>
   );
 }
@@ -233,19 +216,8 @@ function ProfileCard({
 }
 
 const styles = StyleSheet.create((theme) => ({
-  container: {
-    flex: 1,
-    backgroundColor: theme.colors.surfaceWindow,
-  },
-  scroll: {
-    flex: 1,
-    minHeight: 0,
-  },
-  scrollContent: {
+  list: {
     gap: theme.spacing[6],
-    paddingHorizontal: { xs: theme.spacing[3], md: theme.spacing[6] },
-    paddingTop: theme.spacing[4],
-    paddingBottom: theme.spacing[8],
   },
   intro: {
     flexDirection: "row",

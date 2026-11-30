@@ -147,7 +147,7 @@ function revealRows(rows: ReactNode): ReactNode[] {
 const SHEET_ICON = <PimiMascot size={20} />;
 
 /**
- * The steps of the run the status line owns, in a panel above it. Only the newest three rows
+ * The steps of the run the status line owns, in a panel under it. Only the newest three rows
  * render, so a burst of calls re-renders at most three memoised rows and the panel's height
  * stops changing once three exist.
  */

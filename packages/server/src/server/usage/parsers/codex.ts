@@ -9,6 +9,7 @@ import {
   type UsageParseDiagnostics,
   type UsageSink,
 } from "../types.js";
+import { promptRow, promptText } from "../prompt-text.js";
 
 interface Counters {
   input: number;
@@ -24,6 +25,9 @@ interface CodexState {
   // fork source's session_meta after its own; that one is ignored.
   sessionId: string | null;
   parentSessionId: string | null;
+  // The thread was started by Codex itself (a spawned subagent, a guardian review), so its
+  // prompts were written by an agent.
+  byAgent: boolean;
   forked: boolean;
   cwd: string | null;
   model: string | null;
@@ -51,6 +55,51 @@ interface CodexState {
 // misattributed. T3 Code uses the same 1000 ms. Every suppressed event is counted and reported in
 // the scan summary so a wrong value shows up as a number, not as silence.
 const FORK_COPY_MAX_GAP_MS = 1000;
+
+// Codex puts its own context into user turns as tagged blocks (`<environment_context>`, open
+// pages, question replies, images) and a block of AGENTS.md instructions. A prompt the user starts
+// with a lowercase tag is dropped with them; Pimi's own envelopes are unwrapped in promptText.
+const INJECTED_BLOCK = /^<[a-z_][a-z0-9_ -]*[>\s]/;
+
+// A fork's copied history repeats its source's prompts, restamped inside the copy burst.
+function emitPrompt(
+  state: CodexState,
+  payload: Record<string, unknown>,
+  ts: number,
+  sink: UsageSink,
+): void {
+  if (state.sessionId === null) return;
+  const text = userPromptText(payload);
+  if (text === null || inForkCopy(state, ts)) return;
+  sink.prompt(
+    promptRow({
+      provider: "codex",
+      ts,
+      sessionId: state.sessionId,
+      subagentId: null,
+      parentSessionId: state.parentSessionId,
+      byAgent: state.byAgent,
+      cwd: state.cwd,
+      text,
+      key: null,
+    }),
+  );
+}
+
+function userPromptText(payload: Record<string, unknown>): string | null {
+  if (payload.type !== "message" || payload.role !== "user" || !Array.isArray(payload.content))
+    return null;
+  const parts: string[] = [];
+  for (const block of payload.content) {
+    if (!isRecord(block) || typeof block.text !== "string") continue;
+    const text = block.text;
+    const ours = text.startsWith("<pimi-system ") || text.startsWith("<chat-history-summary>");
+    if (text.startsWith("# AGENTS.md instructions") || (!ours && INJECTED_BLOCK.test(text)))
+      continue;
+    parts.push(text);
+  }
+  return promptText(parts.join("\n"));
+}
 
 function parentThreadId(source: unknown): string | null {
   if (!isRecord(source) || !isRecord(source.subagent)) return null;
@@ -109,6 +158,7 @@ export function createCodexParser(path: string, initial: unknown): UsageLinePars
   const state: CodexState = {
     sessionId: null,
     parentSessionId: null,
+    byAgent: false,
     forked: false,
     cwd: null,
     model: null,
@@ -127,6 +177,7 @@ export function createCodexParser(path: string, initial: unknown): UsageLinePars
       Buffer.from('"type":"token_count"'),
       Buffer.from('"type":"function_call"'),
       Buffer.from('"type":"custom_tool_call"'),
+      Buffer.from('"role":"user"'),
     ],
     state: () => state,
     diagnostics: () => diagnostics,
@@ -156,7 +207,8 @@ export function createCodexParser(path: string, initial: unknown): UsageLinePars
       const ts = parseTimestamp(parsed.timestamp);
       if (ts === null || state.sessionId === null) return;
       if (parsed.type === "response_item") {
-        emitToolCall(payload, ts, sink);
+        emitToolCall(payload, ts, state.sessionId, sink);
+        emitPrompt(state, payload, ts, sink);
       } else if (parsed.type === "event_msg" && payload.type === "thread_settings_applied") {
         applyThreadSettings(state, payload);
         flushPending(pending, state.model, sink);
@@ -205,6 +257,7 @@ function applySessionMeta(
   if (typeof payload.id === "string") state.sessionId = payload.id;
   if (typeof payload.cwd === "string") state.cwd = payload.cwd;
   state.parentSessionId = parentThreadId(payload.source);
+  state.byAgent = isRecord(payload.source) && isRecord(payload.source.subagent);
   state.forked = typeof payload.forked_from_id === "string";
   // The copy starts right after the meta, so the meta's timestamp opens the first gap window.
   state.suppressingForkCopies = (state.forked || state.parentSessionId !== null) && metaTs !== null;
@@ -217,15 +270,22 @@ function applySessionMeta(
 // counter so later growth is measured from there. The first event outside the gap ends the copy
 // window for good, and the caller counts that event normally.
 function absorbForkCopy(state: CodexState, payload: Record<string, unknown>, ts: number): boolean {
+  if (!inForkCopy(state, ts)) return false;
+  const info = payload.info;
+  const copied = isRecord(info) ? countersOf(info.total_token_usage) : null;
+  if (copied !== null) state.previous = copied;
+  return true;
+}
+
+// True while `ts` is inside the fork's copy burst; the event extends the window. The first event
+// outside it closes the window for good.
+function inForkCopy(state: CodexState, ts: number): boolean {
   if (!state.suppressingForkCopies) return false;
   if (state.forkCopyAnchorMs === null || ts - state.forkCopyAnchorMs > FORK_COPY_MAX_GAP_MS) {
     state.suppressingForkCopies = false;
     state.forkCopyAnchorMs = null;
     return false;
   }
-  const info = payload.info;
-  const copied = isRecord(info) ? countersOf(info.total_token_usage) : null;
-  if (copied !== null) state.previous = copied;
   state.forkCopyAnchorMs = ts;
   return true;
 }
@@ -237,11 +297,16 @@ function applyThreadSettings(state: CodexState, payload: Record<string, unknown>
   if ("service_tier" in settings) state.speed = speedOf(settings.service_tier);
 }
 
-function emitToolCall(payload: Record<string, unknown>, ts: number, sink: UsageSink): void {
+function emitToolCall(
+  payload: Record<string, unknown>,
+  ts: number,
+  sessionId: string,
+  sink: UsageSink,
+): void {
   if (payload.type !== "function_call" && payload.type !== "custom_tool_call") return;
   const callId = typeof payload.call_id === "string" ? payload.call_id : null;
   const name = typeof payload.name === "string" ? payload.name : null;
-  if (callId && name) sink.toolCall({ callId, ts, provider: "codex", name });
+  if (callId && name) sink.toolCall({ callId, ts, provider: "codex", sessionId, name });
 }
 
 function buildEvent(

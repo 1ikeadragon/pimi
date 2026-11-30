@@ -10,10 +10,11 @@ import { RecapShipped, RecapWork } from "./lists";
 import { RecapNarrativeSections, RecapProfile } from "./narrative";
 import { recapRange, type RecapPeriod, type RecapRange } from "./period";
 import { useRecapQuery, useWriteRecapNarrative } from "./queries";
-import { RecapQuestions } from "./questions";
+import { RecapFacts, RecapHeadline, RecapMix, RecapRhythm } from "./visuals";
 
 /**
- * Recap: who the user was as a builder over a period. Numbers come from the host's stored chat
+ * Recap: who the user was as a builder over a period. Numbers come from the host's usage ledger
+ * (every Claude Code, Codex and OpenCode session) and, for lines changed and plans, Pimi's chat
  * timelines; the profile, story and advice are written on demand by the host's Recap model.
  */
 export function UsageRecap({ serverId }: { serverId: string }) {
@@ -82,8 +83,11 @@ function RecapBody({ serverId, range }: { serverId: string; range: RecapRange })
       ) : (
         <>
           <RecapProfile narrative={narrative} write={writeState} />
-          <RecapQuestions stats={stats} narrative={narrative} />
+          <RecapHeadline stats={stats} />
+          <RecapRhythm stats={stats} />
           {narrative ? <RecapNarrativeSections narrative={narrative} /> : null}
+          <RecapMix stats={stats} />
+          <RecapFacts stats={stats} />
           <RecapWork serverId={serverId} stats={stats} />
         </>
       )}

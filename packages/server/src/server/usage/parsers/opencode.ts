@@ -1,5 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { requestCostUsd } from "../prices.js";
+import { promptRow, promptText } from "../prompt-text.js";
 import { toNumber, type UsageEventRow, type UsageSink } from "../types.js";
 
 const BATCH_ROWS = 2000;
@@ -15,16 +16,58 @@ interface SessionInfo {
   parentId: string | null;
 }
 
-function emitTools(rows: Record<string, unknown>[], ts: number, sink: UsageSink): void {
-  for (const row of rows) {
+function emitTools(input: {
+  rows: Record<string, unknown>[];
+  ts: number;
+  sessionId: string;
+  sink: UsageSink;
+}): void {
+  for (const row of input.rows) {
     if (typeof row.id !== "string" || typeof row.name !== "string") continue;
-    sink.toolCall({ callId: row.id, ts, provider: "opencode", name: row.name });
+    input.sink.toolCall({
+      callId: row.id,
+      ts: input.ts,
+      provider: "opencode",
+      sessionId: input.sessionId,
+      name: row.name,
+    });
   }
+}
+
+function recordedCost(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
+}
+
+// A user row in a child session is the task its parent agent sent.
+function emitPrompt(input: {
+  raw: unknown;
+  ts: number;
+  sessionId: string;
+  messageId: string;
+  parentSessionId: string | null;
+  cwd: string | null;
+  sink: UsageSink;
+}): void {
+  const text = typeof input.raw === "string" ? promptText(input.raw) : null;
+  if (text === null) return;
+  input.sink.prompt(
+    promptRow({
+      provider: "opencode",
+      ts: input.ts,
+      sessionId: input.sessionId,
+      subagentId: null,
+      parentSessionId: input.parentSessionId,
+      byAgent: input.parentSessionId !== null,
+      cwd: input.cwd,
+      text,
+      key: input.messageId,
+    }),
+  );
 }
 
 // OpenCode 2.x keeps every session in one SQLite file (<data dir>/opencode/opencode.db). An
 // assistant row in `session_message` carries that response's `tokens`, `model` and the `tool`
-// blocks it called; `session_v2` carries the working directory and the parent of a subagent
+// blocks it called, and a user row carries the prompt's `text`; `session_v2` carries the working directory and the parent of a subagent
 // session. Returns the highest `time_updated` read, to pass back as `afterUpdated`: a response is
 // rewritten (and its time_updated moves) while it streams and when it completes, so everything
 // changed since the last read comes back (`onBatch` fires after each batch so the caller can
@@ -48,7 +91,8 @@ export function* readOpenCodeUsage(
       .get();
     if (Number(present?.n) < 2) return "unsupported";
     const rows = db.prepare(
-      `SELECT id, session_id, time_created, time_updated,
+      `SELECT id, type, session_id, time_created, time_updated,
+         json_extract(data, '$.text') AS text,
          json_extract(data, '$.model.id') AS model, json_extract(data, '$.cost') AS cost,
          json_extract(data, '$.tokens.input') AS input,
          json_extract(data, '$.tokens.output') AS output,
@@ -56,7 +100,7 @@ export function* readOpenCodeUsage(
          json_extract(data, '$.tokens.cache.read') AS cache_read,
          json_extract(data, '$.tokens.cache.write') AS cache_write
        FROM session_message
-       WHERE type = 'assistant' AND (time_updated, id) > (?, ?)
+       WHERE type IN ('assistant', 'user') AND (time_updated, id) > (?, ?)
        ORDER BY time_updated, id LIMIT ${BATCH_ROWS}`,
     );
     const tools = db.prepare(
@@ -105,7 +149,19 @@ export function* readOpenCodeUsage(
         readFrom = Number(row.time_updated);
         lastUpdated = Math.max(lastUpdated, readFrom);
         lastId = messageId;
-        emitTools(toolsByMessage.get(messageId) ?? [], ts, sink);
+        if (row.type === "user") {
+          emitPrompt({
+            raw: row.text,
+            ts,
+            sessionId,
+            messageId,
+            parentSessionId: rootOf(sessionId),
+            cwd: sessionOf(sessionId)?.directory ?? null,
+            sink,
+          });
+          continue;
+        }
+        emitTools({ rows: toolsByMessage.get(messageId) ?? [], ts, sessionId, sink });
         const input = toNumber(row.input);
         const cacheRead = toNumber(row.cache_read);
         const cacheWrite = toNumber(row.cache_write);
@@ -135,19 +191,18 @@ export function* readOpenCodeUsage(
           // OpenCode records the cost of each response itself (exact for paid and free models);
           // the price table covers only a response that lacks one.
           costUsd:
-            typeof row.cost === "number" && Number.isFinite(row.cost) && row.cost >= 0
-              ? row.cost
-              : requestCostUsd({
-                  provider: "opencode",
-                  model,
-                  input,
-                  cacheRead,
-                  cacheWrite,
-                  cacheWrite1h: 0,
-                  output,
-                  speed: "standard",
-                  usGeo: false,
-                }),
+            recordedCost(row.cost) ??
+            requestCostUsd({
+              provider: "opencode",
+              model,
+              input,
+              cacheRead,
+              cacheWrite,
+              cacheWrite1h: 0,
+              output,
+              speed: "standard",
+              usGeo: false,
+            }),
           dedupeKey: `opencode:${messageId}`,
         };
         sink.event(event);

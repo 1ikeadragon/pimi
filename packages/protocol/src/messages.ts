@@ -2133,12 +2133,23 @@ export const AgentSkillOperationSchema = z.discriminatedUnion("kind", [
 ]);
 export type AgentSkillOperation = z.infer<typeof AgentSkillOperationSchema>;
 
+export const HostSkillSchema = z
+  .object({
+    name: z.string(),
+    description: z.string(),
+    homes: z.array(z.enum(["claude", "agents", "codex"])),
+  })
+  .strict();
+export type HostSkill = z.infer<typeof HostSkillSchema>;
+
 export const AgentSkillsStatusSchema = z.object({
   state: z.enum(["not-installed", "up-to-date", "drift"]),
   ops: z.array(AgentSkillOperationSchema),
   available: z.array(z.string()),
   installed: z.array(z.string()),
   selection: AgentSkillSelectionSchema,
+  /** Every skill on this host, Pimi's own included. */
+  hostSkills: z.array(HostSkillSchema),
 });
 export type AgentSkillsStatus = z.infer<typeof AgentSkillsStatusSchema>;
 

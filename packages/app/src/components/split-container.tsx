@@ -70,7 +70,7 @@ import {
 import type { WorkspaceTab } from "@/workspace-tabs/model";
 import { recordRenderProfileReasons, RenderProfile } from "@/utils/render-profiler";
 import { isNative } from "@/constants/platform";
-import { ATTACK_HOLDING_PANE_ID } from "@/stores/workspace-workbench";
+import { ATTACK_HOLDING_PANE_ID, IDE_TERMINAL_PANE_ID } from "@/stores/workspace-workbench";
 
 interface SplitContainerProps {
   layout: WorkspaceLayout;
@@ -835,13 +835,24 @@ const SplitPaneView = memo(function SplitPaneView({
   const setAttackHoldingPaneHidden = useWorkspaceLayoutStore(
     (state) => state.setAttackHoldingPaneHidden,
   );
-  const handleHidePane = useMemo(
-    () =>
-      workbenchMode === "attack" && paneId === ATTACK_HOLDING_PANE_ID
-        ? () => setAttackHoldingPaneHidden(paneWorkspaceKey, true)
-        : undefined,
-    [workbenchMode, paneId, setAttackHoldingPaneHidden, paneWorkspaceKey],
+  const isIdeChatPane = useWorkspaceLayoutStore(
+    (state) =>
+      workbenchMode === "editor" && state.sidePaneIdByWorkspace[paneWorkspaceKey] === paneId,
   );
+  // Attack's holding pane and IDE Mode's Chat pane hide on X; closing would drop their tabs.
+  const handleHidePane = useMemo(() => {
+    if (workbenchMode === "attack" && paneId === ATTACK_HOLDING_PANE_ID) {
+      return () => setAttackHoldingPaneHidden(paneWorkspaceKey, true);
+    }
+    if (isIdeChatPane) {
+      return () => void useWorkspaceLayoutStore.getState().toggleWorkbenchChat(paneWorkspaceKey);
+    }
+    if (workbenchMode === "editor" && paneId === IDE_TERMINAL_PANE_ID) {
+      return () =>
+        void useWorkspaceLayoutStore.getState().toggleWorkbenchTerminal(paneWorkspaceKey);
+    }
+    return undefined;
+  }, [workbenchMode, paneId, isIdeChatPane, setAttackHoldingPaneHidden, paneWorkspaceKey]);
   const activeTabId = activeTabDescriptor?.tabId ?? null;
   // A narrow pane swaps its tab row for the compact header, which has no inline close. Desktop
   // gets an X there that closes the active tab, as the tab row's X would.

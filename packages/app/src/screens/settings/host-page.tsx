@@ -67,7 +67,7 @@ import { settingsStyles } from "@/styles/settings";
 import type { HostConnection, HostProfile } from "@/types/host-connection";
 import { confirmDialog } from "@/utils/confirm-dialog";
 import { isVersionMismatch } from "@/desktop/updates/desktop-updates";
-import { buildProfilesRoute, buildSettingsHostSectionRoute } from "@/utils/host-routes";
+import { buildSettingsHostSectionRoute, buildSettingsSectionRoute } from "@/utils/host-routes";
 import { resolveAppVersion } from "@/utils/app-version";
 import { formatConnectionStatus, getConnectionStatusTone } from "@/utils/daemons";
 import { formatLatency } from "@/utils/latency";
@@ -359,7 +359,7 @@ function AgentProfilesLink() {
   const { t } = useTranslation();
   const { theme } = useUnistyles();
   const router = useRouter();
-  const open = useCallback(() => router.push(buildProfilesRoute()), [router]);
+  const open = useCallback(() => router.push(buildSettingsSectionRoute("profiles")), [router]);
   return (
     <View style={settingsStyles.card}>
       <SettingAnchor id="agents.profiles">

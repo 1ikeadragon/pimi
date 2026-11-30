@@ -31,6 +31,8 @@ export interface WorkspaceWorkbench {
 export const ATTACK_BOARD_PANE_ID = "attack-board";
 export const ATTACK_HOLDING_PANE_ID = "attack-holding";
 export const ATTACK_FINDINGS_PANE_ID = "attack-findings";
+/** IDE Mode's terminal panel, under the editor as in VS Code. */
+export const IDE_TERMINAL_PANE_ID = "terminal";
 
 function paneWithTabs(pane: SplitPane, tabs: WorkspaceTab[], focusedTabId = pane.focusedTabId) {
   const tabIds = tabs.map((tab) => tab.tabId);
@@ -53,6 +55,43 @@ function paneNode(
     kind: "pane",
     pane: paneWithTabs({ id, tabIds: [], focusedTabId: null, hidden }, tabs, focus),
   };
+}
+
+/**
+ * The layout with IDE Mode's terminal panel showing under the editor, created empty when absent.
+ * Null when the editor centre is gone.
+ */
+export function withIdeTerminalPane(layout: WorkspaceLayout): WorkspaceLayout | null {
+  if (findPaneById(layout.root, IDE_TERMINAL_PANE_ID)) {
+    const reveal = (node: SplitNode): SplitNode => {
+      if (node.kind === "group")
+        return {
+          kind: "group",
+          group: { ...node.group, children: node.group.children.map(reveal) },
+        };
+      if (node.pane.id !== IDE_TERMINAL_PANE_ID) return node;
+      return { kind: "pane", pane: { ...node.pane, hidden: undefined } };
+    };
+    return normalizeLayout({ ...layout, root: reveal(layout.root) });
+  }
+  let placed = false;
+  const insert = (node: SplitNode): SplitNode => {
+    if (node.kind === "group")
+      return { kind: "group", group: { ...node.group, children: node.group.children.map(insert) } };
+    if (node.pane.id !== DEFAULT_PANE_ID) return node;
+    placed = true;
+    return {
+      kind: "group",
+      group: {
+        id: "ide-terminal-group",
+        direction: "vertical",
+        children: [node, paneNode(IDE_TERMINAL_PANE_ID, [])],
+        sizes: [0.72, 0.28],
+      },
+    };
+  };
+  const root = insert(layout.root);
+  return placed ? normalizeLayout({ ...layout, root }) : null;
 }
 
 export function isWorkbenchChatTarget(target: WorkspaceTab["target"]) {
@@ -224,7 +263,7 @@ export function createEditorWorkbench(
         group: {
           id: ids.createNodeId("group"),
           direction: "vertical",
-          children: [editor, paneNode(ids.createNodeId("pane"), terminals)],
+          children: [editor, paneNode(IDE_TERMINAL_PANE_ID, terminals)],
           sizes: [0.72, 0.28],
         },
       }
@@ -259,11 +298,15 @@ export function createEditorWorkbench(
 
 /** The inactive layout is a placement template. Only the current layout owns open tabs. */
 export function restoreWorkbench(
-  template: WorkbenchPreset,
+  saved: WorkbenchPreset,
   live: WorkspaceLayout,
   mode: WorkbenchMode,
 ): WorkbenchPreset {
   const tabs = collectAllTabs(live.root);
+  // IDE Mode's terminals live in the panel under the editor.
+  const ideTerminals = mode === "editor" && tabs.some((tab) => tab.target.kind === "terminal");
+  const terminalLayout = ideTerminals ? withIdeTerminalPane(saved.layout) : null;
+  const template = terminalLayout ? { ...saved, layout: terminalLayout } : saved;
   const byId = new Map(tabs.map((tab) => [tab.tabId, tab]));
   const panes = collectAllPanes(template.layout.root, true);
   const placed = new Set(panes.flatMap((pane) => pane.tabIds));
@@ -272,7 +315,21 @@ export function restoreWorkbench(
   const ordinary = panes.filter((pane) => pane.id !== template.explorerPaneId && !pane.hidden);
   const main = ordinary.find((pane) => pane.id === DEFAULT_PANE_ID) ?? ordinary[0] ?? panes[0];
   const leftBehind = mode === "attack" ? new Set<string>() : attackOnlyTabIds(live);
-  const newTabs = tabs.filter((tab) => !placed.has(tab.tabId) && !leftBehind.has(tab.tabId));
+  // IDE Mode keeps chats in the Chat pane; a chat a saved template holds elsewhere moves there.
+  const strayChats = new Set(
+    mode === "editor" && sidePaneId
+      ? panes
+          .filter((pane) => pane.id !== sidePaneId)
+          .flatMap((pane) => pane.tabIds)
+          .filter((id) => {
+            const tab = byId.get(id);
+            return Boolean(tab && isChat(tab));
+          })
+      : [],
+  );
+  const newTabs = tabs.filter(
+    (tab) => (!placed.has(tab.tabId) || strayChats.has(tab.tabId)) && !leftBehind.has(tab.tabId),
+  );
   const destination = (tab: WorkspaceTab) => {
     if (
       tab.target.kind === "files" ||
@@ -282,6 +339,7 @@ export function restoreWorkbench(
     )
       return explorerPaneId ?? main?.id;
     if (mode === "editor" && isChat(tab) && sidePaneId) return sidePaneId;
+    if (terminalLayout && tab.target.kind === "terminal") return IDE_TERMINAL_PANE_ID;
     if (mode === "attack") {
       const paneId = attackPaneIdForTarget(tab.target);
       if (panes.some((pane) => pane.id === paneId)) return paneId;
@@ -299,15 +357,19 @@ export function restoreWorkbench(
   const merge = (node: SplitNode): SplitNode => {
     if (node.kind === "group")
       return { kind: "group", group: { ...node.group, children: node.group.children.map(merge) } };
-    const previous = node.pane.tabIds.flatMap((id) => {
-      const tab = byId.get(id);
-      return tab ? [tab] : [];
-    });
     const added = additions.get(node.pane.id) ?? [];
-    const revealChat = mode === "editor" && node.pane.id === sidePaneId && added.some(isChat);
+    const kept = node.pane.tabIds.flatMap((id) => {
+      const tab = byId.get(id);
+      return tab && !strayChats.has(id) ? [tab] : [];
+    });
+    const chatPane = mode === "editor" && node.pane.id === sidePaneId;
+    const chat = chatPane ? [...kept, ...added].find(isChat) : undefined;
+    // The Chat pane's launcher stands in for a missing chat; once a chat is there it goes.
+    const previous = chat ? kept.filter((tab) => tab.target.kind !== "new_tab") : kept;
+    const revealChat = chatPane && added.some(isChat);
     const paneTabs = [...previous, ...added];
     const fixture = mode === "attack" ? ATTACK_PANE_FIXTURES[node.pane.id] : undefined;
-    let focusedTabId = node.pane.focusedTabId;
+    let focusedTabId = revealChat && chat ? chat.tabId : node.pane.focusedTabId;
     if (fixture) {
       let fixed = paneTabs.find((tab) => tab.target.kind === fixture);
       if (!fixed) {

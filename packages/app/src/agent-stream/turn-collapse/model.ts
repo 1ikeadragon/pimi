@@ -113,6 +113,8 @@ function staysVisibleWhenCollapsed(item: StreamItem): boolean {
   return (
     isTurnTrigger(item) ||
     item.kind === "compaction" ||
+    // The agent's plan outlines the turn; it stays up with its final state.
+    item.kind === "todo_list" ||
     // The pictures are the result; the calls that made them fold, they do not.
     item.kind === "assistant_images" ||
     // Another agent decided for this one; that must not fold away with the turn's own work.

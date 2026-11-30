@@ -29,6 +29,8 @@ import {
   Keyboard,
   Activity,
   Bell,
+  IdCard,
+  NotebookText,
   Info,
   Plus,
   FolderGit2,
@@ -78,7 +80,10 @@ import { DesktopNotificationsSection } from "@/desktop/components/desktop-notifi
 import { DesktopPowerSection } from "@/desktop/components/desktop-power-section";
 import { BrowserDataSection } from "@/desktop/browser/settings/browser-data-section";
 import { IntegrationsSection } from "@/desktop/components/integrations-section";
-import { isElectronRuntime } from "@/desktop/host";
+import { getDesktopHost, isElectronRuntime } from "@/desktop/host";
+import { ProfilesList } from "@/screens/profiles/profiles-screen";
+import { SettingsRowHeader } from "@/components/settings/row-header";
+import { SettingsCard } from "@/components/settings";
 import { openExternalUrl } from "@/utils/open-external-url";
 import { useDesktopAppUpdater } from "@/desktop/updates/use-desktop-app-updater";
 import { formatVersionWithPrefix } from "@/desktop/updates/desktop-updates";
@@ -167,6 +172,8 @@ const SECTION_ICONS: Record<SettingsSectionSlug, SettingsIcon> = {
   editor: Code2,
   shortcuts: Keyboard,
   notifications: Bell,
+  profiles: IdCard,
+  memory: NotebookText,
   about: Info,
 };
 
@@ -229,6 +236,22 @@ function NotificationsPage() {
   );
 }
 
+// Memory is the desktop's notes page, which draws over the content area beside the sidebar.
+function MemoryPage() {
+  const { t } = useTranslation();
+  const open = useCallback(() => getDesktopHost()?.showPimiWorkspace?.({ view: "memory" }), []);
+  return (
+    <SettingsCard>
+      <SettingsRowHeader
+        label={t("settings.memory.title")}
+        hint={t("settings.memory.hint")}
+        onPress={open}
+        testID="settings-open-memory"
+      />
+    </SettingsCard>
+  );
+}
+
 const SECTION_CONTENT: Partial<Record<SettingsSectionSlug, ComponentType>> = {
   general: GeneralPage,
   appearance: AppearancePage,
@@ -236,6 +259,8 @@ const SECTION_CONTENT: Partial<Record<SettingsSectionSlug, ComponentType>> = {
   editor: EditorPage,
   shortcuts: KeyboardShortcutsSection,
   notifications: NotificationsPage,
+  profiles: ProfilesList,
+  memory: MemoryPage,
 };
 
 // Titles, availability and search words come from the page catalog, which the palette indexes too.

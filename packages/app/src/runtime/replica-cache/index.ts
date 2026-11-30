@@ -108,14 +108,6 @@ const TodoEntrySchema = z.strictObject({
   activeForm: z.string().optional(),
 });
 
-const TaskActivitySchema = z.discriminatedUnion("type", [
-  z.strictObject({ type: z.literal("created"), count: z.number().int().nonnegative() }),
-  z.strictObject({
-    type: z.enum(["added", "started", "completed"]),
-    task: z.string(),
-  }),
-]);
-
 const StoredTimelineItemSchema = z.discriminatedUnion("kind", [
   z.strictObject({
     ...TimelineItemBaseShape,
@@ -148,7 +140,6 @@ const StoredTimelineItemSchema = z.discriminatedUnion("kind", [
     kind: z.literal("todo_list"),
     provider: AgentProviderSchema,
     items: z.array(TodoEntrySchema),
-    activity: TaskActivitySchema,
   }),
   z.strictObject({
     ...TimelineItemBaseShape,
@@ -490,7 +481,6 @@ function serializeTimelineItem(item: StreamItem): StoredTimelineItem | null {
         kind: item.kind,
         provider: item.provider,
         items: item.items,
-        activity: item.activity,
       };
     case "notification":
       return {
@@ -609,7 +599,6 @@ function deserializeBuiltinTimelineItem(
         kind: item.kind,
         provider: item.provider,
         items: item.items,
-        activity: item.activity,
       };
     case "notification":
       return {

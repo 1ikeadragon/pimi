@@ -102,6 +102,19 @@ const SCHEMA_STEPS: readonly string[] = [
    INSERT OR IGNORE INTO agent_provider_sessions (provider, session_id, agent_id)
      SELECT persistence_provider, provider_session_id, id FROM agents
      WHERE persistence_provider IS NOT NULL AND provider_session_id IS NOT NULL;`,
+  // 9: the prompts of every provider session, so Recap covers chats run outside Pimi, and the
+  // session of each tool call. `text` is the prompt's first 100 characters and never leaves this
+  // database except as a Recap stat. `by_agent` marks a prompt an agent wrote (a subagent's task,
+  // a Codex guardian review). Cursors are cleared so every transcript still on disk is read once
+  // more and fills both; event and tool rows are keyed, so the rescan never double counts them.
+  `CREATE TABLE usage_prompts (
+     dedupe_key TEXT PRIMARY KEY, ts INTEGER NOT NULL, provider TEXT NOT NULL,
+     session_id TEXT NOT NULL, subagent_id TEXT, parent_session_id TEXT,
+     by_agent INTEGER NOT NULL, cwd TEXT, chars INTEGER NOT NULL, words INTEGER NOT NULL,
+     thanks INTEGER NOT NULL, text TEXT NOT NULL) STRICT, WITHOUT ROWID;
+   CREATE INDEX usage_prompts_ts ON usage_prompts(ts);
+   ALTER TABLE usage_tool_calls ADD COLUMN session_id TEXT;
+   DELETE FROM usage_scan_cursors;`,
 ];
 
 // pimi-timeline.db: chat timelines and their search index. Large and rebuildable from provider

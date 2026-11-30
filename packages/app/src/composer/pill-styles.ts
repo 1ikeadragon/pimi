@@ -7,7 +7,7 @@ export const COMPOSER_PILL_CLEARANCE = {
   compact: 0,
   wide: 0,
 } as const;
-export const COMPOSER_PILL_MIN_HEIGHT = 26;
+export const COMPOSER_PILL_MIN_HEIGHT = 34;
 
 export function resolveComposerPillClearance(isCompact: boolean): number {
   return isCompact ? COMPOSER_PILL_CLEARANCE.compact : COMPOSER_PILL_CLEARANCE.wide;
@@ -33,17 +33,18 @@ export const composerPillStyles = StyleSheet.create((theme) => ({
     flexDirection: "row",
     alignItems: "center",
     gap: theme.spacing[2],
-    minHeight: 22,
+    minHeight: 28,
     flexShrink: 0,
-    paddingHorizontal: 6,
+    paddingHorizontal: theme.spacing[2],
     borderRadius: skinRadius(theme, 6),
   },
   bodyActive: {
     backgroundColor: theme.colors.surface3,
   },
   label: {
-    fontSize: theme.fontSize.sm - 1,
-    color: theme.colors.foregroundMuted,
+    fontSize: theme.fontSize.sm,
+    fontWeight: "500",
+    color: theme.colors.foreground,
     fontVariant: ["tabular-nums"],
     flexShrink: 0,
   },
