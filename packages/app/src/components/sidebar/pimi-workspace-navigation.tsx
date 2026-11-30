@@ -1,29 +1,25 @@
-import { TasksIcon } from "@/components/icons/tasks-icon";
 // Pimi. PolyForm-Noncommercial-1.0.0.
+import { ReviewIcon } from "@/components/icons/review-icon";
+import { SkillsIcon } from "@/components/icons/skills-icon";
+import { TasksIcon } from "@/components/icons/tasks-icon";
 import { useCallback, useEffect, useMemo, type ReactNode } from "react";
 import { router, useGlobalSearchParams, usePathname } from "expo-router";
 import { ScrollView, Text, View } from "react-native";
 import { PressHighlight } from "@/components/ui/press-highlight";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import {
-  FileDiff,
-  LayoutGrid,
   MessageSquare,
   PanelLeftOpen,
   Pin,
   Zap,
   Settings,
-  ChevronRight,
   History,
   StickyNote,
-  Sparkles,
   SquarePen,
   X,
 } from "lucide-react-native";
 import { useTranslation } from "@/i18n/use-translation";
 import { create } from "zustand";
-import { persist, createJSONStorage } from "zustand/middleware";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { PimiActivitySection } from "@pimi/protocol/pimi-task";
 import { getDesktopHost, usesPimiMacTitlebar } from "@/desktop/host";
 import { usePimiWorkspaceSection } from "@/desktop/pimi-console-content";
@@ -40,11 +36,7 @@ import {
 } from "@/utils/host-routes";
 import { useSidebarNavItems } from "@/sidebar-nav/use-sidebar-nav-items";
 import { builtinSidebarNavLabelKey } from "@/sidebar-nav/model";
-import {
-  closePimiAgentGrid,
-  openPimiAgentGrid,
-  PIMI_AGENT_GRID_ROUTE,
-} from "@/navigation/pimi-agent-grid";
+import { closePimiAgentGrid, PIMI_AGENT_GRID_ROUTE } from "@/navigation/pimi-agent-grid";
 import { closePimiReview, openPimiReview, PIMI_REVIEW_ROUTE } from "@/navigation/pimi-review";
 import { openPimiTasks, PIMI_TASKS_ROUTE } from "@/navigation/pimi-tasks";
 import { closePimiUsage, PIMI_USAGE_ROUTE } from "@/navigation/pimi-usage";
@@ -68,18 +60,11 @@ const NO_SHORTCUT: [] = [];
 const SELECTED = { selected: true } as const;
 const SidebarPimiMark = withUnistyles(PimiMark, (theme) => ({ color: theme.colors.foreground }));
 export const PIMI_NAV_RAIL_WIDTH = 52;
-// The Library group is collapsed until the user opens it, and stays as they left it.
-const useLibraryGroup = create<{ open: boolean; toggle: () => void }>()(
-  persist((set) => ({ open: false, toggle: () => set((state) => ({ open: !state.open })) }), {
-    name: "pimi-sidebar-library",
-    storage: createJSONStorage(() => AsyncStorage),
-  }),
-);
 const useWorkspaceActivity = create<Record<PimiActivitySection, boolean>>(() => ({
   review: false,
 }));
 
-// The Skills row is the Library screen opened on its section.
+// The Skills row is the skills screen; it shares its route with Hooks.
 function useLibrarySectionActive(workspaceSection: unknown, librarySection: "skills"): boolean {
   const pathname = usePathname();
   const { section } = useGlobalSearchParams<{ section?: string }>();
@@ -145,16 +130,13 @@ function IdeSidebarNavigation({ close }: { close: () => void }) {
     openPimiReview();
   }, [close]);
   return (
-    <>
-      <SidebarIcon icon={LayoutGrid} label="Agent Grid" onPress={openPimiAgentGrid} />
-      <SidebarIcon
-        icon={FileDiff}
-        label="Review"
-        onPress={openReview}
-        active={!section && inReview}
-        unread={activity.review}
-      />
-    </>
+    <SidebarIcon
+      icon={ReviewIcon}
+      label="Review"
+      onPress={openReview}
+      active={!section && inReview}
+      unread={activity.review}
+    />
   );
 }
 
@@ -309,10 +291,6 @@ export function PimiWorkspaceNavigation({
     onNavigate,
     section,
   ]);
-  const showAgentGrid = useCallback(() => {
-    onNavigate?.();
-    openPimiAgentGrid();
-  }, [onNavigate]);
   const showTasks = useCallback(() => {
     onNavigate?.();
     host?.dismissPimiWorkspace?.();
@@ -347,12 +325,6 @@ export function PimiWorkspaceNavigation({
       !inHistory &&
       !inLibrary,
   };
-  const activityDestination = {
-    label: "Agents",
-    icon: LayoutGrid,
-    onPress: showAgentGrid,
-    active: !section && inAgentGrid,
-  };
   const workDestinations = [
     {
       label: "Tasks",
@@ -362,14 +334,14 @@ export function PimiWorkspaceNavigation({
     },
     {
       label: "Review",
-      icon: FileDiff,
+      icon: ReviewIcon,
       onPress: showReview,
       active: !section && inReview,
       unread: activity.review,
     },
   ];
   const libraryDestinations = [
-    { label: "Skills", icon: Sparkles, onPress: showSkills, active: skillsActive },
+    { label: "Skills", icon: SkillsIcon, onPress: showSkills, active: skillsActive },
     { label: "Spaces", icon: StickyNote, onPress: showSpaces, active: section === "spaces" },
   ];
   if (rail) {
@@ -384,11 +356,9 @@ export function PimiWorkspaceNavigation({
         {historyDestinations.map((item) => (
           <SidebarIcon key={item.label} {...item} />
         ))}
-        {[chatDestination, ...workDestinations, activityDestination, ...libraryDestinations].map(
-          (item) => (
-            <SidebarIcon key={item.label} {...item} />
-          ),
-        )}
+        {[chatDestination, ...workDestinations, ...libraryDestinations].map((item) => (
+          <SidebarIcon key={item.label} {...item} />
+        ))}
         <AutomationsRailButton active={!section && inAutomations} />
         <UsagePopover>
           {(toggle) => (
@@ -408,8 +378,6 @@ export function PimiWorkspaceNavigation({
     <PimiDockNavigation
       onBrandPress={chatDestination.onPress}
       workDestinations={workDestinations}
-      onAgents={activityDestination.onPress}
-      agentsActive={activityDestination.active}
       libraryDestinations={libraryDestinations}
       activityDot={activityDot}
       trailing={trailing}
@@ -429,50 +397,30 @@ interface DockDestination {
   unread?: boolean;
 }
 
-function LibraryGroup({ destinations }: { destinations: DockDestination[] }) {
-  const open = useLibraryGroup((state) => state.open);
-  const toggle = useLibraryGroup((state) => state.toggle);
-  const leading = useMemo(
-    () => (
-      <View style={open ? styles.chevronOpen : undefined}>
-        <DensityIcon icon={ChevronRight} size="sm" color="foregroundMuted" />
-      </View>
-    ),
-    [open],
-  );
-  return (
-    <>
-      <SidebarHeaderRow
-        label="Library"
-        icon={null}
-        onPress={toggle}
-        variant="compact"
-        accessibilityLabel={open ? "Collapse Library" : "Expand Library"}
-        testID="pimi-sidebar-library"
-        leading={leading}
-      />
-      {open
-        ? destinations.map(({ label, icon, onPress, active }) => (
-            <SidebarHeaderRow
-              key={label}
-              label={label}
-              icon={icon}
-              onPress={onPress}
-              variant="compact"
-              isActive={active}
-              indent
-            />
-          ))
-        : null}
-    </>
-  );
+function DockRows({
+  destinations,
+  activityDot,
+}: {
+  destinations: DockDestination[];
+  activityDot: ReactNode;
+}) {
+  return destinations.map(({ label, icon, onPress, active, unread }) => (
+    <SidebarHeaderRow
+      key={label}
+      label={label}
+      icon={icon}
+      onPress={onPress}
+      variant="compact"
+      isActive={active}
+      accessibilityLabel={unread ? `${label}, new activity` : label}
+      trailing={unread ? activityDot : undefined}
+    />
+  ));
 }
 
 function PimiDockNavigation({
   onBrandPress,
   workDestinations,
-  onAgents,
-  agentsActive,
   libraryDestinations,
   activityDot,
   trailing,
@@ -482,8 +430,6 @@ function PimiDockNavigation({
 }: {
   onBrandPress: () => void;
   workDestinations: DockDestination[];
-  onAgents: () => void;
-  agentsActive: boolean;
   libraryDestinations: DockDestination[];
   activityDot: ReactNode;
   trailing?: ReactNode;
@@ -510,27 +456,9 @@ function PimiDockNavigation({
         {trailing}
       </View>
       {searchField}
-      {workDestinations.map(({ label, icon, onPress, active, unread }) => (
-        <SidebarHeaderRow
-          key={label}
-          label={label}
-          icon={icon}
-          onPress={onPress}
-          variant="compact"
-          isActive={active}
-          accessibilityLabel={unread ? `${label}, new activity` : label}
-          trailing={unread ? activityDot : undefined}
-        />
-      ))}
-      <SidebarHeaderRow
-        label="Agents"
-        icon={LayoutGrid}
-        onPress={onAgents}
-        isActive={agentsActive}
-        variant="compact"
-      />
+      <DockRows destinations={workDestinations} activityDot={activityDot} />
       {secondaryNavigation}
-      <LibraryGroup destinations={libraryDestinations} />
+      <DockRows destinations={libraryDestinations} activityDot={activityDot} />
     </View>
   );
 }
@@ -616,5 +544,4 @@ const styles = StyleSheet.create((theme) => ({
     fontWeight: theme.fontWeight.semibold,
     color: theme.colors.foreground,
   },
-  chevronOpen: { transform: [{ rotate: "90deg" }] },
 }));

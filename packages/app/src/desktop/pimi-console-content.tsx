@@ -11,7 +11,8 @@ import {
 } from "react";
 import type { PimiWorkspaceSection } from "@pimi/protocol/pimi-task";
 import { Text, View } from "react-native";
-import { CodeXml, FolderOpen, MessageSquare, Swords } from "lucide-react-native";
+import { CodeXml, FolderOpen, LayoutGrid, MessageSquare, Swords } from "lucide-react-native";
+import { usePathname } from "expo-router";
 import { useTranslation } from "@/i18n/use-translation";
 import type { PimiSidebarControls } from "@/components/sidebar/pimi-workspace-navigation";
 import { DensityIcon } from "@/components/ui/density-icon";
@@ -33,6 +34,11 @@ import { getDesktopHost, usesPimiMacTitlebar } from "./host";
 import { PimiNavigationHistory } from "./pimi-navigation-history";
 import { PimiDraftEditorAction, usePimiWorkbench } from "./use-pimi-workbench";
 import { parseHostWorkspaceRouteFromPathname } from "@/utils/host-routes";
+import {
+  closePimiAgentGrid,
+  openPimiAgentGrid,
+  PIMI_AGENT_GRID_ROUTE,
+} from "@/navigation/pimi-agent-grid";
 
 export const PIMI_CONSOLE_CONTENT_ID = "pimi-console-content";
 const fill = { flex: 1 } as const;
@@ -81,6 +87,21 @@ const WORKBENCH_OPTIONS: SegmentedControlOption<WorkbenchMode>[] = [
   },
 ];
 
+// The agent grid is one press away from every screen, beside the mode switch.
+function AgentsTitlebarButton() {
+  const open = usePathname() === PIMI_AGENT_GRID_ROUTE;
+  return (
+    <ToolbarButton
+      label="Agents"
+      selected={open}
+      onPress={open ? closePimiAgentGrid : openPimiAgentGrid}
+      testID="pimi-titlebar-agents"
+    >
+      <DensityIcon icon={LayoutGrid} size="sm" color={open ? "foreground" : "foregroundMuted"} />
+    </ToolbarButton>
+  );
+}
+
 function PimiWorkbenchToggle() {
   const { t } = useTranslation();
   const { mode, select, available } = usePimiWorkbench();
@@ -97,19 +118,21 @@ function PimiWorkbenchToggle() {
     ],
     [t],
   );
-  if (!available) return null;
   return (
     <WindowChromeRegion corners="top-right">
       <WindowChromeSafeArea placement="inline" style={styles.workbenchActions}>
-        <SegmentedControl
-          options={options}
-          value={mode}
-          onValueChange={select}
-          size="sm"
-          appearance="track"
-          accessibilityLabel={t("ideMode.modeSwitcher")}
-          testID="pimi-workbench-switch"
-        />
+        <AgentsTitlebarButton />
+        {available ? (
+          <SegmentedControl
+            options={options}
+            value={mode}
+            onValueChange={select}
+            size="sm"
+            appearance="track"
+            accessibilityLabel={t("ideMode.modeSwitcher")}
+            testID="pimi-workbench-switch"
+          />
+        ) : null}
       </WindowChromeSafeArea>
     </WindowChromeRegion>
   );
