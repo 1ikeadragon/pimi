@@ -3,6 +3,7 @@ import { Text, View } from "react-native";
 import Animated, { useReducedMotion } from "react-native-reanimated";
 import { StyleSheet } from "react-native-unistyles";
 import { GrowIn } from "./grow-in";
+import { isWeb } from "@/constants/platform";
 import { PEEK_MS, peekExiting } from "./motion";
 import type { ToolCallDetail } from "@pimi/protocol/agent-types";
 import { buildLineDiff, parseUnifiedDiff } from "@/utils/tool-call-parsers";
@@ -73,15 +74,29 @@ function PeekBox({ children, fade }: { children: React.ReactNode; fade?: "top" |
 const ThoughtPeek = memo(function ThoughtPeek({ text }: { text: string }) {
   const shown = useThrottled(text, THOUGHT_THROTTLE_MS);
   const tail = useMemo(() => {
-    const flat = shown.slice(-THOUGHT_PEEK_CHARS).replace(/\s+/g, " ").trim();
-    return flat;
+    const flat = shown
+      .replace(/[*_`#>]+/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (flat.length <= THOUGHT_PEEK_CHARS) return flat;
+    // Start on a whole word, so the line never opens with half of one.
+    const cut = flat.slice(-THOUGHT_PEEK_CHARS);
+    const space = cut.indexOf(" ");
+    return space > 0 ? cut.slice(space + 1) : cut;
   }, [shown]);
   if (!tail) return null;
+  // Web ignores ellipsizeMode="head": the line overflows to the left of a right-aligned clip.
   return (
-    <PeekBox fade="top">
-      <Text style={styles.thought} numberOfLines={1} ellipsizeMode="head">
-        {tail}
-      </Text>
+    <PeekBox>
+      <View style={styles.thoughtLine}>
+        <Text
+          style={[styles.thought, isWeb && styles.thoughtWeb]}
+          numberOfLines={1}
+          ellipsizeMode="head"
+        >
+          {tail}
+        </Text>
+      </View>
     </PeekBox>
   );
 });
@@ -192,10 +207,20 @@ const styles = StyleSheet.create((theme) => ({
     backgroundColor: theme.colors.surface0,
     overflow: "hidden",
   },
+  thoughtLine: {
+    flexDirection: "row",
+    justifyContent: "flex-end",
+    overflow: "hidden",
+  },
   thought: {
+    flexShrink: 1,
     color: theme.colors.foregroundMuted,
     fontSize: theme.fontSize.sm,
-    textAlign: "right",
+  },
+  // Web-only CSS: no ellipsis, the clip on the left edge shows the line goes on.
+  thoughtWeb: {
+    flexShrink: 0,
+    ...({ textOverflow: "clip" } as object),
   },
   mono: {
     color: theme.colors.foregroundMuted,
