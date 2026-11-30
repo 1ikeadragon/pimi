@@ -56,7 +56,12 @@ export function ComposerTrackBar({ children }: { children: ReactNode }): ReactEl
   );
   return (
     <View style={styles.bar} pointerEvents="box-none">
-      <View style={filled ? styles.strip : styles.trackViewport} pointerEvents="box-none">
+      {filled ? <View style={styles.fade} pointerEvents="none" dataSet={TRACK_FADE} /> : null}
+      <View
+        style={filled ? styles.strip : styles.trackViewport}
+        pointerEvents="box-none"
+        dataSet={filled ? TRACK_STRIP : undefined}
+      >
         <GestureDetector gesture={scrollGesture}>
           <ScrollView
             testID="composer-track-scroll"
@@ -74,6 +79,11 @@ export function ComposerTrackBar({ children }: { children: ReactNode }): ReactEl
     </View>
   );
 }
+
+// The composer dock's fade would paint over the strip, so appearance.css hides it while a strip is
+// up and this one, above the strip, takes its place.
+const TRACK_STRIP = { "pimi-track-strip": "" };
+const TRACK_FADE = { "pimi-track-fade": "" };
 
 export interface ComposerTrackPillSegment {
   /** Leading mark — a dot, or the running ring. `null` draws the text on its own. */
@@ -416,6 +426,18 @@ const styles = StyleSheet.create((theme) => {
         md: COMPOSER_PILL_CLEARANCE.wide,
       },
     },
+    fade: {
+      position: "absolute",
+      top: -28,
+      left: 0,
+      right: 0,
+      height: 28,
+      ...(isWeb
+        ? ({
+            backgroundImage: `linear-gradient(to bottom, transparent, ${theme.colors.surfaceWorkspace})`,
+          } as object)
+        : {}),
+    },
     trackViewport: {
       width: "100%",
       maxWidth: theme.contentMaxWidth,
@@ -445,7 +467,7 @@ const styles = StyleSheet.create((theme) => {
       gap: theme.spacing[1],
       minHeight: 0,
       paddingHorizontal: theme.spacing[1],
-      paddingVertical: 2,
+      paddingVertical: 3,
     },
     row: trackRow,
     rowActive: { ...trackRow, backgroundColor: theme.colors.surface2 },

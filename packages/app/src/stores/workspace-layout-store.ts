@@ -10,7 +10,9 @@ import {
   attackPaneIdForTarget,
   createAttackWorkbench,
   createEditorWorkbench,
+  IDE_TERMINAL_PANE_ID,
   isWorkbenchChatTarget,
+  withIdeTerminalPane,
   isWorkbenchDocument,
   restoreWorkbench,
   type WorkbenchMode,
@@ -180,6 +182,11 @@ interface WorkspaceLayoutStore {
    */
   followWindowWorkbench: (workspaceKey: string) => "ok" | "unsaved" | "unavailable";
   toggleWorkbenchChat: (workspaceKey: string) => "ok" | "unsaved" | "unavailable";
+  /**
+   * IDE Mode: shows or hides the terminal panel under the editor. "empty" means it holds no
+   * terminal yet, so the caller starts one (which opens the panel).
+   */
+  toggleWorkbenchTerminal: (workspaceKey: string) => "ok" | "empty" | "unavailable";
   /** Attack mode: collapses the findings pane (narrow windows show findings as an overlay) or restores it. */
   setAttackFindingsPaneHidden: (workspaceKey: string, hidden: boolean) => void;
   /**
@@ -196,10 +203,6 @@ interface WorkspaceLayoutStore {
   sidePaneIdByWorkspace: Record<string, string | null>;
   /** Workspaces where PR detection already added its tab once; a closed tab never returns. */
   pullRequestTabAutoOpenedByWorkspace: Record<string, true>;
-  /** Workspaces whose host has Action items off: the Actions tab is never added. Not persisted. */
-  actionItemsOffByWorkspace: Record<string, true>;
-  /** Published from the host's config; turning it off removes the Actions tab. */
-  setActionItemsEnabled: (workspaceKey: string, enabled: boolean) => void;
   /**
    * The one entry point for showing a target. On compact layouts a target whose panel declares
    * `compactSheet` opens in a sheet; the returned tab id is the sheet tab's id.
@@ -730,9 +733,42 @@ function getWorkbenchPlacement(
   if (mode === "attack") return { mode: "prefer", paneId: attackPaneIdForTarget(target) };
   if (mode !== "editor") return AMBIENT_PLACEMENT;
   if (isWorkbenchDocument(target)) return { mode: "prefer", paneId: DEFAULT_PANE_ID };
+  if (target.kind === "terminal") return { mode: "prefer", paneId: IDE_TERMINAL_PANE_ID };
   const sidePaneId = state.sidePaneIdByWorkspace[workspaceKey];
   if (sidePaneId && isWorkbenchChatTarget(target)) return { mode: "prefer", paneId: sidePaneId };
   return AMBIENT_PLACEMENT;
+}
+
+/**
+ * Attack mode owns placement: callers that name the focused pane would otherwise put agent and
+ * browser tabs into the board. IDE Mode owns chat placement the same way, so a chat never lands in
+ * the editor centre while the Chat pane sits empty.
+ */
+function workbenchOwnsPlacement(
+  state: WorkspaceLayoutStore,
+  workspaceKey: string,
+  target: WorkspaceTabTarget,
+): boolean {
+  const mode = state.workbenchByWorkspace[workspaceKey]?.mode;
+  if (mode === "attack") return true;
+  if (mode !== "editor") return false;
+  if (target.kind === "terminal") return true;
+  return isWorkbenchChatTarget(target) && Boolean(state.sidePaneIdByWorkspace[workspaceKey]);
+}
+
+/** IDE Mode's terminals open in the panel under the editor, which appears when a new one opens. */
+function layoutForOpenTarget(
+  state: WorkspaceLayoutStore,
+  workspaceKey: string,
+  target: WorkspaceTabTarget,
+): WorkspaceLayout {
+  const current = getWorkspaceLayout(state.layoutByWorkspace, workspaceKey);
+  if (state.workbenchByWorkspace[workspaceKey]?.mode !== "editor") return current;
+  if (target.kind !== "terminal") return current;
+  const open = collectAllTabs(current.root).some(
+    (tab) => tab.target.kind === "terminal" && tab.target.terminalId === target.terminalId,
+  );
+  return open ? current : (withIdeTerminalPane(current) ?? current);
 }
 
 function getOpenTabPlacement(
@@ -746,17 +782,14 @@ function getOpenTabPlacement(
   placement: WorkspaceTabPlacement;
   explorerSidebarPaneId: string | null;
 } {
-  const layout = getWorkspaceLayout(state.layoutByWorkspace, workspaceKey);
+  const layout = layoutForOpenTarget(state, workspaceKey, target);
   const explorerSidebarPaneId = resolveExplorerSidebarPaneId(
     layout,
     state.explorerSidebarPaneIdByWorkspace[workspaceKey],
   );
-  // Attack mode owns placement: callers that name the focused pane would otherwise put agent and
-  // browser tabs into the board.
-  const requestedPlacement =
-    state.workbenchByWorkspace[workspaceKey]?.mode === "attack"
-      ? getWorkbenchPlacement(state, workspaceKey, target)
-      : (placement ?? getWorkbenchPlacement(state, workspaceKey, target));
+  const requestedPlacement = workbenchOwnsPlacement(state, workspaceKey, target)
+    ? getWorkbenchPlacement(state, workspaceKey, target)
+    : (placement ?? getWorkbenchPlacement(state, workspaceKey, target));
   const supportsPane = (pane: SplitPane) =>
     panelTargetSupportsHostForWorkspaceKey(
       workspaceKey,
@@ -989,7 +1022,13 @@ function promoteSheetToTab(
   sheet: SheetTab,
 ): { tabId: string; patch: Partial<WorkspaceLayoutStore> } | null {
   const { tab } = sheet;
-  const placement = getOpenTabPlacement(state, workspaceKey, tab.target, FOCUSED_PANE_PLACEMENT);
+  const placement = getOpenTabPlacement(
+    state,
+    workspaceKey,
+    tab.target,
+    FOCUSED_PANE_PLACEMENT,
+    true,
+  );
   const input = {
     ...placement,
     target: tab.target,
@@ -1365,6 +1404,14 @@ export function createWorkspaceLayoutStore(
           const pane = findPaneById(layout.root, paneId);
           if (!pane) return "unavailable";
           if (!pane.tabIds.length) {
+            // A chat left in another pane (the editor centre, say) belongs here.
+            const chat = collectAllTabs(layout.root).find((tab) =>
+              isWorkbenchChatTarget(tab.target),
+            );
+            if (chat) {
+              get().moveTabToPane(workspaceKey, chat.tabId, paneId);
+              return "ok";
+            }
             const opened = get().openTab({
               workspaceKey,
               target: { kind: "new_tab" },
@@ -1388,6 +1435,19 @@ export function createWorkspaceLayoutStore(
           }));
           return "ok";
         },
+        toggleWorkbenchTerminal: (workspaceKey) => {
+          if (get().workbenchByWorkspace[workspaceKey]?.mode !== "editor") return "unavailable";
+          const layout = getWorkspaceLayout(get().layoutByWorkspace, workspaceKey);
+          const pane = findPaneById(layout.root, IDE_TERMINAL_PANE_ID);
+          if (!pane?.tabIds.length) return "empty";
+          const next = setPaneHiddenInLayout({ layout, paneId: pane.id, hidden: !pane.hidden });
+          if (!next) return "unavailable";
+          set((state) => ({
+            ...withoutFocusRestoration(state, workspaceKey),
+            layoutByWorkspace: { ...state.layoutByWorkspace, [workspaceKey]: next },
+          }));
+          return "ok";
+        },
         splitSizesByWorkspace: {},
         explorerSidebarWidthByWorkspace: {},
         pinnedAgentIdsByWorkspace: {},
@@ -1396,31 +1456,6 @@ export function createWorkspaceLayoutStore(
         explorerSidebarPaneIdByWorkspace: {},
         sidePaneIdByWorkspace: {},
         pullRequestTabAutoOpenedByWorkspace: {},
-        actionItemsOffByWorkspace: {},
-        setActionItemsEnabled: (workspaceKey, enabled) => {
-          const wasOff = get().actionItemsOffByWorkspace[workspaceKey] === true;
-          if (enabled) {
-            if (!wasOff) return;
-            set((state) => {
-              const { [workspaceKey]: _on, ...rest } = state.actionItemsOffByWorkspace;
-              return { actionItemsOffByWorkspace: rest };
-            });
-            return;
-          }
-          if (!wasOff) {
-            set((state) => ({
-              actionItemsOffByWorkspace: {
-                ...state.actionItemsOffByWorkspace,
-                [workspaceKey]: true,
-              },
-            }));
-          }
-          const tabId = buildDeterministicWorkspaceTabId({ kind: "action_items" });
-          const root = get().layoutByWorkspace[workspaceKey]?.root;
-          if (root && collectAllTabs(root).some((tab) => tab.tabId === tabId)) {
-            get().closeTab(workspaceKey, tabId);
-          }
-        },
         openTab: (input) => {
           const normalizedWorkspaceKey = trimNonEmpty(input.workspaceKey);
           const normalizedTarget = normalizeWorkspaceTabTarget(input.target);
@@ -1629,21 +1664,6 @@ export function createWorkspaceLayoutStore(
         showExplorerSidebar: (workspaceKey) => {
           const paneId = get().ensureExplorerSidebar(workspaceKey);
           if (!paneId || get().layoutMode === "compact") return paneId;
-          // A layout saved before Action items existed gets the tab, in front, the first time
-          // its Explorer is shown. The tab has no close button, so this runs once per layout,
-          // and again after the host turns Action items back on.
-          const root = get().layoutByWorkspace[workspaceKey]?.root;
-          const pane = root ? findPaneById(root, paneId) : null;
-          const tabId = buildDeterministicWorkspaceTabId({ kind: "action_items" });
-          const actionItemsOff = get().actionItemsOffByWorkspace[workspaceKey] === true;
-          if (pane && !pane.tabIds.includes(tabId) && !actionItemsOff) {
-            get().openTab({
-              workspaceKey,
-              target: { kind: "action_items" },
-              intent: "reveal",
-              placement: { mode: "pane", paneId },
-            });
-          }
           set((state) => {
             const layout = state.layoutByWorkspace[workspaceKey];
             const next = setPaneHiddenInLayout({ layout, paneId, hidden: false });

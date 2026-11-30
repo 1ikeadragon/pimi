@@ -7,11 +7,15 @@ import type { DaemonConfigStore } from "../daemon-config-store.js";
 import {
   createSkillsController,
   type SkillsController,
-  type SkillsSaveResult,
-  type SkillsSnapshot,
+  type SkillsSaveResult as ControllerSaveResult,
+  type SkillsSnapshot as ControllerSnapshot,
 } from "./internal/controller.js";
+import { type HostSkill, listHostSkills } from "./internal/host-skills.js";
 import { resolveSkillTargets } from "./internal/paths.js";
 import { coerceSkillSelection, createSkillSelectionStore } from "./internal/selection-store.js";
+
+export type SkillsSnapshot = ControllerSnapshot & { hostSkills: HostSkill[] };
+export type SkillsSaveResult = ControllerSaveResult & { hostSkills: HostSkill[] };
 
 export interface OrchestrationSkills {
   getStatus(): Promise<SkillsSnapshot>;
@@ -38,14 +42,20 @@ export function createOrchestrationSkills(
     resolveTargets,
     selectionStore: createSkillSelectionStore(configStore),
   });
+  async function withHostSkills<T extends ControllerSnapshot>(
+    operation: Promise<T>,
+  ): Promise<T & { hostSkills: HostSkill[] }> {
+    const snapshot = await operation;
+    return { ...snapshot, hostSkills: await listHostSkills(resolveTargets()) };
+  }
   return {
-    getStatus: () => controller.status(),
-    reconcile: () => controller.update(),
-    uninstall: () => controller.uninstall(),
+    getStatus: () => withHostSkills(controller.status()),
+    reconcile: () => withHostSkills(controller.update()),
+    uninstall: () => withHostSkills(controller.uninstall()),
     saveSelection: (selection, confirmedRemovals = []) =>
-      controller.save({ ...selection, confirmedRemovals }),
+      withHostSkills(controller.save({ ...selection, confirmedRemovals })),
     importLegacySelectionIfUnset: (selection) => controller.importLegacySelectionIfUnset(selection),
-    autoUpdate: () => controller.autoUpdate(),
+    autoUpdate: () => withHostSkills(controller.autoUpdate()),
     isSkillAvailable: async (name) => {
       const selection = coerceSkillSelection(configStore.get().skills?.selection);
       if (selection.mode === "custom" && !selection.skills.includes(name)) return false;
@@ -61,5 +71,3 @@ export function createOrchestrationSkills(
     },
   };
 }
-
-export type { SkillsSaveResult, SkillsSnapshot } from "./internal/controller.js";

@@ -1947,7 +1947,12 @@ export async function createPimiDaemon(
       pimiDatabase,
       timelineDatabase,
       flushTimeline: () => timelineArchive.flush(),
-      loadProjects: (cwds) => usageLedger.reader.loadProjects(cwds),
+      usage: usageLedger.reader,
+      refreshUsage: () =>
+        usageLedger.scanner.scan().then(
+          () => undefined,
+          (error: unknown) => logger.warn({ err: error }, "recap.usage_scan_failed"),
+        ),
       listTasks: () => taskService.list(),
     },
     narrative: {

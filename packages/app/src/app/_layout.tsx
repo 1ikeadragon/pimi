@@ -1063,7 +1063,6 @@ function AppWithSidebar({ children }: { children: ReactNode }) {
       pathname === "/automations" ||
       pathname.startsWith("/automations/") ||
       pathname.startsWith("/flows/") ||
-      pathname === "/profiles" ||
       pathname.startsWith("/profiles/") ||
       routeHasKnownHost);
 
@@ -1106,7 +1105,6 @@ function RootStack() {
         <Stack.Screen name="automations/new" />
         <Stack.Screen name="automations/[serverId]/[automationId]" />
         <Stack.Screen name="flows/[serverId]/[flowId]" />
-        <Stack.Screen name="profiles/index" />
         <Stack.Screen name="profiles/[serverId]/[profileId]" />
       </Stack.Protected>
       <Stack.Screen name="h/[serverId]" />

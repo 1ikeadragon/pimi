@@ -116,6 +116,11 @@ const editorTheme = EditorView.theme({
     whiteSpace: "nowrap",
     textOverflow: "ellipsis",
   },
+  // CodeMirror pads the placeholder widget with buffer images, and Chrome sizes the empty
+  // composer's caret to the line box beside them, a third taller than with text.
+  ".cm-widgetBuffer:has(+ .cm-placeholder), .cm-placeholder + .cm-widgetBuffer": {
+    display: "none",
+  },
   ".cm-chip": { display: "inline-block", verticalAlign: "-4px", margin: "0 1px" },
 });
 

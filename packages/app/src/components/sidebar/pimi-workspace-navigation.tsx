@@ -7,10 +7,8 @@ import { PressHighlight } from "@/components/ui/press-highlight";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import {
   FileDiff,
-  IdCard,
   LayoutGrid,
   MessageSquare,
-  NotebookText,
   PanelLeftOpen,
   Pin,
   Zap,
@@ -18,9 +16,8 @@ import {
   ChevronRight,
   History,
   StickyNote,
+  Sparkles,
   SquarePen,
-  MessageSquareText,
-  Workflow,
   X,
 } from "lucide-react-native";
 import { useTranslation } from "@/i18n/use-translation";
@@ -39,7 +36,6 @@ import {
   buildNewWorkspaceRoute,
   buildOpenProjectRoute,
   buildAutomationsRoute,
-  buildProfilesRoute,
   buildSessionsRoute,
 } from "@/utils/host-routes";
 import { useSidebarNavItems } from "@/sidebar-nav/use-sidebar-nav-items";
@@ -83,11 +79,8 @@ const useWorkspaceActivity = create<Record<PimiActivitySection, boolean>>(() => 
   review: false,
 }));
 
-// The Flows and Prompts rows are the Library screen opened on their own section.
-function useLibrarySectionActive(
-  workspaceSection: unknown,
-  librarySection: "flows" | "prompts",
-): boolean {
+// The Skills row is the Library screen opened on its section.
+function useLibrarySectionActive(workspaceSection: unknown, librarySection: "skills"): boolean {
   const pathname = usePathname();
   const { section } = useGlobalSearchParams<{ section?: string }>();
   return !workspaceSection && pathname === PIMI_LIBRARY_ROUTE && section === librarySection;
@@ -239,7 +232,7 @@ function AutomationsRailButton({ active }: { active: boolean }) {
   );
 }
 
-// History stays reachable from the Library group for as long as the user keeps its nav item.
+// History sits beside New chat for as long as the user keeps its nav item.
 function useHistoryDestination(onNavigate: (() => void) | undefined, active: boolean) {
   const { t } = useTranslation();
   const host = getDesktopHost();
@@ -282,12 +275,10 @@ export function PimiWorkspaceNavigation({
   const inUsage = pathname === PIMI_USAGE_ROUTE;
   const inReview = pathname === PIMI_REVIEW_ROUTE;
   const inLibrary = pathname === PIMI_LIBRARY_ROUTE;
-  const flowsActive = useLibrarySectionActive(section, "flows");
-  const promptsActive = useLibrarySectionActive(section, "prompts");
+  const skillsActive = useLibrarySectionActive(section, "skills");
   const inAutomations = pathname === buildAutomationsRoute();
   const inHistory = pathname === buildSessionsRoute();
   const inTasks = pathname === PIMI_TASKS_ROUTE;
-  const inProfiles = pathname.startsWith(buildProfilesRoute());
   const { t } = useTranslation();
   const newWorkspaceLabel = t("newWorkspace.title");
   const openNewWorkspace = useCallback(() => {
@@ -302,7 +293,7 @@ export function PimiWorkspaceNavigation({
     else if (inUsage) closePimiUsage();
     else if (inReview) closePimiReview();
     else if (inLibrary) closePimiLibrary();
-    else if ((inAutomations || inHistory || inProfiles || inTasks) && !section) {
+    else if ((inAutomations || inHistory || inTasks) && !section) {
       if (router.canGoBack()) router.back();
       else router.replace(buildOpenProjectRoute());
     }
@@ -312,18 +303,12 @@ export function PimiWorkspaceNavigation({
     inAutomations,
     inHistory,
     inLibrary,
-    inProfiles,
     inReview,
     inTasks,
     inUsage,
     onNavigate,
     section,
   ]);
-  const showProfiles = useCallback(() => {
-    onNavigate?.();
-    host?.dismissPimiWorkspace?.();
-    router.navigate(buildProfilesRoute());
-  }, [host, onNavigate]);
   const showAgentGrid = useCallback(() => {
     onNavigate?.();
     openPimiAgentGrid();
@@ -337,18 +322,10 @@ export function PimiWorkspaceNavigation({
     onNavigate?.();
     openPimiReview();
   }, [onNavigate]);
-  const showFlows = useCallback(() => {
+  const showSkills = useCallback(() => {
     onNavigate?.();
-    openPimiLibrary("flows", inLibrary);
+    openPimiLibrary("skills", inLibrary);
   }, [inLibrary, onNavigate]);
-  const showPrompts = useCallback(() => {
-    onNavigate?.();
-    openPimiLibrary("prompts", inLibrary);
-  }, [inLibrary, onNavigate]);
-  const showMemory = useCallback(() => {
-    onNavigate?.();
-    show?.({ view: "memory" });
-  }, [onNavigate, show]);
   const showSpaces = useCallback(() => {
     onNavigate?.();
     show?.({ view: "spaces" });
@@ -368,8 +345,7 @@ export function PimiWorkspaceNavigation({
       !inTasks &&
       !inAutomations &&
       !inHistory &&
-      !inLibrary &&
-      !inProfiles,
+      !inLibrary,
   };
   const activityDestination = {
     label: "Agents",
@@ -393,37 +369,8 @@ export function PimiWorkspaceNavigation({
     },
   ];
   const libraryDestinations = [
-    {
-      label: t("profiles.title"),
-      icon: IdCard,
-      onPress: showProfiles,
-      active: !section && inProfiles,
-    },
-    {
-      label: t("flows.title"),
-      icon: Workflow,
-      onPress: showFlows,
-      active: flowsActive,
-    },
-    {
-      label: t("prompts.title"),
-      icon: MessageSquareText,
-      onPress: showPrompts,
-      active: promptsActive,
-    },
-    {
-      label: "Memory",
-      icon: NotebookText,
-      onPress: showMemory,
-      active: section === "memory",
-    },
-    {
-      label: "Spaces",
-      icon: StickyNote,
-      onPress: showSpaces,
-      active: section === "spaces",
-    },
-    ...historyDestinations,
+    { label: "Skills", icon: Sparkles, onPress: showSkills, active: skillsActive },
+    { label: "Spaces", icon: StickyNote, onPress: showSpaces, active: section === "spaces" },
   ];
   if (rail) {
     return (
@@ -434,6 +381,9 @@ export function PimiWorkspaceNavigation({
           onPress={openNewWorkspace}
           testID="pimi-new-workspace-rail"
         />
+        {historyDestinations.map((item) => (
+          <SidebarIcon key={item.label} {...item} />
+        ))}
         {[chatDestination, ...workDestinations, activityDestination, ...libraryDestinations].map(
           (item) => (
             <SidebarIcon key={item.label} {...item} />

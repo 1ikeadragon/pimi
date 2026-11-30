@@ -26,7 +26,6 @@ import {
   type ActionItem,
   type ActionItemsEdit,
   type ActionItemsState,
-  type ActionItemsUsage,
 } from "@pimi/protocol/action-items/types";
 import { TASK_TITLE_MAX_LENGTH } from "@pimi/protocol/task/types";
 import {
@@ -57,7 +56,6 @@ import { useDaemonConfig } from "@/hooks/use-daemon-config";
 import { useTaskMutations } from "@/hooks/use-task-mutations";
 import { useTranslation } from "@/i18n/use-translation";
 import type { Theme } from "@/styles/theme";
-import { formatTokens, formatUsd } from "@/usage/overview/format";
 
 import { skinRadius } from "@/styles/skin";
 const ThemedKebab = withUnistyles(MoreVertical);
@@ -83,34 +81,15 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function usageLine(
-  usage: ActionItemsUsage,
-  t: ReturnType<typeof useTranslation>["t"],
-): string | null {
-  if (usage.runs === 0) return null;
-  const tokens = formatTokens(usage.inputTokens + usage.outputTokens);
-  return usage.costUsd === undefined
-    ? t("actionItems.usage", { count: usage.runs, tokens })
-    : t("actionItems.usageWithCost", {
-        count: usage.runs,
-        tokens,
-        // A few Haiku calls cost a fraction of a cent, which rounds to a misleading $0.00.
-        cost:
-          usage.costUsd < 0.01 ? t("actionItems.costUnderCent") : formatUsd(usage.costUsd, "en-US"),
-      });
-}
-
-/** The docked panel: reads one chat's list and shows it. */
+/** The compact Explorer panel: reads one chat's list and shows it. */
 export function ActionItemsView({
   serverId,
   agentId,
   active,
-  footerAction,
 }: {
   serverId: string;
   agentId: string | null;
   active: boolean;
-  footerAction?: ReactNode;
 }): ReactElement {
   const { t } = useTranslation();
   const { config } = useDaemonConfig(serverId);
@@ -118,34 +97,21 @@ export function ActionItemsView({
   const model = useActionItems({ serverId, agentId, active: active && !featureOff });
   if (featureOff) return <Centered text={t("actionItems.off")} />;
   if (!agentId) return <Centered text={t("actionItems.noChat")} />;
-  return (
-    <ActionItemsContent
-      serverId={serverId}
-      agentId={agentId}
-      model={model}
-      variant="panel"
-      footerAction={footerAction}
-    />
-  );
+  return <ActionItemsContent serverId={serverId} agentId={agentId} model={model} />;
 }
 
 /**
  * The action items of one chat: what is being checked there and what is still open. The daemon
  * keeps the list and decides which chats a model reads; this view shows it and sends edits.
- * `card` sizes to its content for the floating note; `panel` fills its pane.
  */
 export function ActionItemsContent({
   serverId,
   agentId,
   model,
-  variant,
-  footerAction,
 }: {
   serverId: string;
   agentId: string;
   model: UseActionItemsResult;
-  variant: "panel" | "card";
-  footerAction?: ReactNode;
 }): ReactElement {
   const { t } = useTranslation();
   const { state, isConnected, loadError, edit } = model;
@@ -256,17 +222,11 @@ export function ActionItemsContent({
   const isEmpty = state.items.length === 0;
 
   return (
-    <View
-      style={variant === "panel" ? styles.container : styles.cardContainer}
-      testID="action-items-panel"
-    >
+    <View style={styles.container} testID="action-items-panel">
       <View style={styles.add}>
         <QuickAdd onSubmit={handleAdd} />
       </View>
-      <ScrollView
-        style={variant === "panel" ? styles.scroll : styles.cardScroll}
-        keyboardShouldPersistTaps="handled"
-      >
+      <ScrollView style={styles.scroll} keyboardShouldPersistTaps="handled">
         <View style={styles.list}>
           {isEmpty ? (
             <Text style={styles.empty}>
@@ -310,7 +270,6 @@ export function ActionItemsContent({
         notice={notice}
         onPause={handlePause}
         onResume={handleResume}
-        action={footerAction}
       />
     </View>
   );
@@ -322,18 +281,16 @@ function Footer({
   notice,
   onPause,
   onResume,
-  action,
 }: {
   state: ActionItemsState;
   failure: string | null;
   notice: string | null;
   onPause: () => void;
   onResume: () => void;
-  action?: ReactNode;
 }): ReactElement {
   const { t } = useTranslation();
   const tracking = state.tracking !== "off";
-  let status = usageLine(state.usage, t);
+  let status: string | null = null;
   if (state.updating) status = t("actionItems.updating");
   else if (!tracking) status = t("actionItems.paused");
   else if (state.tracking === "unset") status = t("actionItems.waiting");
@@ -365,7 +322,6 @@ function Footer({
         onPress={tracking ? onPause : onResume}
         testID="action-items-tracking-toggle"
       />
-      {action}
     </View>
   );
 }
@@ -730,8 +686,6 @@ function kebabTriggerStyle({
 
 const styles = StyleSheet.create((theme) => ({
   container: { flex: 1, minHeight: 0 },
-  cardContainer: { flexShrink: 1, minHeight: 0 },
-  cardScroll: { flexGrow: 0, flexShrink: 1 },
   centered: {
     flex: 1,
     alignItems: "center",

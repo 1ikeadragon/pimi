@@ -58,7 +58,7 @@ export const TurnFooter = memo(function TurnFooter({
   isRunning: boolean;
   inFlightTurnStartedAt: Date | null;
   status: TurnFooterStatus;
-  /** The open steps of the live run, rendered above the status line. */
+  /** The open steps of the live run, rendered under the status line. */
   liveSteps: ReactNode;
   host: TurnFooterHost | null;
   strategy: TurnContentStrategy;
@@ -68,14 +68,17 @@ export const TurnFooter = memo(function TurnFooter({
   if (isRunning) {
     return (
       <TurnFooterRow>
-        {liveSteps}
-        <View style={stylesheet.turnFooterSlot} testID="turn-working-indicator">
+        <View
+          style={liveSteps ? stylesheet.workingSlotAboveSteps : stylesheet.turnFooterSlot}
+          testID="turn-working-indicator"
+        >
           <WorkingStatusLine
             {...status}
             inFlightTurnStartedAt={inFlightTurnStartedAt}
             onForkInFlightTurn={onForkInFlightTurn}
           />
         </View>
+        {liveSteps ? <View style={stylesheet.liveStepsSlot}>{liveSteps}</View> : null}
       </TurnFooterRow>
     );
   }
@@ -195,6 +198,18 @@ const stylesheet = StyleSheet.create((theme) => ({
     alignSelf: "flex-start",
     maxWidth: "100%",
     height: TURN_FOOTER_CONTENT_HEIGHT + TURN_FOOTER_BOTTOM_SPACING,
+    paddingBottom: TURN_FOOTER_BOTTOM_SPACING,
+  },
+  // The status line heads the live run; its steps follow and carry the footer's bottom gap.
+  workingSlotAboveSteps: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    maxWidth: "100%",
+    height: TURN_FOOTER_CONTENT_HEIGHT,
+    marginBottom: theme.spacing[2],
+  },
+  liveStepsSlot: {
     paddingBottom: TURN_FOOTER_BOTTOM_SPACING,
   },
 }));

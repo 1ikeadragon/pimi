@@ -35,11 +35,14 @@ interface Bucket {
   lastTs: number;
 }
 
-interface OwnerInfo {
+export interface OwnerInfo {
   agentId: string;
+  workspaceId: string | null;
   cwd: string;
   title: string | null;
   parentAgentId: string | null;
+  // Started by Pimi itself rather than by a person (heartbeats, automations).
+  background: boolean;
 }
 
 export interface ProjectLookup {
@@ -153,7 +156,7 @@ export class UsageReader {
   ): Promise<{ totals: UsageAggregate; activeDays: number; rows: UsageBreakdownRow[] }> {
     const bucketKind = groupBy === "day" || groupBy === "hour" ? groupBy : "none";
     const rows = this.buckets(query, bucketKind);
-    const owners = this.loadOwners();
+    const owners = this.owners();
     // A project's tokens are attributed per chat, by the same directory the chat list shows.
     const chatCwds = groupBy === "project" ? chatCwdsOf(rows, owners) : null;
     const projects = chatCwds ? await this.loadProjects(chatCwds.values()) : null;
@@ -190,7 +193,7 @@ export class UsageReader {
 
   async agentTree(query: UsageQuery): Promise<UsageAgentTreeChat[]> {
     const chats = collectChats(this.buckets(query, "none"));
-    const owners = this.loadOwners();
+    const owners = this.owners();
     const chatCwds = new Map<string, string | null>();
     for (const [key, chat] of chats) chatCwds.set(key, chatCwd(chat, owners.get(key) ?? null));
     const projects = await this.loadProjects(chatCwds.values());
@@ -248,7 +251,7 @@ export class UsageReader {
          GROUP BY provider, model, session_id, subagent_id, parent_session_id, cwd, bucket`,
       )
       .all(...params);
-    const current = this.currentSessionIds();
+    const current = this.sessionFold();
     return rows.map((row) => ({
       provider: String(row.provider),
       model: row.model === null ? null : String(row.model),
@@ -309,7 +312,7 @@ export class UsageReader {
    * Maps a provider session id to the one its chat holds now. A rewind forks the session, so the
    * rows from before it would otherwise read as a second chat run outside Pimi.
    */
-  private currentSessionIds(): (provider: string, sessionId: string) => string {
+  sessionFold(): (provider: string, sessionId: string) => string {
     const current = new Map<string, string>();
     const rows = this.database.db
       .prepare(
@@ -324,11 +327,12 @@ export class UsageReader {
     return (provider, sessionId) => current.get(`${provider}:${sessionId}`) ?? sessionId;
   }
 
-  private loadOwners(): Map<string, OwnerInfo> {
+  /** The Pimi chat of each provider session, keyed `provider:sessionId`. Recap reads it too. */
+  owners(): Map<string, OwnerInfo> {
     const owners = new Map<string, OwnerInfo>();
     const rows = this.database.db
       .prepare(
-        `SELECT id, cwd, persistence_provider, provider_session_id,
+        `SELECT id, workspace_id, cwd, background, persistence_provider, provider_session_id,
            json_extract(json, '$.title') AS title,
            json_extract(json, '$.labels."${PARENT_AGENT_ID_LABEL}"') AS parent
          FROM agents WHERE provider_session_id IS NOT NULL AND persistence_provider IS NOT NULL`,
@@ -337,7 +341,9 @@ export class UsageReader {
     for (const row of rows) {
       owners.set(`${String(row.persistence_provider)}:${String(row.provider_session_id)}`, {
         agentId: String(row.id),
+        workspaceId: row.workspace_id === null ? null : String(row.workspace_id),
         cwd: String(row.cwd),
+        background: Number(row.background) === 1,
         title: typeof row.title === "string" && row.title.trim() ? row.title : null,
         parentAgentId: typeof row.parent === "string" && row.parent ? row.parent : null,
       });

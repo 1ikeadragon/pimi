@@ -1,19 +1,47 @@
 .spaces-header h1 {
-  margin-bottom: 4px;
+  margin-bottom: 2px;
+  font-size: 1.25rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 .spaces-header p {
   margin: 0;
+  font-size: 0.92rem;
 }
 
 .spaces-controls {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
 }
 
-.spaces-controls .button {
-  gap: 5px;
+/* Same controls as the app's sidebar: a filled search field and a plain bordered button. */
+.spaces-controls .task-search-box {
+  border-color: transparent;
+  background: var(--raised);
+}
+.spaces-controls .task-search-box:focus-within {
+  border-color: var(--control-line);
+  background: var(--canvas);
+}
+.spaces-controls .task-search-box input {
+  min-height: 30px;
+  font-size: 0.92rem;
+}
+.spaces-controls .button,
+.memory-header-actions .button.secondary {
+  gap: 6px;
+  min-height: 32px;
+  border-color: var(--control-line);
+  font-size: 0.92rem;
+  font-weight: 500;
+}
+.spaces-controls .button .glyph,
+.memory-header-actions .button.secondary .glyph {
+  width: 15px;
+  height: 15px;
+  color: var(--muted);
 }
 
 .spaces-copy-feedback {

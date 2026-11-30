@@ -1124,7 +1124,9 @@ function isEphemeralTab(tab: WorkspaceTab): boolean {
   return (
     tab.target.kind === "commit_diff" ||
     tab.target.kind === "new_tab" ||
-    tab.target.kind === "chat_visual"
+    tab.target.kind === "chat_visual" ||
+    // Action items live in a floating note on desktop; the compact sheet opens this tab on demand.
+    tab.target.kind === "action_items"
   );
 }
 
@@ -1276,8 +1278,7 @@ export function createDefaultLayout(): WorkspaceLayout {
 
 function createDefaultExplorerSidebarTabs(): WorkspaceTab[] {
   const createdAt = Date.now();
-  // Action items leads, so it is the tab in front when the Explorer first opens.
-  const targets = [{ kind: "action_items" }, { kind: "files" }, { kind: "changes_tree" }] as const;
+  const targets = [{ kind: "changes_tree" }, { kind: "files" }] as const;
   return targets.map((target) => ({
     tabId: buildDeterministicWorkspaceTabId(target),
     target,

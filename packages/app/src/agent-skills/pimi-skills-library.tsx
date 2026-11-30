@@ -1,6 +1,8 @@
 import { useCallback, useMemo, useState } from "react";
 import { useFocusEffect } from "expo-router/react-navigation";
-import { View } from "react-native";
+import { Text, View } from "react-native";
+import { StyleSheet } from "react-native-unistyles";
+import type { HostSkill } from "@pimi/protocol/messages";
 import { SettingsCard, SettingsRow, SettingsSection } from "@/components/settings";
 import { Button } from "@/components/ui/button";
 import { SkillSelectionSheet } from "./selection-sheet";
@@ -57,14 +59,39 @@ export function PimiSkillsLibrary({ serverId }: { serverId: string }) {
   const hasAdd = status.ops.some((op) => op.kind === "add");
   const hasUpdate = status.ops.some((op) => op.kind === "update");
   const available = status.available.filter((name) => !installed.has(name));
+  const ownSkills = status.hostSkills.filter(
+    (skill) => !catalog.has(skill.name) && !installed.has(skill.name),
+  );
   let applyLabel = "Install selected";
   if (hasUpdate) applyLabel = hasAdd ? "Install and update selected" : "Update selected";
 
   return (
     <View testID="pimi-skills-library">
       <SettingsSection
-        title="Installed"
-        info="This list covers the skills in Pimi’s bundled catalog and its earlier versions."
+        title="On this host"
+        info="Skills in ~/.claude/skills, ~/.agents/skills and ~/.codex/skills that Pimi does not manage."
+        testID="pimi-skills-host"
+      >
+        <SettingsCard>
+          {ownSkills.length === 0 ? (
+            <SettingsRow label="No other skills installed" />
+          ) : (
+            ownSkills.map((skill) => (
+              <SettingsRow
+                key={skill.name}
+                label={skill.name}
+                hint={skill.description || undefined}
+              >
+                <Text style={styles.homes}>{skill.homes.map(homeLabel).join(", ")}</Text>
+              </SettingsRow>
+            ))
+          )}
+        </SettingsCard>
+      </SettingsSection>
+
+      <SettingsSection
+        title="Pimi skills"
+        info="Skills from Pimi’s bundled catalog and its earlier versions."
         testID="pimi-skills-installed"
         trailing={choose}
       >
@@ -117,3 +144,17 @@ export function PimiSkillsLibrary({ serverId }: { serverId: string }) {
     </View>
   );
 }
+
+const HOME_LABELS: Record<HostSkill["homes"][number], string> = {
+  claude: "Claude",
+  agents: "Agents",
+  codex: "Codex",
+};
+
+function homeLabel(home: HostSkill["homes"][number]): string {
+  return HOME_LABELS[home];
+}
+
+const styles = StyleSheet.create((theme) => ({
+  homes: { color: theme.colors.foregroundMuted, fontSize: theme.fontSize.sm },
+}));

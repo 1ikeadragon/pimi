@@ -8,8 +8,6 @@ import {
   ArrowUp,
   Blocks,
   Zap,
-  Workflow,
-  MessageSquareText,
   History,
   Plus,
   Search,
@@ -46,8 +44,6 @@ const BUILTIN_ICONS: Record<BuiltinSidebarItemId, LucideIcon> = {
   history: History,
   search: Search,
   automations: Zap,
-  flows: Workflow,
-  prompts: MessageSquareText,
   usage: UsageIcon,
 };
 

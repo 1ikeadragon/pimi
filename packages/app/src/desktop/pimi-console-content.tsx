@@ -1,7 +1,6 @@
 // Pimi. PolyForm-Noncommercial-1.0.0.
 import {
   createContext,
-  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -16,13 +15,10 @@ import { CodeXml, FolderOpen, MessageSquare, Swords } from "lucide-react-native"
 import { useTranslation } from "@/i18n/use-translation";
 import type { PimiSidebarControls } from "@/components/sidebar/pimi-workspace-navigation";
 import { DensityIcon } from "@/components/ui/density-icon";
+import { ToolbarButton } from "@/components/ui/pane-content-toolbar";
 import { SegmentedControl, type SegmentedControlOption } from "@/components/ui/segmented-control";
-import { ToolbarButton, paneContentToolbarIconSize } from "@/components/ui/pane-content-toolbar";
-import { extraMutedIconColorMapping } from "@/components/ui/icon-button-chrome";
-import { useToast } from "@/contexts/toast-context";
-import { findPaneById, useWorkspaceLayoutStore } from "@/stores/workspace-layout-store";
 import type { WorkbenchMode } from "@/stores/workspace-workbench";
-import { StyleSheet, withUnistyles } from "react-native-unistyles";
+import { StyleSheet } from "react-native-unistyles";
 import { TitlebarDragRegion } from "@/components/desktop/titlebar-drag-region";
 import { PimiTitlebarSlot } from "@/components/headers/menu-header";
 import { ScreenTitle } from "@/components/headers/screen-title";
@@ -34,7 +30,6 @@ import {
 } from "@/utils/desktop-window";
 import { isWeb } from "@/constants/platform";
 import { getDesktopHost, usesPimiMacTitlebar } from "./host";
-import { IdeOpenFolderButton } from "./ide-open-folder";
 import { PimiNavigationHistory } from "./pimi-navigation-history";
 import { PimiDraftEditorAction, usePimiWorkbench } from "./use-pimi-workbench";
 import { parseHostWorkspaceRouteFromPathname } from "@/utils/host-routes";
@@ -86,40 +81,9 @@ const WORKBENCH_OPTIONS: SegmentedControlOption<WorkbenchMode>[] = [
   },
 ];
 
-const ThemedChatIcon = withUnistyles(MessageSquare);
-
-function WorkbenchChatButton({ workspaceKey }: { workspaceKey: string }) {
-  const open = useWorkspaceLayoutStore((state) => {
-    const layout = state.layoutByWorkspace[workspaceKey];
-    const paneId = state.sidePaneIdByWorkspace[workspaceKey];
-    const pane = layout && paneId ? findPaneById(layout.root, paneId) : null;
-    return Boolean(pane && !pane.hidden);
-  });
-  const toast = useToast();
-  const toggle = useCallback(() => {
-    if (useWorkspaceLayoutStore.getState().toggleWorkbenchChat(workspaceKey) === "unsaved") {
-      toast.show("Save your changes before hiding this pane.");
-    }
-  }, [toast, workspaceKey]);
-  return (
-    <ToolbarButton
-      testID="pimi-ide-chat-toggle"
-      label={open ? "Hide chat pane" : "Show chat pane"}
-      selected={open}
-      onPress={toggle}
-    >
-      <ThemedChatIcon
-        size={paneContentToolbarIconSize(false)}
-        strokeWidth={1.5}
-        uniProps={extraMutedIconColorMapping}
-      />
-    </ToolbarButton>
-  );
-}
-
-function PimiWorkbenchToggle({ covered }: { covered: boolean }) {
+function PimiWorkbenchToggle() {
   const { t } = useTranslation();
-  const { mode, select, activeWorkspaceKey, available } = usePimiWorkbench();
+  const { mode, select, available } = usePimiWorkbench();
   const options = useMemo<SegmentedControlOption<WorkbenchMode>[]>(
     () => [
       ...WORKBENCH_OPTIONS,
@@ -137,12 +101,6 @@ function PimiWorkbenchToggle({ covered }: { covered: boolean }) {
   return (
     <WindowChromeRegion corners="top-right">
       <WindowChromeSafeArea placement="inline" style={styles.workbenchActions}>
-        {!covered && mode === "editor" && activeWorkspaceKey ? (
-          <>
-            <IdeOpenFolderButton />
-            <WorkbenchChatButton workspaceKey={activeWorkspaceKey} />
-          </>
-        ) : null}
         <SegmentedControl
           options={options}
           value={mode}
@@ -196,7 +154,7 @@ function PimiTitlebar({
         <ScreenTitle testID="pimi-view-title">{SECTION_TITLES[section]}</ScreenTitle>
       ) : null}
       <div ref={slotRef} style={SLOT_STYLE} />
-      <PimiWorkbenchToggle covered={section !== null} />
+      <PimiWorkbenchToggle />
     </View>
   );
 }
@@ -214,7 +172,7 @@ function useInlineChrome(pathname: string, covered: boolean) {
       inline
         ? {
             history: <PimiNavigationHistory pathname={pathname} section={null} />,
-            switcher: <PimiWorkbenchToggle covered={false} />,
+            switcher: <PimiWorkbenchToggle />,
           }
         : null,
     [inline, pathname],

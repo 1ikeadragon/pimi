@@ -330,7 +330,9 @@ function FooterIconButton({
   iconSizeAdjustment = 0,
   shortcutKeys,
   tooltipContent,
+  tooltipSide = "top",
 }: {
+  tooltipSide?: "top" | "right";
   onPress: () => void;
   testID: string;
   label: string;
@@ -368,7 +370,7 @@ function FooterIconButton({
           )}
         </Pressable>
       </TooltipTrigger>
-      <TooltipContent side="top" align="center" offset={8} testID={`${testID}-tooltip`}>
+      <TooltipContent side={tooltipSide} align="center" offset={8} testID={`${testID}-tooltip`}>
         {tooltipContent ?? <IconTooltipContent label={label} shortcutKeys={shortcutKeys} />}
       </TooltipContent>
     </Tooltip>
@@ -379,7 +381,9 @@ function SidebarHostPicker({
   label,
   onAddHost,
   onOpenHostSettings,
+  tooltipSide,
 }: {
+  tooltipSide?: "top" | "right";
   label: string;
   onAddHost: () => void;
   onOpenHostSettings: (serverId: string) => void;
@@ -419,6 +423,7 @@ function SidebarHostPicker({
         buttonRef={triggerRef}
         onPress={handleOpen}
         testID="sidebar-hosts-trigger"
+        tooltipSide={tooltipSide}
         label={label}
         icon={Server}
         // Server's two boxes fill more of the square than the other glyphs.
@@ -545,19 +550,61 @@ function SidebarFooterBase({
   );
 }
 
-function SidebarUsageIcon({ label }: { label: string }) {
+function SidebarUsageIcon({
+  label,
+  tooltipSide,
+}: {
+  label: string;
+  tooltipSide?: "top" | "right";
+}) {
   return (
     <UsagePopover>
       {(toggle) => (
         <FooterIconButton
           onPress={toggle}
           testID="sidebar-usage-icon"
+          tooltipSide={tooltipSide}
           label={label}
           icon={UsageIcon}
           tooltipContent={usageHoverDetails}
         />
       )}
     </UsagePopover>
+  );
+}
+
+/**
+ * IDE Mode hides the project sidebar, so the activity bar carries its footer utilities: Usage,
+ * hosts, and Settings, stacked at the bottom.
+ */
+export function IdeSidebarUtilities() {
+  const { t } = useTranslation();
+  const settingsKeys = useShortcutKeys("toggle-settings");
+  const handleAddHost = useAddHost();
+  const handleSettings = useCallback(() => {
+    getDesktopHost()?.dismissPimiWorkspace?.();
+    router.push(buildSettingsRoute());
+  }, []);
+  return (
+    <UsageSidebarRoot>
+      <View style={styles.ideUtilities} testID="ide-activity-utilities">
+        <SidebarUsageIcon label={t(builtinSidebarNavLabelKey("usage"))} tooltipSide="right" />
+        <SidebarHostPicker
+          label={t("sidebar.actions.hosts")}
+          onAddHost={handleAddHost}
+          onOpenHostSettings={openHostOverview}
+          tooltipSide="right"
+        />
+        <FooterIconButton
+          onPress={handleSettings}
+          testID="ide-activity-settings"
+          label={t("sidebar.actions.settings")}
+          icon={Settings}
+          shortcutKeys={settingsKeys}
+          tooltipSide="right"
+        />
+      </View>
+    </UsageSidebarRoot>
   );
 }
 
@@ -845,14 +892,11 @@ function DesktopSidebar({
   const projectHeader = useMemo(
     () =>
       pimi ? (
-        <WorkspacesSectionHeader
-          onAddProject={handleOpenProject}
-          onNewWorkspace={handleWorkspacePress}
-        />
+        <WorkspacesSectionHeader onAddProject={handleOpenProject} />
       ) : (
         workspacesSectionHeaderElement
       ),
-    [pimi, handleOpenProject, handleWorkspacePress],
+    [pimi, handleOpenProject],
   );
   const rail = pimiSidebar?.mode === "rail";
   const frameWidth = useAnimatedStyle(() => ({
@@ -1097,21 +1141,12 @@ function DesktopSidebarFrame({
   );
 }
 
-function WorkspacesSectionHeader({
-  onAddProject,
-  onNewWorkspace,
-}: {
-  onAddProject?: () => void;
-  onNewWorkspace?: () => void;
-}) {
+function WorkspacesSectionHeader({ onAddProject }: { onAddProject?: () => void }) {
   const { t } = useTranslation();
   const workspaceLabel = getDesktopHost()?.showPimiWorkspace ? "Sessions" : "Projects";
   const title = onAddProject ? "Projects" : workspaceLabel;
   return (
     <SidebarSectionHeader title={title}>
-      {onNewWorkspace ? (
-        <SidebarNavRows pimiSection="create" onBeforeNavigate={onNewWorkspace} />
-      ) : null}
       {onAddProject ? (
         <FooterIconButton
           onPress={onAddProject}
@@ -1150,6 +1185,12 @@ const staticStyles = RNStyleSheet.create({
 });
 
 const styles = StyleSheet.create((theme) => ({
+  ideUtilities: {
+    marginTop: "auto",
+    alignItems: "center",
+    gap: 2,
+    paddingBottom: theme.spacing[2],
+  },
   sidebarHeaderGroup: {
     paddingTop: theme.spacing[2],
     gap: 2,

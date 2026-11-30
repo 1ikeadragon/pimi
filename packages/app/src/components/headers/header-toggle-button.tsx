@@ -8,6 +8,7 @@ import { isWeb } from "@/constants/platform";
 import {
   iconButtonChromeFrameStyle,
   useIconButtonChromeStyle,
+  type IconButtonChromeSize,
 } from "@/components/ui/icon-button-chrome";
 
 interface HeaderToggleButtonState {
@@ -26,6 +27,10 @@ interface HeaderToggleButtonProps extends Omit<PressableProps, "style" | "onPres
   tooltipSide: "left" | "right" | "top" | "bottom";
   tooltipDelayDuration?: number;
   style?: StyleProp<ViewStyle>;
+  /** Defaults to the titlebar's large chrome. */
+  size?: IconButtonChromeSize;
+  /** Keeps the highlight on while what the button opens is showing. */
+  active?: boolean;
   children: ReactNode | ((state: HeaderToggleButtonState) => ReactNode);
 }
 
@@ -38,6 +43,8 @@ export function HeaderToggleButton({
   tooltipSide,
   tooltipDelayDuration = 0,
   style,
+  size = "large",
+  active,
   disabled,
   children,
   ...props
@@ -53,7 +60,8 @@ export function HeaderToggleButton({
       : null;
 
   const combinedStyle = useIconButtonChromeStyle({
-    size: "large",
+    size,
+    active,
     disabled: Boolean(disabled),
     style,
   });

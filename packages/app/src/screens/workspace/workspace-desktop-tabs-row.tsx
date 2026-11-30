@@ -113,6 +113,9 @@ import {
   useHorizontalScrollBoundary,
 } from "@/components/ui/horizontal-scroll-boundary";
 import { useSessionStore } from "@/stores/session-store";
+import { useWorkspaceLayoutStore } from "@/stores/workspace-layout-store";
+import { DEFAULT_PANE_ID } from "@/stores/workspace-layout-actions";
+import { WorkbenchChatButton, WorkbenchTerminalButton } from "@/desktop/workbench-pane-buttons";
 
 const DROPDOWN_WIDTH = 220;
 const DEFAULT_INLINE_ADD_BUTTON_RESERVED_WIDTH = 36;
@@ -373,10 +376,16 @@ function WorkspacePaneToolbarActions({
   onSplitDown,
   onHidePane,
   onTogglePaneMaximized,
+  ideChatWorkspaceKey,
+  idePanel,
 }: {
+  /** An IDE Mode pane other than the editor, like the terminal panel: hide and maximize only. */
+  idePanel: boolean;
   panePanelKinds: PanePanelKinds;
   host: PaneHost;
   launchPurpose: WorkspaceTabLaunchPurpose;
+  /** IDE Mode's editor pane carries the Chat pane toggle beside its menu. */
+  ideChatWorkspaceKey: string | null;
   showNewTabButton: boolean;
   showSplitActions: boolean;
   showMaximizeAction: boolean;
@@ -390,12 +399,21 @@ function WorkspacePaneToolbarActions({
   onTogglePaneMaximized?: () => void;
 }) {
   const { t } = useTranslation();
-  const splitActionsVisible = showSplitActions && Boolean(onSplitRight && onSplitDown);
+  const splitActionsVisible = !idePanel && showSplitActions && Boolean(onSplitRight && onSplitDown);
   const splitActions = useMemo(() => ({ onSplitRight, onSplitDown }), [onSplitRight, onSplitDown]);
   const maximizeActionVisible = showMaximizeAction && Boolean(onTogglePaneMaximized);
-  const actionsMenu = useWorkspaceActionsMenu();
+  const workspaceActionsMenu = useWorkspaceActionsMenu();
+  // The Explorer dock sits beside the titlebar's own workspace menu; a second one there is noise.
+  const actionsMenu = host === "explorer" || idePanel ? null : workspaceActionsMenu;
   const moreMenuVisible = splitActionsVisible || actionsMenu !== null;
-  if (!showNewTabButton && !moreMenuVisible && !maximizeActionVisible && !onHidePane) {
+  const controls = [
+    showNewTabButton,
+    moreMenuVisible,
+    maximizeActionVisible,
+    onHidePane,
+    ideChatWorkspaceKey,
+  ];
+  if (!controls.some(Boolean)) {
     return null;
   }
 
@@ -429,6 +447,12 @@ function WorkspacePaneToolbarActions({
             <ThemedMaximize size={TAB_RAIL_GLYPH_SIZE} uniProps={extraMutedColorMapping} />
           )}
         </ToolbarButton>
+      ) : null}
+      {ideChatWorkspaceKey ? (
+        <>
+          <WorkbenchTerminalButton workspaceKey={ideChatWorkspaceKey} />
+          <WorkbenchChatButton workspaceKey={ideChatWorkspaceKey} />
+        </>
       ) : null}
       {moreMenuVisible ? (
         <PaneMoreMenu
@@ -1160,6 +1184,24 @@ export const WorkspaceDesktopTabsRow = overridable("workspace.tabs", WorkspaceDe
   merge: (core) => core,
 });
 
+/**
+ * IDE Mode opens files from the Explorer and terminals from the panel, so its tab bars have no
+ * New tab button. The editor pane carries the Chat pane toggle instead.
+ */
+function useIdeTabRow(serverId: string, workspaceId: string, paneId: string | undefined) {
+  const key = buildWorkspaceTabPersistenceKey({ serverId, workspaceId });
+  const mode = useWorkspaceLayoutStore(
+    (state) => key !== null && state.workbenchByWorkspace[key]?.mode === "editor",
+  );
+  const editorPane = paneId === DEFAULT_PANE_ID;
+  return { mode, chatKey: mode && editorPane ? key : null, panel: mode && !editorPane };
+}
+
+function newTabButtonPlacement(ideMode: boolean, scrolls: boolean): "inline" | "toolbar" | null {
+  if (ideMode) return null;
+  return scrolls ? "toolbar" : "inline";
+}
+
 function desktopTabRailSurface(host: PaneHost, editorChrome: boolean): WorkspaceTabRailSurface {
   return host === "explorer" || editorChrome ? "sidebar" : "surface";
 }
@@ -1205,6 +1247,7 @@ function ResolvedWorkspaceDesktopTabsRow({
   const { t } = useTranslation();
   const isCompact = useIsCompactFormFactor();
   const newTabKeys = useShortcutKeys("workspace-tab-new");
+  const ide = useIdeTabRow(normalizedServerId, normalizedWorkspaceId, paneId);
   const [tabsContainerWidth, setTabsContainerWidth] = useState<number>(0);
   const tabsScrollRef = useRef<ScrollView>(null);
   const [exitFocusModeWidth, setExitFocusModeWidth] = useState<number>(0);
@@ -1501,6 +1544,7 @@ function ResolvedWorkspaceDesktopTabsRow({
     [layout.requiresHorizontalScrollFallback],
   );
 
+  const newTabAt = newTabButtonPlacement(ide.mode, layout.requiresHorizontalScrollFallback);
   const row = (
     <View
       style={[
@@ -1557,7 +1601,7 @@ function ResolvedWorkspaceDesktopTabsRow({
             getItemData={getTabDragData}
             renderItem={renderTab}
           />
-          {!layout.requiresHorizontalScrollFallback ? (
+          {newTabAt === "inline" ? (
             <WorkspaceNewTabButton
               panePanelKinds={panePanelKinds}
               host={host}
@@ -1581,7 +1625,9 @@ function ResolvedWorkspaceDesktopTabsRow({
         panePanelKinds={panePanelKinds}
         host={host}
         launchPurpose={launchPurpose}
-        showNewTabButton={layout.requiresHorizontalScrollFallback}
+        showNewTabButton={newTabAt === "toolbar"}
+        ideChatWorkspaceKey={ide.chatKey}
+        idePanel={ide.panel}
         showSplitActions={showPaneSplitActions}
         showMaximizeAction={showPaneMaximizeAction}
         paneMaximized={paneMaximized}

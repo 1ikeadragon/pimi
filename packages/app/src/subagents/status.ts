@@ -43,6 +43,14 @@ export function providerSubagentStatusBucket(
   return "done";
 }
 
+/** Where a child sorts in every list of them: active first, then finished, then the rest. */
+export const SUBAGENT_STATUS_ORDER: Record<SubagentStatusBucket, number> = {
+  needs_input: 0,
+  running: 1,
+  done: 2,
+  failed: 3,
+};
+
 /** The sidebar's status-group names: one name per state across the app. */
 export const SUBAGENT_STATUS_LABEL_KEYS = {
   needs_input: "sidebar.statusBucket.needsInput",

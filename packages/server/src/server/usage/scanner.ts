@@ -15,6 +15,7 @@ import { readOpenCodeUsage } from "./parsers/opencode.js";
 import type {
   UsageEventRow,
   UsageLineParser,
+  UsagePromptRow,
   UsageProvider,
   UsageSink,
   UsageToolCallRow,
@@ -498,10 +499,17 @@ export class UsageScanner {
        WHERE excluded.total >= usage_events.total`,
     );
     const insertTool = db.prepare(
-      "INSERT OR IGNORE INTO usage_tool_calls (call_id, ts, provider, name) VALUES (?, ?, ?, ?)",
+      `INSERT INTO usage_tool_calls (call_id, ts, provider, session_id, name) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(call_id) DO UPDATE SET session_id = excluded.session_id`,
+    );
+    const insertPrompt = db.prepare(
+      `INSERT OR IGNORE INTO usage_prompts (dedupe_key, ts, provider, session_id, subagent_id,
+         parent_session_id, by_agent, cwd, chars, words, thanks, text)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     let events: UsageEventRow[] = [];
     let tools: UsageToolCallRow[] = [];
+    let prompts: UsagePromptRow[] = [];
     let eventCount = 0;
     return {
       sink: {
@@ -510,15 +518,24 @@ export class UsageScanner {
           eventCount += 1;
         },
         toolCall: (row) => tools.push(row),
+        prompt: (row) => prompts.push(row),
       },
-      pending: () => events.length,
+      pending: () => events.length + tools.length + prompts.length,
       eventCount: () => eventCount,
       flush: (cursorUpdate) => {
-        if (events.length === 0 && tools.length === 0 && cursorUpdate === null) return;
+        if (
+          events.length === 0 &&
+          tools.length === 0 &&
+          prompts.length === 0 &&
+          cursorUpdate === null
+        )
+          return;
         const batchEvents = events;
         const batchTools = tools;
+        const batchPrompts = prompts;
         events = [];
         tools = [];
+        prompts = [];
         this.database.transaction(() => {
           for (const row of batchEvents) {
             insertEvent.run(
@@ -542,7 +559,24 @@ export class UsageScanner {
               row.dedupeKey,
             );
           }
-          for (const row of batchTools) insertTool.run(row.callId, row.ts, row.provider, row.name);
+          for (const row of batchTools)
+            insertTool.run(row.callId, row.ts, row.provider, row.sessionId, row.name);
+          for (const row of batchPrompts) {
+            insertPrompt.run(
+              row.dedupeKey,
+              row.ts,
+              row.provider,
+              row.sessionId,
+              row.subagentId,
+              row.parentSessionId,
+              row.byAgent ? 1 : 0,
+              row.cwd,
+              row.chars,
+              row.words,
+              row.thanks ? 1 : 0,
+              row.text,
+            );
+          }
           if (cursorUpdate !== null) {
             db.prepare(
               `INSERT INTO usage_scan_cursors (path, size, mtime_ms, offset, state, prefix_hash)
@@ -660,6 +694,7 @@ function handleLine(line: Buffer, parser: UsageLineParser, sink: UsageSink): voi
     }
   }
   if (!matched) return;
+  if (parser.rejects?.some((reject) => line.includes(reject))) return;
   const end = line[line.length - 1] === 13 ? line.length - 1 : line.length;
   parser.handle(line.toString("utf8", 0, end), sink);
 }

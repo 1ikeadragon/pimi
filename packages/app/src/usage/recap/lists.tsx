@@ -10,6 +10,7 @@ import { useTranslation } from "@/i18n/use-translation";
 import { pushPimiTask } from "@/navigation/pimi-tasks";
 import { navigateToAgent } from "@/utils/navigate-to-agent";
 import { UsageGrid } from "../overview/grid";
+import { providerLabel } from "../overview/providers";
 import type { RecapRange } from "./period";
 import { formatDuration } from "./format";
 
@@ -29,19 +30,38 @@ function Card({ title, children }: { title: string; children: ReactNode }) {
 function ChatRow({ serverId, chat }: { serverId: string; chat: RecapChat }) {
   const { t } = useTranslation();
   const { agentId, workspaceId } = chat;
-  const open = useCallback(
-    () => navigateToAgent({ serverId, agentId, workspaceId }),
-    [agentId, serverId, workspaceId],
-  );
+  const open = useCallback(() => {
+    if (agentId) navigateToAgent({ serverId, agentId, workspaceId });
+  }, [agentId, serverId, workspaceId]);
   const note = [
+    providerLabel(chat.provider),
     chat.project,
     t("usageRecap.sections.chatNote", {
       prompts: t("usageRecap.units.prompts", { count: chat.prompts }),
       time: formatDuration(chat.agentMs),
     }),
+    agentId ? null : t("usageRecap.sections.outsidePimi"),
   ]
     .filter(Boolean)
     .join(" · ");
+  const body = (
+    <View style={styles.rowText}>
+      <Text style={styles.rowTitle} numberOfLines={1}>
+        {chat.title ?? t("usageRecap.sections.untitled")}
+      </Text>
+      <Text style={styles.muted} numberOfLines={1}>
+        {note}
+      </Text>
+    </View>
+  );
+  // A chat run outside Pimi has nothing to open.
+  if (!agentId) {
+    return (
+      <View style={styles.row} testID="recap-chat-row">
+        {body}
+      </View>
+    );
+  }
   return (
     <PressHighlight
       style={styles.row}
@@ -50,14 +70,7 @@ function ChatRow({ serverId, chat }: { serverId: string; chat: RecapChat }) {
       onPress={open}
       testID="recap-chat-row"
     >
-      <View style={styles.rowText}>
-        <Text style={styles.rowTitle} numberOfLines={1}>
-          {chat.title ?? t("usageRecap.sections.untitled")}
-        </Text>
-        <Text style={styles.muted} numberOfLines={1}>
-          {note}
-        </Text>
-      </View>
+      {body}
       <DensityIcon icon={ChevronRight} size="sm" color="foregroundMuted" />
     </PressHighlight>
   );
@@ -70,8 +83,12 @@ export function RecapWork({ serverId, stats }: { serverId: string; stats: RecapS
     <UsageGrid minColumn={320} maxColumns={2} gap={16} testID="recap-work">
       <Card key="chats" title={t("usageRecap.sections.chats")}>
         <View>
-          {stats.topChats.map((chat) => (
-            <ChatRow key={chat.agentId} serverId={serverId} chat={chat} />
+          {stats.topChats.map((chat, index) => (
+            <ChatRow
+              key={`${chat.provider}:${chat.agentId ?? chat.title ?? index}`}
+              serverId={serverId}
+              chat={chat}
+            />
           ))}
         </View>
       </Card>

@@ -44,6 +44,7 @@ import { useChatTaskMenu } from "@/tasks/use-chat-task-menu";
 import { VaultMenuItem } from "@/screens/settings/vault/vault-menu-item";
 import { openExplorerSidebarView } from "@/workspace-tabs/explorer-sidebar";
 import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
+import { OpenInEditorMenuItems } from "@/workspace/open-in-editor/menu-items";
 
 const ThemedEllipsis = withUnistyles(Ellipsis);
 const ThemedCopy = withUnistyles(Copy);
@@ -113,6 +114,7 @@ function WorkspaceHeaderWorkspaceActionItems({
   serverId,
   labelsTrigger,
   taskRows,
+  editorItems,
   currentBranchName,
   showWorkspaceSetup,
   importAgentDisabled,
@@ -127,6 +129,7 @@ function WorkspaceHeaderWorkspaceActionItems({
 }: Omit<WorkspaceHeaderWorkspaceActions, "workspaceId"> & {
   labelsTrigger: ReactNode;
   taskRows: ReactNode;
+  editorItems?: ReactNode;
 }) {
   const { t } = useTranslation();
   return (
@@ -151,6 +154,7 @@ function WorkspaceHeaderWorkspaceActionItems({
       </DropdownMenuItem>
       <DropdownMenuSeparator />
       <DropdownMenuLabel>{t("workspace.header.actions.sectionWorkspace")}</DropdownMenuLabel>
+      {editorItems}
       <DropdownMenuItem
         testID="workspace-header-copy-path"
         leading={MENU_COPY_ICON}
@@ -204,8 +208,14 @@ const WorkspaceActionsMenuContext = createContext<WorkspaceActionsMenuValue | nu
  */
 export function WorkspaceActionsMenuProvider({
   children,
+  workspaceDirectory,
+  projectId,
   ...props
-}: WorkspaceHeaderWorkspaceActions & { children: ReactNode }) {
+}: WorkspaceHeaderWorkspaceActions & {
+  children: ReactNode;
+  workspaceDirectory: string | null;
+  projectId: string | null;
+}) {
   const { serverId, workspaceId, ...actions } = props;
   const labelMenu = useChatLabelMenu(serverId, workspaceId);
   const taskMenu = useChatTaskMenu(serverId, workspaceId);
@@ -228,6 +238,13 @@ export function WorkspaceActionsMenuProvider({
   } = actions;
   const labelsTrigger = labelMenu.trigger;
   const taskRows = taskMenu.rows;
+  const editorItems = useMemo(
+    () =>
+      workspaceDirectory ? (
+        <OpenInEditorMenuItems serverId={serverId} cwd={workspaceDirectory} projectId={projectId} />
+      ) : null,
+    [serverId, workspaceDirectory, projectId],
+  );
   const value = useMemo(
     () => ({
       pages,
@@ -236,6 +253,7 @@ export function WorkspaceActionsMenuProvider({
           serverId={serverId}
           labelsTrigger={labelsTrigger}
           taskRows={taskRows}
+          editorItems={editorItems}
           currentBranchName={currentBranchName}
           showWorkspaceSetup={showWorkspaceSetup}
           importAgentDisabled={importAgentDisabled}
@@ -253,6 +271,7 @@ export function WorkspaceActionsMenuProvider({
     [
       pages,
       serverId,
+      editorItems,
       labelsTrigger,
       taskRows,
       currentBranchName,

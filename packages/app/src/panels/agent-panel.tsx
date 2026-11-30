@@ -15,19 +15,14 @@ import React, {
   useSyncExternalStore,
 } from "react";
 import { useTranslation } from "@/i18n/use-translation";
-import { type LayoutChangeEvent, StyleSheet as RNStyleSheet, Text, View } from "react-native";
+import { StyleSheet as RNStyleSheet, Text, View } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { invariant } from "@/utils/invariant";
 import { shallow, useShallow } from "zustand/shallow";
 import { useStoreWithEqualityFn } from "zustand/traditional";
 import { useAgentStreamTail } from "@/agent-stream/use-agent-stream-tail";
 import { AgentStreamView, type AgentStreamViewHandle } from "@/agent-stream/view";
-import {
-  ACTION_ITEMS_CARD_MIN_PANE_WIDTH,
-  ACTION_ITEMS_CARD_WIDTH,
-  ActionItemsFloating,
-  useActionItemsFloating,
-} from "@/action-items/floating";
+import { ChatSidePanelFloater } from "@/panels/chat-side-panel-floater";
 import { ArchivedAgentCallout } from "@/components/archived-agent-callout";
 import { VaultRequestSlot } from "@/components/vault/vault-request-slot";
 import { useProviderIcon } from "@/components/provider-icons";
@@ -70,7 +65,7 @@ import {
   type AgentScreenReadySyncState,
 } from "@/hooks/use-agent-screen-state-machine";
 import { useArchiveAgent } from "@/hooks/use-archive-agent";
-import { readMeasuredWidth, useContainerWidthBelow } from "@/hooks/use-container-width";
+import { useContainerWidthBelow } from "@/hooks/use-container-width";
 import { reconcileMissingAgentStateWithPresentAgent } from "@/panels/agent-panel-load-state";
 import { TimelineSyncStatus } from "@/timeline/sync-status";
 import { usePaneContext, usePaneFocus } from "@/panels/pane-context";
@@ -106,7 +101,7 @@ import {
 import { useWorkspaceLayoutStore } from "@/stores/workspace-layout-store";
 import { buildWorkspaceTabPersistenceKey, type WorkspaceTabTarget } from "@/workspace-tabs/model";
 import { openWorkspaceChanges } from "@/workspace-tabs/open-supporting-view";
-import { resolveContentMaxWidth, useAppSettings, useSettings } from "@/hooks/use-settings";
+import { useSettings } from "@/hooks/use-settings";
 import type { Theme } from "@/styles/theme";
 import type { PendingPermission } from "@/types/shared";
 import type { StreamItem } from "@/types/stream";
@@ -1208,36 +1203,9 @@ const ChatAgentReadyContent = memo(function ChatAgentReadyContent({
     onAttentionInputFocus();
     return false;
   }, [onAttentionInputFocus]);
-  const isCompactFormFactor = useIsCompactFormFactor();
-  // Null until measured: wide layouts start as a card so opening a chat does not jump.
-  const [streamWidth, setStreamWidth] = useState<number | null>(null);
-  const onStreamLayout = useCallback((event: LayoutChangeEvent) => {
-    const width = readMeasuredWidth(event);
-    if (width !== null) setStreamWidth(width);
-  }, []);
-  const isNarrowPane =
-    streamWidth === null ? isCompactFormFactor : streamWidth < ACTION_ITEMS_CARD_MIN_PANE_WIDTH;
-  const contentMaxWidth = resolveContentMaxWidth(useAppSettings().settings);
-  const actionItemsFloating = useActionItemsFloating({
-    serverId,
-    workspaceId,
-    agentId,
-    narrow: isNarrowPane,
-    disabled: Boolean(draft),
-  });
   const streamContent = (
     <View
-      style={[
-        animatedStaticStyles.content,
-        // An open card owns the transcript's top right, so the transcript keeps clear of it. A
-        // narrow pane has no room to give: a card opened there lies over the transcript.
-        actionItemsFloating.display === "card" &&
-          !isNarrowPane &&
-          streamWidth !== null && {
-            paddingRight: actionItemsCardInset(streamWidth, contentMaxWidth),
-          },
-      ]}
-      onLayout={onStreamLayout}
+      style={animatedStaticStyles.content}
       onStartShouldSetResponderCapture={handleAttentionInteraction}
     >
       {showsComposer ? null : <SheetAgentFacts serverId={serverId} agentId={agentId} />}
@@ -1255,6 +1223,9 @@ const ChatAgentReadyContent = memo(function ChatAgentReadyContent({
           onOpenWorkspaceFile={onOpenWorkspaceFile}
         />
       </RenderProfile>
+      {draft ? null : (
+        <ChatSidePanelFloater serverId={serverId} workspaceId={workspaceId} agentId={agentId} />
+      )}
       {hasActiveComposer && !draft ? (
         <AgentTracks
           serverId={serverId}
@@ -1263,7 +1234,6 @@ const ChatAgentReadyContent = memo(function ChatAgentReadyContent({
           parentAgentId={parentPillAgentId}
         />
       ) : null}
-      <ActionItemsFloating floating={actionItemsFloating} />
     </View>
   );
 
@@ -1869,18 +1839,6 @@ const foregroundMutedColorMapping = (theme: Theme) => ({
 const foregroundColorMapping = (theme: Theme) => ({
   color: theme.colors.foreground,
 });
-
-// Card width, its 24px margin from the pane edge, and a 16px gap to the transcript (and its scrollbar).
-const ACTION_ITEMS_CARD_SPACE = ACTION_ITEMS_CARD_WIDTH + 40;
-
-// The transcript is a centered column. Pad only as much as that column needs to clear the
-// card, so a wide pane keeps the transcript in line with the composer below it.
-function actionItemsCardInset(paneWidth: number, columnWidth: number): number {
-  return Math.min(
-    ACTION_ITEMS_CARD_SPACE,
-    Math.max(0, columnWidth + 2 * ACTION_ITEMS_CARD_SPACE - paneWidth),
-  );
-}
 
 const animatedStaticStyles = RNStyleSheet.create({
   content: {

@@ -1,10 +1,10 @@
-import { PARENT_AGENT_ID_LABEL } from "@pimi/protocol/agent-labels";
 import type { RecapStats } from "@pimi/protocol/recap";
 import type { Task } from "@pimi/protocol/task/types";
 import { parseStoredAgentRecord, type StoredAgentRecord } from "../agent/agent-storage.js";
 import type { PimiDatabase } from "../db/pimi-db.js";
 import { normalizePrompt } from "../prompt/normalize.js";
-import type { ProjectLookup } from "../usage/aggregate.js";
+import type { OwnerInfo, UsageReader } from "../usage/aggregate.js";
+import { readLedger, type LedgerChat, type LedgerPrompt, type Turn } from "./ledger.js";
 
 export interface RecapRange {
   startMs: number;
@@ -17,13 +17,17 @@ export interface RecapSources {
   timelineDatabase: PimiDatabase;
   // Commits buffered timeline rows so the read sees the current turn.
   flushTimeline: () => void;
-  loadProjects: (cwds: Iterable<string | null>) => Promise<ProjectLookup>;
+  usage: Pick<UsageReader, "owners" | "sessionFold" | "loadProjects">;
+  // Reads the transcripts appended since the last ledger scan (or joins the scan running).
+  refreshUsage: () => Promise<void>;
   listTasks: () => Promise<Task[]>;
 }
 
 /** What the narrative model reads about one chat. Never sent to clients. */
 export interface RecapChatDigest {
   title: string | null;
+  // Plans and changes are known for Pimi chats only.
+  inPimi: boolean;
   project: string | null;
   prompts: number;
   promptSamples: string[];
@@ -72,24 +76,15 @@ const DIGEST_CHATS = 40;
 const GO_TO_PROMPT_MAX_CHARS = 100;
 const SHORTEST_PROMPT_MAX_CHARS = 80;
 const TOP_LIST = 8;
-const THANKS = /\b(thanks|thank you|thank u|thx|ty)\b/i;
+// The first scan after an upgrade reads every transcript again (minutes on a large history). Recap
+// waits this long for the scan, then answers from the rows stored so far.
+const USAGE_REFRESH_WAIT_MS = 10_000;
 
-interface Turn {
-  start: number;
-  end: number;
-}
-
-interface ChatTally {
-  record: StoredAgentRecord;
-  // Prompted by the user: not a subagent, background or internal chat.
-  isUserChat: boolean;
-  isSubagent: boolean;
-  prompts: number;
+// What Pimi's own timeline knows about one Pimi chat: what the ledger cannot see.
+interface PimiChatTally {
   promptSamples: string[];
   planned: boolean;
   files: Set<string>;
-  tools: Map<string, number>;
-  turns: Turn[];
 }
 
 interface PromptTally {
@@ -99,7 +94,7 @@ interface PromptTally {
   hours: number[];
   days: Map<string, number>;
   normalized: Map<string, { text: string; count: number }>;
-  shortest: string | null;
+  shortest: { text: string; chars: number } | null;
 }
 
 interface ChangeTally {
@@ -149,66 +144,60 @@ function tallyChange(change: ChangeTally, detailType: string, values: unknown[])
   change.removed += countLines(oldString);
 }
 
-function tallyPrompt(prompts: PromptTally, text: string, at: number, offsetMs: number): void {
+function tallyPrompt(prompts: PromptTally, prompt: LedgerPrompt, offsetMs: number): void {
   prompts.count += 1;
-  prompts.words += text.split(/\s+/).length;
-  if (THANKS.test(text)) prompts.thanks += 1;
-  const local = new Date(at + offsetMs);
+  prompts.words += prompt.words;
+  if (prompt.thanks) prompts.thanks += 1;
+  const local = new Date(prompt.ts + offsetMs);
   prompts.hours[local.getUTCHours()] += 1;
   const day = local.toISOString().slice(0, 10);
   prompts.days.set(day, (prompts.days.get(day) ?? 0) + 1);
-  if (text.length <= GO_TO_PROMPT_MAX_CHARS) {
-    const key = normalizePrompt(text);
+  // The ledger keeps a prompt's first 100 characters, so only shorter prompts are whole.
+  if (prompt.chars <= GO_TO_PROMPT_MAX_CHARS) {
+    const key = normalizePrompt(prompt.text);
     const seen = prompts.normalized.get(key);
     if (seen) seen.count += 1;
-    else prompts.normalized.set(key, { text, count: 1 });
+    else prompts.normalized.set(key, { text: prompt.text, count: 1 });
   }
-  const hasWord = /[\p{L}\p{N}]/u.test(text);
-  if (hasWord && (prompts.shortest === null || text.length < prompts.shortest.length)) {
-    prompts.shortest = text.slice(0, SHORTEST_PROMPT_MAX_CHARS);
+  const hasWord = /[\p{L}\p{N}]/u.test(prompt.text);
+  if (hasWord && (prompts.shortest === null || prompt.chars < prompts.shortest.chars)) {
+    prompts.shortest = {
+      text: prompt.text.slice(0, SHORTEST_PROMPT_MAX_CHARS),
+      chars: prompt.chars,
+    };
   }
 }
 
-function readChat(input: {
+// Reads one Pimi chat's timeline for the period: its plan, its file changes and the first prompts
+// in full (the ledger keeps only their start).
+function readPimiChat(input: {
   sources: RecapSources;
-  chat: ChatTally;
+  record: StoredAgentRecord;
   fromIso: string;
   toIso: string;
-  prompts: PromptTally;
   change: ChangeTally;
-  offsetMs: number;
-}): void {
-  const { chat, prompts, change, offsetMs } = input;
+}): PimiChatTally {
+  const { record, change } = input;
+  const chat: PimiChatTally = {
+    promptSamples: [],
+    // Claude Code and Codex emit a plan item; OpenCode has no plan item, so a chat launched in
+    // the read-only "plan" mode counts as planned for every provider.
+    planned: record.config?.modeId === "plan",
+    files: new Set(),
+  };
   const rows = input.sources.timelineDatabase.db
     .prepare(ROWS_SQL)
-    .all(chat.record.id, input.fromIso, input.toIso)
+    .all(record.id, input.fromIso, input.toIso)
     .map(toRecapRow);
-  let turn: Turn | null = null;
   for (const row of rows) {
-    const at = Date.parse(row.ts);
-    if (!Number.isFinite(at)) continue;
     if (row.type === "user_message") {
-      turn = { start: at, end: at };
-      chat.turns.push(turn);
       const text = (row.fields ?? "").trim();
-      if (chat.isUserChat && text) {
-        chat.prompts += 1;
-        if (chat.promptSamples.length < PROMPT_SAMPLES_PER_CHAT) {
-          chat.promptSamples.push(text.slice(0, PROMPT_SAMPLE_CHARS));
-        }
-        tallyPrompt(prompts, text, at, offsetMs);
-      }
+      if (text && chat.promptSamples.length < PROMPT_SAMPLES_PER_CHAT)
+        chat.promptSamples.push(text.slice(0, PROMPT_SAMPLE_CHARS));
       continue;
     }
-    // A turn already running when the period started begins at its first row inside it.
-    if (turn === null) {
-      turn = { start: at, end: at };
-      chat.turns.push(turn);
-    }
-    turn.end = at;
     if (row.type !== "tool_call") continue;
-    const [name, status, detailType, filePath] = parseArray(row.fields).map(asString);
-    if (name) chat.tools.set(name, (chat.tools.get(name) ?? 0) + 1);
+    const [, status, detailType, filePath] = parseArray(row.fields).map(asString);
     if (detailType === "plan") chat.planned = true;
     const isChange = detailType === "edit" || detailType === "write";
     if (isChange && status === "completed" && row.change !== null) {
@@ -219,6 +208,7 @@ function readChat(input: {
       }
     }
   }
+  return chat;
 }
 
 /** The most agents with a turn running at one moment. Ends sort before starts at the same time. */
@@ -281,18 +271,6 @@ function peakHour(prompts: PromptTally): number | null {
   return prompts.hours.indexOf(Math.max(...prompts.hours));
 }
 
-function chatRef(record: StoredAgentRecord) {
-  return {
-    agentId: record.id,
-    workspaceId: record.workspaceId ?? null,
-    title: record.title ?? null,
-  };
-}
-
-function modelOf(record: StoredAgentRecord): string {
-  return record.runtimeInfo?.model ?? record.config?.model ?? "default";
-}
-
 function loadAgents(database: PimiDatabase, fromIso: string): StoredAgentRecord[] {
   // updated_at only moves forward, so an agent with a row in the period was updated after it began.
   const rows = database.db
@@ -305,6 +283,44 @@ function yieldToEventLoop(): Promise<void> {
   return new Promise((resolve) => setImmediate(resolve));
 }
 
+async function refreshUsage(sources: RecapSources): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const waited = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, USAGE_REFRESH_WAIT_MS);
+  });
+  try {
+    await Promise.race([sources.refreshUsage(), waited]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// The directory most of the chat's prompts were typed in; the Pimi chat's own as a fallback.
+function chatCwd(chat: LedgerChat): string | null {
+  const counts = new Map<string, number>();
+  for (const prompt of chat.prompts)
+    if (prompt.cwd) counts.set(prompt.cwd, (counts.get(prompt.cwd) ?? 0) + 1);
+  return topEntries(counts, 1)[0]?.[0] ?? chat.owner?.cwd ?? null;
+}
+
+function chatRef(input: {
+  provider: string;
+  owner: OwnerInfo | null;
+  fallbackTitle: string | null;
+}) {
+  return {
+    provider: input.provider,
+    agentId: input.owner?.agentId ?? null,
+    workspaceId: input.owner?.workspaceId ?? null,
+    title: input.owner?.title ?? input.fallbackTitle,
+  };
+}
+
+function firstPromptTitle(chat: LedgerChat | undefined): string | null {
+  const text = chat?.prompts[0]?.text.replace(/\s+/g, " ").trim();
+  return text ? text : null;
+}
+
 export async function computeRecap(
   sources: RecapSources,
   range: RecapRange,
@@ -313,6 +329,28 @@ export async function computeRecap(
   const toIso = new Date(range.endMs).toISOString();
   const offsetMs = range.timezoneOffsetMinutes * 60_000;
   sources.flushTimeline();
+  await refreshUsage(sources);
+
+  const owners = sources.usage.owners();
+  const ledger = readLedger({
+    database: sources.pimiDatabase,
+    owners,
+    fold: sources.usage.sessionFold(),
+    startMs: range.startMs,
+    endMs: range.endMs,
+  });
+  await yieldToEventLoop();
+
+  // Pimi's timelines add what the ledger cannot see: changes, plans and whole prompts.
+  const change: ChangeTally = { added: 0, removed: 0, files: new Set() };
+  const pimiChats = new Map<string, PimiChatTally>();
+  for (const record of loadAgents(sources.pimiDatabase, fromIso)) {
+    pimiChats.set(record.id, readPimiChat({ sources, record, fromIso, toIso, change }));
+    // One agent's rows are one synchronous read; yield so a long period never stalls the daemon.
+    await yieldToEventLoop();
+  }
+  const pimiOf = (chat: LedgerChat) =>
+    chat.owner ? (pimiChats.get(chat.owner.agentId) ?? null) : null;
 
   const prompts: PromptTally = {
     count: 0,
@@ -323,73 +361,48 @@ export async function computeRecap(
     normalized: new Map(),
     shortest: null,
   };
-  const change: ChangeTally = { added: 0, removed: 0, files: new Set() };
-  const chats: ChatTally[] = [];
-  for (const record of loadAgents(sources.pimiDatabase, fromIso)) {
-    const isSubagent = Boolean(record.labels[PARENT_AGENT_ID_LABEL]);
-    const chat: ChatTally = {
-      record,
-      isUserChat: !isSubagent && record.background !== true,
-      isSubagent,
-      prompts: 0,
-      promptSamples: [],
-      // Claude Code and Codex emit a plan item; OpenCode has no plan item, so a chat launched in
-      // the read-only "plan" mode counts as planned for every provider.
-      planned: record.config?.modeId === "plan",
-      files: new Set(),
-      tools: new Map(),
-      turns: [],
-    };
-    readChat({ sources, chat, fromIso, toIso, prompts, change, offsetMs });
-    if (chat.turns.length > 0) chats.push(chat);
-    // One agent's rows are one synchronous read; yield so a long period never stalls the daemon.
-    await yieldToEventLoop();
-  }
-
-  const userChats = chats.filter((chat) => chat.isUserChat && chat.prompts > 0);
-  const allTurns = chats.flatMap((chat) => chat.turns);
-  const projects = await sources.loadProjects(userChats.map((chat) => chat.record.cwd));
-  const projectOf = (chat: ChatTally) => projects.resolve(chat.record.cwd)?.label ?? null;
-
-  let longestRun: RecapStats["longestRun"] = null;
-  for (const chat of chats) {
-    for (const turn of chat.turns) {
-      const ms = turn.end - turn.start;
-      if (ms > 0 && (!longestRun || ms > longestRun.ms)) {
-        longestRun = { ...chatRef(chat.record), ms };
-      }
-    }
-  }
+  const chats = [...ledger.chats.values()];
+  const cwds = new Map(chats.map((chat) => [chat.key, chatCwd(chat)]));
+  const projects = await sources.usage.loadProjects(cwds.values());
+  const projectOf = (chat: LedgerChat) =>
+    projects.resolve(cwds.get(chat.key) ?? null)?.label ?? null;
 
   const models = new Map<string, { provider: string; model: string; prompts: number }>();
   const projectTally = new Map<string, { project: string; chats: number; prompts: number }>();
-  for (const chat of userChats) {
-    const model = modelOf(chat.record);
-    const modelKey = `${chat.record.provider}\u0000${model}`;
-    const modelEntry = models.get(modelKey) ?? {
-      provider: chat.record.provider,
-      model,
-      prompts: 0,
-    };
-    modelEntry.prompts += chat.prompts;
-    models.set(modelKey, modelEntry);
+  for (const chat of chats) {
+    for (const prompt of chat.prompts) {
+      tallyPrompt(prompts, prompt, offsetMs);
+      const model = prompt.model ?? "unknown";
+      const modelKey = `${chat.provider}\u0000${model}`;
+      const entry = models.get(modelKey) ?? { provider: chat.provider, model, prompts: 0 };
+      entry.prompts += 1;
+      models.set(modelKey, entry);
+    }
     const project = projectOf(chat);
     if (project) {
       const entry = projectTally.get(project) ?? { project, chats: 0, prompts: 0 };
       entry.chats += 1;
-      entry.prompts += chat.prompts;
+      entry.prompts += chat.prompts.length;
       projectTally.set(project, entry);
     }
   }
   const modelList = [...models.values()].sort((a, b) => b.prompts - a.prompts);
+  const inPimi = chats.filter((chat) => chat.owner !== null);
 
-  const tools = new Map<string, number>();
-  for (const chat of chats) {
-    for (const [name, calls] of chat.tools) tools.set(name, (tools.get(name) ?? 0) + calls);
-  }
+  const longest = ledger.longestRun;
+  const longestRun: RecapStats["longestRun"] = longest
+    ? {
+        ...chatRef({
+          provider: longest.chatKey.slice(0, longest.chatKey.indexOf(":")),
+          owner: longest.owner,
+          fallbackTitle: firstPromptTitle(ledger.chats.get(longest.chatKey)),
+        }),
+        ms: longest.ms,
+      }
+    : null;
 
-  const byPrompts = [...userChats].sort(
-    (a, b) => b.prompts - a.prompts || turnMs(b.turns) - turnMs(a.turns),
+  const byPrompts = [...chats].sort(
+    (a, b) => b.prompts.length - a.prompts.length || turnMs(b.turns) - turnMs(a.turns),
   );
   const tasks = await sources.listTasks();
   const doneTasks = tasks.filter((task) => {
@@ -400,52 +413,66 @@ export async function computeRecap(
 
   const stats: RecapStats = {
     prompts: prompts.count,
-    chats: userChats.length,
-    agents: chats.length,
-    subagents: chats.filter((chat) => chat.isSubagent).length,
-    peakParallel: peakParallel(allTurns),
+    chats: chats.length,
+    pimiChats: inPimi.length,
+    agents: ledger.agents,
+    subagents: ledger.subagents,
+    peakParallel: peakParallel(ledger.turns),
     longestRun,
-    agentMs: turnMs(allTurns),
-    activeMs: unionMs(allTurns),
+    agentMs: turnMs(ledger.turns),
+    activeMs: unionMs(ledger.turns),
     linesAdded: change.added,
     linesRemoved: change.removed,
     filesChanged: change.files.size,
-    plannedChats: userChats.filter((chat) => chat.planned).length,
+    plannedChats: inPimi.filter((chat) => pimiOf(chat)?.planned === true).length,
     peakHour: peakHour(prompts),
     busiestDay: busiestDay(prompts),
+    hours: prompts.hours,
+    days: [...prompts.days.entries()]
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([day, count]) => ({ day, prompts: count })),
     goToPrompt: goToPrompt(prompts),
-    shortestPrompt: prompts.shortest,
+    shortestPrompt: prompts.shortest?.text ?? null,
     thanks: prompts.thanks,
     avgPromptWords: prompts.count > 0 ? prompts.words / prompts.count : null,
     models: modelList.slice(0, TOP_LIST),
-    tools: topEntries(tools, TOP_LIST).map(([name, calls]) => ({ name, calls })),
+    tools: topEntries(ledger.tools, TOP_LIST).map(([name, calls]) => ({ name, calls })),
     projects: [...projectTally.values()].sort((a, b) => b.prompts - a.prompts).slice(0, TOP_LIST),
-    topChats: byPrompts.slice(0, TOP_LIST).map((chat) => ({
-      agentId: chat.record.id,
-      workspaceId: chat.record.workspaceId ?? null,
-      title: chat.record.title ?? null,
-      project: projectOf(chat),
-      prompts: chat.prompts,
-      agentMs: turnMs(chat.turns),
-    })),
+    topChats: byPrompts.slice(0, TOP_LIST).map((chat) =>
+      Object.assign(
+        chatRef({
+          provider: chat.provider,
+          owner: chat.owner,
+          fallbackTitle: firstPromptTitle(chat),
+        }),
+        { project: projectOf(chat), prompts: chat.prompts.length, agentMs: turnMs(chat.turns) },
+      ),
+    ),
     doneTasks: doneTasks.length,
   };
   const digest: RecapDigest = {
-    chats: byPrompts.slice(0, DIGEST_CHATS).map((chat) => ({
-      title: chat.record.title ?? null,
-      project: projectOf(chat),
-      prompts: chat.prompts,
-      promptSamples: chat.promptSamples,
-      planned: chat.planned,
-      filesChanged: chat.files.size,
-      tools: topEntries(chat.tools, 5).map(([name]) => name),
-    })),
+    chats: byPrompts.slice(0, DIGEST_CHATS).map((chat) => {
+      const pimi = pimiOf(chat);
+      return {
+        title: chat.owner?.title ?? firstPromptTitle(chat),
+        inPimi: chat.owner !== null,
+        project: projectOf(chat),
+        prompts: chat.prompts.length,
+        promptSamples:
+          pimi && pimi.promptSamples.length > 0
+            ? pimi.promptSamples
+            : chat.prompts.slice(0, PROMPT_SAMPLES_PER_CHAT).map((prompt) => prompt.text),
+        planned: pimi?.planned ?? false,
+        filesChanged: pimi?.files.size ?? 0,
+        tools: topEntries(ledger.chatTools.get(chat.key) ?? new Map(), 5).map(([name]) => name),
+      };
+    }),
     doneTasks: doneTasks.map((task) => task.title),
   };
   const top = modelList[0];
   return {
     stats,
     digest,
-    topModel: top ? { provider: top.provider, model: top.model } : null,
+    topModel: top && top.model !== "unknown" ? { provider: top.provider, model: top.model } : null,
   };
 }

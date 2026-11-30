@@ -5,6 +5,7 @@ import { isVisibleChatAgent } from "@/chats/workspace-chat";
 import {
   managedSubagentStatusBucket,
   providerSubagentStatusBucket,
+  SUBAGENT_STATUS_ORDER,
   type SubagentStatusBucket,
 } from "./status";
 import { resolveRowLabel } from "./track-presentation";
@@ -165,7 +166,11 @@ function groupChatsByWorkspace(
       serverId: parent.serverId,
       agentId: parent.id,
       workers: workers
-        .sort((left, right) => left.createdAt - right.createdAt)
+        .sort(
+          (left, right) =>
+            SUBAGENT_STATUS_ORDER[left.worker.bucket] -
+              SUBAGENT_STATUS_ORDER[right.worker.bucket] || left.createdAt - right.createdAt,
+        )
         .map(({ worker }) => worker),
     });
   }

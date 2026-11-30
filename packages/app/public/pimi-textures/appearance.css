@@ -100,7 +100,13 @@
 }
 
 /* The composer's fade ends on the solid workspace colour; over a backdrop that is a band. */
-:root[data-backdrop] [data-pimi-dock-fade] {
+:root[data-backdrop] [data-pimi-dock-fade],
+:root[data-backdrop] [data-pimi-track-fade] {
+  display: none;
+}
+
+/* A track strip sits on the composer; it draws the fade above itself instead. */
+[data-pimi-dock-surface]:has([data-pimi-track-strip]) [data-pimi-dock-fade] {
   display: none;
 }
 

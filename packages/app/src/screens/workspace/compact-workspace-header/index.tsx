@@ -61,9 +61,12 @@ export function CompactWorkspaceHeader({
       />
     ),
   };
-  const actions = resolveWorkspaceBarActions(headerVariant).map((symbol) => (
-    <Fragment key={symbol}>{symbols[symbol]}</Fragment>
-  ));
+  // An IDE pane's header names the pane and switches its tabs. The workspace menu and the
+  // Explorer toggle belong to Agent Mode; IDE Mode's Explorer is the left column.
+  const paneHeader = desktopPane && headerVariant === "compact";
+  const actions = resolveWorkspaceBarActions(headerVariant)
+    .filter((symbol) => !paneHeader || symbol === "tab-count")
+    .map((symbol) => <Fragment key={symbol}>{symbols[symbol]}</Fragment>);
   if (onHidePane && headerVariant === "compact") {
     actions.push(
       <SidebarCloseButton

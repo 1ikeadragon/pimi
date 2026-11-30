@@ -4,6 +4,7 @@ import { useIsFocused } from "expo-router/react-navigation";
 import { useToast } from "@/contexts/toast-context";
 import { i18n } from "@/i18n/i18next";
 import { getDesktopHost } from "@/desktop/host";
+import { takeIdeReturn } from "@/desktop/open-in-ide";
 import { useStableEvent } from "@/hooks/use-stable-event";
 import { resolveWorkspaceSelectionStatus } from "@/navigation/host-runtime-bootstrap";
 import {
@@ -74,6 +75,17 @@ export function useFollowWorkbenchMode(workspaceKey: string | null, enabled: boo
   }, [enabled, hydrated, layoutMode, showUnsaved, workspaceKey]);
 }
 
+/** Leaving an IDE opened from another chat goes back to that chat. True when it did. */
+function returnFromIde(key: string): boolean {
+  const origin = takeIdeReturn(key);
+  const originKey = origin && buildWorkspaceTabPersistenceKey(origin);
+  if (!origin || !originKey) return false;
+  if (useWorkspaceLayoutStore.getState().switchWorkbench(originKey, "agent") !== "ok") return false;
+  getDesktopHost()?.dismissPimiWorkspace?.();
+  navigateToWorkspace(origin);
+  return true;
+}
+
 export function usePimiWorkbench() {
   const onDraftRoute = usePathname() === "/new";
   const draftEditorAction = useContext(PimiDraftEditorAction);
@@ -117,6 +129,7 @@ export function usePimiWorkbench() {
       }
       const key = buildWorkspaceTabPersistenceKey(selection);
       if (!key) return;
+      if (next === "agent" && returnFromIde(key)) return;
       const result = store.switchWorkbench(key, next);
       if (result === "unsaved") {
         toast.show(i18n.t("ideMode.unsavedLayout"));

@@ -579,14 +579,18 @@ function applyEdit(
 // What one verdict does to one item. `runAt` is the run's stamp: it is the closed item's
 // `completedAt` and the suggestion's `at`.
 //
-//   item state                      done                 likely_done     open
-//   open, done never set by user    close, with proof    suggest         clear any suggestion
-//   open, user last set it open     suggest (not close)  suggest         clear any suggestion
-//   done by the model               unchanged            unchanged       reopen
-//   done by the user                unchanged            unchanged       unchanged
-function applyVerdict(item: ActionItem, verdict: ItemVerdict, runAt: string): ActionItem {
+//   item state                      done                 likely_done     open                  dropped
+//   open, done never set by user    close, with proof    suggest         clear any suggestion  remove if the model added it
+//   open, user last set it open     suggest (not close)  suggest         clear any suggestion  unchanged
+//   done by the model               unchanged            unchanged       reopen                unchanged
+//   done by the user                unchanged            unchanged       unchanged             unchanged
+// Null means the item is removed.
+function applyVerdict(item: ActionItem, verdict: ItemVerdict, runAt: string): ActionItem | null {
   const userSetDone = item.doneSetBy === "user" && item.done;
   if (userSetDone) return item;
+  if (verdict.status === "dropped") {
+    return !item.done && item.createdBy === "model" && item.doneSetBy !== "user" ? null : item;
+  }
   if (verdict.status === "open") {
     if (item.done) return setDone(item, false, "model", runAt);
     if (!item.suggestion) return item;
@@ -608,9 +612,11 @@ export function applyChanges(
   runAt: string,
 ): ActionItem[] {
   const verdictById = new Map(changes.update.map((entry) => [entry.itemId, entry]));
-  const next = items.map((item) => {
+  const next = items.flatMap((item) => {
     const verdict = verdictById.get(item.id);
-    return verdict && verdict.text === item.text ? applyVerdict(item, verdict, runAt) : item;
+    if (!verdict || verdict.text !== item.text) return [item];
+    const applied = applyVerdict(item, verdict, runAt);
+    return applied ? [applied] : [];
   });
   const known = new Set(next.map((item) => textKey(item.text)));
   for (const entry of changes.add) {

@@ -1,23 +1,29 @@
-import { Circle, CircleCheck, CircleDot } from "lucide-react-native";
+import { Circle, CircleCheck } from "lucide-react-native";
 import { memo } from "react";
 import { Text, View } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
+import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import type { Theme } from "@/styles/theme";
 import type { TodoEntry } from "@/types/stream";
 
 const ThemedCircle = withUnistyles(Circle);
 const ThemedCircleCheck = withUnistyles(CircleCheck);
-const ThemedCircleDot = withUnistyles(CircleDot);
+const ThemedSpinner = withUnistyles(LoadingSpinner, (theme: Theme) => ({
+  color: theme.colors.foreground,
+}));
 
 const extraMutedIcon = (theme: Theme) => ({ color: theme.colors.foregroundExtraMuted });
-const runningIcon = (theme: Theme) => ({ color: theme.colors.statusDotRunning });
 
 function TaskStatusIcon({ isCompleted, isRunning }: { isCompleted: boolean; isRunning: boolean }) {
   if (isCompleted) {
     return <ThemedCircleCheck size={16} uniProps={extraMutedIcon} />;
   }
   if (isRunning) {
-    return <ThemedCircleDot size={16} uniProps={runningIcon} />;
+    return (
+      <View style={styles.icon}>
+        <ThemedSpinner size="small" style={styles.spinner} />
+      </View>
+    );
   }
   // A pending task's ring is a status mark, not a checkbox. At the muted step it carries the
   // weight of an enabled control and invites a click that does nothing, so it sits one step back
@@ -44,6 +50,16 @@ export const TaskListRow = memo(function TaskListRow({ task }: { task: TodoEntry
 });
 
 const styles = StyleSheet.create((theme) => ({
+  // Same 16pt box as the ring and check, so text stays aligned when a task starts.
+  icon: {
+    width: 16,
+    height: 16,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  spinner: {
+    transform: [{ scale: 0.7 }],
+  },
   row: {
     flexDirection: "row",
     alignItems: "center",

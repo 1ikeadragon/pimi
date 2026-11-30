@@ -56,7 +56,7 @@ export function ComposerDock({
     );
   }
   return (
-    <View ref={surfaceRef} style={styles.surface} onLayout={measureViewport}>
+    <View ref={surfaceRef} style={styles.surface} onLayout={measureViewport} dataSet={DOCK_SURFACE}>
       <View style={styles.content}>{content}</View>
       <View
         style={
@@ -71,8 +71,10 @@ export function ComposerDock({
   );
 }
 
-// appearance.css hides the fade over a window backdrop, where it would paint a solid band.
+// appearance.css hides the fade over a window backdrop, where it would paint a solid band, and
+// while a track strip sits on the composer: the strip draws the fade above itself instead.
 const DOCK_FADE = { "pimi-dock-fade": "" };
+const DOCK_SURFACE = { "pimi-dock-surface": "" };
 
 const styles = StyleSheet.create((theme) => ({
   surface: { flex: 1, overflow: "hidden" },

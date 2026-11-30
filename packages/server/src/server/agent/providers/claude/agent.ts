@@ -3914,7 +3914,9 @@ class ClaudeAgentSession implements AgentSession {
         this.launchEnv,
         // Makes the CLI announce session_state_changed, whose "idle" is the safety net that closes
         // an autonomous turn (see consumeSessionStateChange).
-        { CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: "1" },
+        // Headless Claude Code ships without its task list tools; this turns on TaskCreate and
+        // TaskUpdate, which task-state.ts turns into the chat's to-do card.
+        { CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: "1", CLAUDE_CODE_ENABLE_TODO_TOOLS: "1" },
       ],
     });
     // Claude Code exits at launch when run as uid 0 with --allow-dangerously-skip-permissions

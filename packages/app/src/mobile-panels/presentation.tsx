@@ -1,8 +1,14 @@
-import { useId, useMemo, type ComponentProps, type ReactNode } from "react";
+import { useEffect, useId, useMemo, type ComponentProps, type ReactNode } from "react";
 import { Pressable, StyleSheet } from "react-native";
 import { GestureDetector, type GestureType } from "react-native-gesture-handler";
-import Animated, { useAnimatedStyle } from "react-native-reanimated";
+import Animated, {
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
 import { isWeb } from "@/constants/platform";
+import { motionDuration, motionEasing } from "@/styles/motion";
 import { WindowChromeRootRegion } from "@/utils/desktop-window";
 import { usePanelStore, type MobilePanelView } from "@/stores/panel-store";
 import { getMobilePanelFrame } from "./model";
@@ -38,8 +44,34 @@ export function MobilePanelOverlay({
   const isLeft = panel === "agent-list";
   const width = isLeft ? leftPanelWidth : windowWidth;
 
+  // The dock slides in a few points and fades as it opens. Only the panel's own content moves:
+  // its width lands at once, so the chat beside it reflows one time, not every frame.
+  const reduceMotion = useReducedMotion();
+  const dockReveal = useSharedValue(1);
+  useEffect(() => {
+    if (!docked || !dockVisible) return;
+    if (reduceMotion) {
+      dockReveal.value = 1;
+      return;
+    }
+    dockReveal.value = 0;
+    dockReveal.value = withTiming(1, {
+      duration: motionDuration.modalEnter,
+      easing: motionEasing.out,
+    });
+  }, [docked, dockVisible, dockReveal, reduceMotion]);
+
   const sidebarAnimatedStyle = useAnimatedStyle(() => {
-    if (docked) return { transform: [{ translateX: 0 }] };
+    if (docked) {
+      return {
+        opacity: dockReveal.value,
+        transform: [
+          {
+            translateX: (1 - dockReveal.value) * (isLeft ? -DOCK_ENTER_OFFSET : DOCK_ENTER_OFFSET),
+          },
+        ],
+      };
+    }
     const frame = getMobilePanelFrame(position.value, width);
     return {
       transform: [{ translateX: isLeft ? frame.leftTranslateX : frame.rightTranslateX }],
@@ -124,6 +156,9 @@ export function MobilePanelOverlay({
     </GestureDetector>
   );
 }
+
+/** Points the dock's content travels toward the chat as it opens. Chosen by eye. */
+const DOCK_ENTER_OFFSET = 16;
 
 // Reanimated owns only these static native styles and the derived transform.
 // Theme values stay inline at call sites, avoiding Unistyles patching the same
