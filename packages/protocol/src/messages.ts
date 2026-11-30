@@ -812,6 +812,9 @@ export const AgentUsageSchema: z.ZodType<AgentUsage> = agentUsageCounters.extend
   contextWindowUsedTokens: z.number().optional(),
   contextBreakdown: AgentContextBreakdownSchema.optional(),
   reportScope: z.enum(["request", "turn", "session"]).optional(),
+  chatCache: z
+    .object({ readTokens: z.number().nonnegative(), promptTokens: z.number().nonnegative() })
+    .optional(),
   modelCosts: z
     .array(z.object({ model: z.string().max(256), usd: z.number().nonnegative() }))
     .max(16)

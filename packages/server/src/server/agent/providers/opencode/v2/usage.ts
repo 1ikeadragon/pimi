@@ -21,14 +21,17 @@ export class SessionUsage {
   private reports: Promise<void> = Promise.resolve();
   constructor(private readonly options: UsageOptions) {}
   observe(event: OpenCodeEvent) {
-    if (event.type !== "session.step.ended") return;
-    const { tokens } = event.data;
+    let used: number | undefined;
+    if (event.type === "session.step.ended") used = contextWindowUsedTokens(event.data.tokens);
+    // After a compaction the context is the summary, whose size OpenCode reports only with the
+    // next step. Until then the old size is wrong, so it is cleared.
+    else if (event.type !== "session.compaction.ended") return;
     // Reports stay in step order while a model's context limit is still being looked up.
     this.reports = this.reports
-      .then(() => this.report(tokens))
+      .then(() => this.report(used))
       .catch((error: unknown) => this.options.reportError(error));
   }
-  private async report(tokens: TokenUsageInfo) {
+  private async report(used: number | undefined) {
     const model = this.options.info().model;
     const contextWindowMaxTokens = model ? await this.contextLimit(model) : undefined;
     this.options.emit({
@@ -36,7 +39,8 @@ export class SessionUsage {
       provider: "opencode",
       usage: {
         ...usageFromV2(this.options.info()),
-        contextWindowUsedTokens: contextWindowUsedTokens(tokens),
+        // Present even when undefined, so the manager's merge drops the old size.
+        contextWindowUsedTokens: used,
         ...(contextWindowMaxTokens === undefined ? {} : { contextWindowMaxTokens }),
       },
     });

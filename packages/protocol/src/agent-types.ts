@@ -228,6 +228,7 @@ export interface AgentContextBreakdown {
 }
 
 export interface AgentUsageCounters {
+  /** Input tokens not read from the prompt cache. Every adapter reports this net of cache reads. */
   inputTokens?: number;
   cachedInputTokens?: number;
   cacheWriteInputTokens?: number;
@@ -243,11 +244,18 @@ export interface AgentUsageSample extends AgentUsageCounters {
 
 export const MAX_AGENT_USAGE_SAMPLES = 36;
 
+export interface AgentChatCache {
+  readTokens: number;
+  promptTokens: number;
+}
+
 export interface AgentUsage extends AgentUsageCounters {
   contextWindowMaxTokens?: number;
   contextWindowUsedTokens?: number;
   contextBreakdown?: AgentContextBreakdown;
   reportScope?: "request" | "turn" | "session";
+  /** Prompt tokens read from cache, out of all prompt tokens, summed over the whole chat. */
+  chatCache?: AgentChatCache;
   modelCosts?: { model: string; usd: number }[];
   recentSamples?: AgentUsageSample[];
 }

@@ -13,6 +13,7 @@ interface ContextWindowDetailsProps {
     maxTokens: number;
   } | null;
   sessionCost: string | null;
+  cacheHitPercentage: number | null;
   /** The hover card and tooltip title themselves; the sheet's header carries the title instead. */
   showTitle: boolean;
   /** Whether the usage cards have a Refresh button; without one they show their freshness. */
@@ -28,6 +29,7 @@ export function ContextWindowDetails({
   agentId,
   context,
   sessionCost,
+  cacheHitPercentage,
   showTitle,
   refreshable,
 }: ContextWindowDetailsProps) {
@@ -51,6 +53,11 @@ export function ContextWindowDetails({
         ) : (
           <Text style={styles.detail}>{t("contextWindow.noData")}</Text>
         )}
+        {cacheHitPercentage !== null ? (
+          <Text style={styles.detail}>
+            {t("contextWindow.cacheHit", { percentage: cacheHitPercentage })}
+          </Text>
+        ) : null}
         {sessionCost ? (
           <Text style={styles.detail}>{t("contextWindow.sessionCost", { cost: sessionCost })}</Text>
         ) : null}

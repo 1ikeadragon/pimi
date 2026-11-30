@@ -165,6 +165,7 @@ import { useAppSettings } from "@/hooks/use-settings";
 import { RenderProfile } from "@/utils/render-profiler";
 import { AfterPaintPublication } from "@/composer/after-paint-publication";
 import { isWeb, isNative } from "@/constants/platform";
+import type { AgentChatCache } from "@pimi/protocol/agent-types";
 import type { ForgeSearchItem } from "@pimi/protocol/messages";
 import type {
   AttachmentMetadata,
@@ -364,6 +365,11 @@ async function fetchSentMessagePage(
   };
 }
 
+function cacheHitPercentage(cache: AgentChatCache | undefined): number | null {
+  if (!cache || cache.promptTokens <= 0) return null;
+  return Math.round((cache.readTokens / cache.promptTokens) * 100);
+}
+
 function buildAgentStateSelector(serverId: string, agentId: string) {
   return (state: ReturnType<typeof useSessionStore.getState>) => {
     const agent = state.sessions[serverId]?.agents?.get(agentId) ?? null;
@@ -372,6 +378,7 @@ function buildAgentStateSelector(serverId: string, agentId: string) {
       contextWindowMaxTokens: agent?.lastUsage?.contextWindowMaxTokens ?? null,
       contextWindowUsedTokens: agent?.lastUsage?.contextWindowUsedTokens ?? null,
       totalCostUsd: agent?.lastUsage?.totalCostUsd ?? null,
+      cacheHitPercentage: cacheHitPercentage(agent?.lastUsage?.chatCache),
       model: agent?.model ?? null,
     };
   };
@@ -2797,6 +2804,7 @@ function ComposerContentImpl({
             maxTokens={agentState.contextWindowMaxTokens}
             usedTokens={agentState.contextWindowUsedTokens}
             totalCostUsd={agentState.totalCostUsd}
+            cacheHitPercentage={agentState.cacheHitPercentage}
             toolbarRing={TOOLBAR_RINGS[controlSizing]}
           />
         </View>
@@ -2808,6 +2816,7 @@ function ComposerContentImpl({
       agentState.contextWindowMaxTokens,
       agentState.contextWindowUsedTokens,
       agentState.totalCostUsd,
+      agentState.cacheHitPercentage,
       controlSizing,
     ],
   );

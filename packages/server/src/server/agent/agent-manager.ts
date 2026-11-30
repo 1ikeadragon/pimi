@@ -6978,7 +6978,12 @@ export class AgentManager {
     if (terminalDisposition === "stale") return;
     if (event.usage) {
       const previous = agent.lastUsage;
-      agent.lastUsage = withRecordedUsage(previous, { ...previous, ...event.usage }, event.usage);
+      agent.lastUsage = withRecordedUsage(
+        previous,
+        { ...previous, ...event.usage },
+        event.usage,
+        true,
+      );
     }
     // If no usage on turn_completed, keep lastUsage as-is so context window
     // data accumulated during streaming isn't lost when the provider omits
