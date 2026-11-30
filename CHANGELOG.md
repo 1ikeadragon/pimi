@@ -2,7 +2,7 @@
 
 [Upstream release history and contributor credits](https://github.com/1ikeadragon/pimi/blob/9eb9f9e9fe879845e4c398b066ef03a60ecc74d9/CHANGELOG.md#0153---2026-11-06)
 
-## Unreleased
+## 0.17.82 - 2026-11-30
 
 - Plugins can add native dashboards: `MetricCard`, `LineChart`, `Chart`, `Sparkline`, `Card`, `Badge` and `ProgressBar` in the UI kit, live data from a server topic with `useTopic`, and history kept with `server.timeSeries`.
 - Plugins can send notifications that arrive in the app and as phone push, and open a plugin screen when tapped.
