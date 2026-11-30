@@ -102,6 +102,8 @@ export interface AgentMode {
   description?: string;
   icon?: string;
   colorTier?: string;
+  /** The mode that never waits on a permission prompt. */
+  isUnattended?: boolean;
 }
 
 export type ProviderStatus = "ready" | "loading" | "error" | "unavailable";

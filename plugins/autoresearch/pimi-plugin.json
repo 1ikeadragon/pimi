@@ -1,0 +1,6 @@
+{
+  "id": "autoresearch",
+  "requirements": {
+    "pimi": ">=0.17.0"
+  }
+}

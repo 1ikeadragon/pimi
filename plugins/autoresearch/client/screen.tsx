@@ -1,0 +1,45 @@
+import { useActiveContext, useWorkspaces, type PluginScreenProps } from "@pimi/plugin/client";
+import { useCallback, useMemo, useState } from "react";
+import { ScrollView } from "react-native";
+import { NewRun } from "./new-run.js";
+import { RunDetail } from "./run-detail.js";
+import { RunList } from "./run-list.js";
+import { makeStyles } from "./styles.js";
+
+type View = { kind: "list" } | { kind: "new" } | { kind: "run"; runId: string };
+
+export function AutoresearchScreen({ theme, layout, params, navigation }: PluginScreenProps) {
+  const styles = useMemo(() => makeStyles(theme, layout.compact), [theme, layout.compact]);
+  const [view, setView] = useState<View>(
+    params.runId ? { kind: "run", runId: params.runId } : { kind: "list" },
+  );
+  const context = useActiveContext();
+  const workspaces = useWorkspaces();
+  const directory = workspaces.find((entry) => entry.id === context.workspaceId)?.directory ?? "";
+  const navOpenAgent = navigation?.openAgent;
+  const openAgent = useCallback((agentId: string) => navOpenAgent?.({ agentId }), [navOpenAgent]);
+  const openRun = useCallback((runId: string) => setView({ kind: "run", runId }), []);
+  const openNew = useCallback(() => setView({ kind: "new" }), []);
+  const openList = useCallback(() => setView({ kind: "list" }), []);
+  return (
+    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+      {view.kind === "list" ? <RunList styles={styles} onOpen={openRun} onNew={openNew} /> : null}
+      {view.kind === "new" ? (
+        <NewRun
+          styles={styles}
+          defaultDirectory={directory}
+          onCancel={openList}
+          onCreated={openRun}
+        />
+      ) : null}
+      {view.kind === "run" ? (
+        <RunDetail
+          styles={styles}
+          runId={view.runId}
+          onBack={openList}
+          openAgent={navOpenAgent ? openAgent : undefined}
+        />
+      ) : null}
+    </ScrollView>
+  );
+}

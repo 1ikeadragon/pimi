@@ -1,0 +1,100 @@
+import { spawn } from "node:child_process";
+
+export const TAIL_BYTES = 8 * 1024;
+
+export interface ShellResult {
+  exitCode: number | null;
+  timedOut: boolean;
+  aborted: boolean;
+  stdoutTail: string;
+  stderrTail: string;
+}
+
+class Tail {
+  private buffer = Buffer.alloc(0);
+
+  push(chunk: Buffer): void {
+    this.buffer = Buffer.concat([this.buffer, chunk]);
+    if (this.buffer.length > TAIL_BYTES * 2) this.buffer = this.buffer.subarray(-TAIL_BYTES);
+  }
+
+  text(): string {
+    return this.buffer.subarray(-TAIL_BYTES).toString("utf8");
+  }
+}
+
+function killTree(pid: number): void {
+  if (process.platform === "win32") {
+    spawn("taskkill", ["/pid", String(pid), "/t", "/f"], { stdio: "ignore" }).on("error", () => {});
+    return;
+  }
+  try {
+    process.kill(-pid, "SIGKILL");
+  } catch (error) {
+    // The group is already gone when the process exited between the timeout and the kill.
+    if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+  }
+}
+
+/**
+ * Runs `command` through the platform shell with the process in its own group, so a timeout or an
+ * abort kills the whole tree. Keeps only the last 8 KB of each stream.
+ */
+export function runShell(options: {
+  command: string;
+  cwd: string;
+  env: Record<string, string>;
+  timeoutMs: number;
+  signal: AbortSignal;
+}): Promise<ShellResult> {
+  const { command, cwd, env, timeoutMs, signal } = options;
+  return new Promise((resolve, reject) => {
+    const windows = process.platform === "win32";
+    const child = windows
+      ? spawn("cmd.exe", ["/d", "/s", "/c", command], {
+          cwd,
+          env: { ...process.env, ...env },
+          windowsVerbatimArguments: true,
+        })
+      : spawn("/bin/sh", ["-c", command], {
+          cwd,
+          env: { ...process.env, ...env },
+          detached: true,
+        });
+    const stdout = new Tail();
+    const stderr = new Tail();
+    let timedOut = false;
+    let aborted = false;
+    child.stdout.on("data", (chunk: Buffer) => stdout.push(chunk));
+    child.stderr.on("data", (chunk: Buffer) => stderr.push(chunk));
+    const kill = () => {
+      if (child.pid !== undefined) killTree(child.pid);
+    };
+    const timer = setTimeout(() => {
+      timedOut = true;
+      kill();
+    }, timeoutMs);
+    const onAbort = () => {
+      aborted = true;
+      kill();
+    };
+    if (signal.aborted) onAbort();
+    else signal.addEventListener("abort", onAbort, { once: true });
+    child.once("error", (error) => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", onAbort);
+      reject(error);
+    });
+    child.once("close", (exitCode) => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", onAbort);
+      resolve({
+        exitCode,
+        timedOut,
+        aborted,
+        stdoutTail: stdout.text(),
+        stderrTail: stderr.text(),
+      });
+    });
+  });
+}
