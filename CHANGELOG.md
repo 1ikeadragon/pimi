@@ -2,6 +2,11 @@
 
 [Upstream release history and contributor credits](https://github.com/1ikeadragon/pimi/blob/9eb9f9e9fe879845e4c398b066ef03a60ecc74d9/CHANGELOG.md#0153---2026-11-06)
 
+## 0.17.80 - 2026-11-30
+
+- Recap cards no longer overlap on desktop, and short sessions show `<1m` instead of `0m`.
+- Recap drops summaries written from Pimi chats alone, so the text matches the numbers from the usage ledger.
+
 ## 0.17.79 - 2026-11-30
 
 - IDE Mode: terminals open in a panel under the editor, with only maximize and close. The terminal and Chat toggles sit in the editor's header. The activity bar keeps Usage, hosts and Settings at the bottom.
