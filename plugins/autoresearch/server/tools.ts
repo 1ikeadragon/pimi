@@ -3,6 +3,12 @@ import { defineAgentTool } from "@pimi/plugin/server";
 import type { RunManager } from "./manager.js";
 
 const PlanInputSchema = z.object({
+  reasoning: z
+    .string()
+    .min(1)
+    .describe(
+      "What the results so far show, and why you chose these hypotheses. Three to six sentences. The person running this reads it to follow your thinking.",
+    ),
   hypotheses: z.array(
     z.object({
       title: z.string().min(1).describe("Short name of the idea"),

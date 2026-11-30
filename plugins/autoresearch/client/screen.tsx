@@ -1,12 +1,16 @@
 import { useActiveContext, useWorkspaces, type PluginScreenProps } from "@pimi/plugin/client";
 import { useCallback, useMemo, useState } from "react";
 import { ScrollView } from "react-native";
+import type { RunConfig } from "../shared/contracts.js";
 import { NewRun } from "./new-run.js";
-import { RunDetail } from "./run-detail.js";
 import { RunList } from "./run-list.js";
+import { RunView } from "./run-view.js";
 import { makeStyles } from "./styles.js";
 
-type View = { kind: "list" } | { kind: "new" } | { kind: "run"; runId: string };
+type View =
+  | { kind: "list" }
+  | { kind: "new"; initial?: RunConfig }
+  | { kind: "run"; runId: string };
 
 export function AutoresearchScreen({ theme, layout, params, navigation }: PluginScreenProps) {
   const styles = useMemo(() => makeStyles(theme, layout.compact), [theme, layout.compact]);
@@ -20,7 +24,20 @@ export function AutoresearchScreen({ theme, layout, params, navigation }: Plugin
   const openAgent = useCallback((agentId: string) => navOpenAgent?.({ agentId }), [navOpenAgent]);
   const openRun = useCallback((runId: string) => setView({ kind: "run", runId }), []);
   const openNew = useCallback(() => setView({ kind: "new" }), []);
+  const openCopy = useCallback((initial: RunConfig) => setView({ kind: "new", initial }), []);
   const openList = useCallback(() => setView({ kind: "list" }), []);
+  if (view.kind === "run") {
+    return (
+      <RunView
+        runId={view.runId}
+        styles={styles}
+        compact={layout.compact}
+        onBack={openList}
+        onCopy={openCopy}
+        openAgent={navOpenAgent ? openAgent : undefined}
+      />
+    );
+  }
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
       {view.kind === "list" ? <RunList styles={styles} onOpen={openRun} onNew={openNew} /> : null}
@@ -28,16 +45,9 @@ export function AutoresearchScreen({ theme, layout, params, navigation }: Plugin
         <NewRun
           styles={styles}
           defaultDirectory={directory}
+          initial={view.initial}
           onCancel={openList}
           onCreated={openRun}
-        />
-      ) : null}
-      {view.kind === "run" ? (
-        <RunDetail
-          styles={styles}
-          runId={view.runId}
-          onBack={openList}
-          openAgent={navOpenAgent ? openAgent : undefined}
         />
       ) : null}
     </ScrollView>

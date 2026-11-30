@@ -1111,15 +1111,17 @@ export function IssueActions({ theme }: PluginSurfaceProps) {
 These components draw the same visuals as Pimi's own chat blocks, in the app theme. They need no
 dependencies. `Tone` is `"neutral" | "positive" | "negative" | "warning"`.
 
-| Component     | Props                                                                                                                                                                                        |
-| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Card`        | `title?`, `subtitle?`, `children`, `testID?`. A titled surface.                                                                                                                              |
-| `Badge`       | `label`, `tone?`. A small status pill.                                                                                                                                                       |
-| `ProgressBar` | `label`, `value`, `max?` (default 1, so `value` is a fraction), `tone?`.                                                                                                                     |
-| `Sparkline`   | `values` (numbers), `width?`, `height?`, `tone?`. A small trend line with no axes.                                                                                                           |
-| `MetricCard`  | `label`, `value` (string), `delta?`, `hint?`, `tone?`, `trend?` (numbers drawn as a sparkline).                                                                                              |
-| `LineChart`   | `series: [{ name, points: [{ x, y }] }]`, `x?` (`"time"` reads x as epoch ms, `"count"` draws whole-number ticks; default `"linear"`), `xTitle?`, `yTitle?`, `height?`. One line per series. |
-| `Chart`       | `spec` (a Vega-Lite object), `fallback?`. Draws any self-contained Vega-Lite spec.                                                                                                           |
+| Component     | Props                                                                                                                                                                                                                                                |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Card`        | `title?`, `subtitle?`, `children`, `testID?`. A titled surface.                                                                                                                                                                                      |
+| `Badge`       | `label`, `tone?`. A small status pill.                                                                                                                                                                                                               |
+| `ProgressBar` | `label`, `value`, `max?` (default 1, so `value` is a fraction), `tone?`.                                                                                                                                                                             |
+| `Sparkline`   | `values` (numbers), `width?`, `height?`, `tone?`. A small trend line with no axes.                                                                                                                                                                   |
+| `MetricCard`  | `label`, `value` (string), `delta?`, `hint?`, `tone?`, `trend?` (numbers drawn as a sparkline).                                                                                                                                                      |
+| `LineChart`   | `series: [{ name, points: [{ x, y }] }]`, `x?` (`"time"` reads x as epoch ms, `"count"` draws whole-number ticks; default `"linear"`), `xTitle?`, `yTitle?`, `height?`. One line per series.                                                         |
+| `FlowGraph`   | `nodes: [{ id, label, detail?, lane?, tone? }]`, `edges: [{ from, to, label? }]`, `direction?` (`"down"` or `"right"`, default `"down"`), `lanes?: [{ id, label }]`, `selectedId?`, `onSelect?(id)`. A node graph; pressing a node calls `onSelect`. |
+| `DataTable`   | `columns: [{ label, align? }]`, `rows: [{ key, cells }]`, `selectedKey?`, `onRowPress?(key)`. Sort by pressing a heading.                                                                                                                            |
+| `Chart`       | `spec` (a Vega-Lite object), `fallback?`. Draws any self-contained Vega-Lite spec.                                                                                                                                                                   |
 
 ```tsx
 import { LineChart, MetricCard } from "@pimi/plugin/client/ui";

@@ -46,8 +46,10 @@ export function runShell(options: {
   env: Record<string, string>;
   timeoutMs: number;
   signal: AbortSignal;
+  /** Called with each complete stdout line. */
+  onStdoutLine?: (line: string) => void;
 }): Promise<ShellResult> {
-  const { command, cwd, env, timeoutMs, signal } = options;
+  const { command, cwd, env, timeoutMs, signal, onStdoutLine } = options;
   return new Promise((resolve, reject) => {
     const windows = process.platform === "win32";
     const child = windows
@@ -65,7 +67,15 @@ export function runShell(options: {
     const stderr = new Tail();
     let timedOut = false;
     let aborted = false;
-    child.stdout.on("data", (chunk: Buffer) => stdout.push(chunk));
+    let partial = "";
+    child.stdout.on("data", (chunk: Buffer) => {
+      stdout.push(chunk);
+      if (!onStdoutLine) return;
+      const lines = (partial + chunk.toString("utf8")).split("\n");
+      // A line that never ends is cut so memory stays bounded.
+      partial = lines.pop()!.slice(-TAIL_BYTES);
+      for (const line of lines) if (line.trim() !== "") onStdoutLine(line);
+    });
     child.stderr.on("data", (chunk: Buffer) => stderr.push(chunk));
     const kill = () => {
       if (child.pid !== undefined) killTree(child.pid);
@@ -88,6 +98,7 @@ export function runShell(options: {
     child.once("close", (exitCode) => {
       clearTimeout(timer);
       signal.removeEventListener("abort", onAbort);
+      if (onStdoutLine && partial.trim() !== "") onStdoutLine(partial);
       resolve({
         exitCode,
         timedOut,

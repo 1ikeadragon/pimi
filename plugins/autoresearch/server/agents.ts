@@ -22,11 +22,7 @@ export interface SpawnOptions {
   branchName: string;
   title: string;
   /** Omit to get a worktree with no agent, for evaluating the baseline. */
-  agent?: {
-    provider: string;
-    modeId: string;
-    labels: Record<string, string>;
-  };
+  agent?: { provider: string; modeId: string; labels: Record<string, string> };
 }
 
 /**

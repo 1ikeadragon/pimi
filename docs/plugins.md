@@ -835,10 +835,12 @@ contract is in the public reference.
   (`packages/server/src/server/agent/tools/lazy-tool-groups.ts`). An agent asked to call a tool by
   name searches its tool list, not `pimi_tools`.
 
-The UI kit adds `Card`, `Badge`, `ProgressBar`, `Sparkline`, `MetricCard`, `Chart`, and `LineChart`
-(`packages/app/src/plugins/react-native/charts.tsx`). They wrap the chat fence views and the lazy
-Vega renderer, so a chart costs nothing until a plugin draws one. `Chart` accepts self-contained
-Vega-Lite only, and a plugin must keep its `spec` or `series` referentially stable.
+The UI kit adds `Card`, `Badge`, `ProgressBar`, `Sparkline`, `MetricCard`, `Chart`, `LineChart`,
+`FlowGraph`, and `DataTable` (`packages/app/src/plugins/react-native/charts.tsx`). They wrap the chat
+fence views and the lazy Vega renderer, so a chart costs nothing until a plugin draws one.
+`FlowGraph` and `DataTable` wrap `FlowView` and `TableView`, whose selection props chat fences leave
+unset. `Chart` accepts self-contained Vega-Lite only, and a plugin must keep its `spec`, `series`,
+`nodes`, `edges`, `columns`, or `rows` referentially stable.
 
 ## Change the app's UI
 

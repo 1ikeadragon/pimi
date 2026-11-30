@@ -194,6 +194,28 @@ export declare const LineChart: ComponentType<{
   height?: number;
 }>;
 
+export interface FlowGraphProps {
+  /** Default "down". */
+  direction?: "right" | "down";
+  /** Drawn as stages in the order given. */
+  lanes?: readonly { id: string; label: string }[];
+  nodes: readonly { id: string; label: string; detail?: string; lane?: string; tone?: Tone }[];
+  edges: readonly { from: string; to: string; label?: string }[];
+  selectedId?: string;
+  onSelect?(id: string): void;
+}
+/** Keep `nodes` and `edges` referentially stable (useMemo): layout reruns when they change. */
+export declare const FlowGraph: ComponentType<FlowGraphProps>;
+
+export interface DataTableProps {
+  columns: readonly { label: string; align?: "start" | "end" }[];
+  rows: readonly { key: string; cells: readonly (string | number)[] }[];
+  selectedKey?: string;
+  onRowPress?(key: string): void;
+}
+/** Sortable by pressing a heading. Keep `columns` and `rows` referentially stable. */
+export declare const DataTable: ComponentType<DataTableProps>;
+
 export type SidebarIcon = PluginIcon;
 export interface SidebarRowProps {
   /**

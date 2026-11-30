@@ -21,14 +21,77 @@ Plugin restart turns every `running` run into `paused`, because its agents are g
 
 The command runs through the shell with the candidate worktree as `cwd`, with these variables:
 
-| Variable         | Meaning                                      |
-| ---------------- | -------------------------------------------- |
-| `PIMI_CANDIDATE` | Absolute path of the candidate worktree      |
-| `PIMI_EVALUATOR` | Absolute path of the frozen evaluator folder |
-| `PIMI_OUTPUT`    | Path the evaluator must write its result to  |
-| `PIMI_REPEAT`    | Repeat number, starting at 1                 |
+| Variable         | Meaning                                                                                                                 |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `PIMI_CANDIDATE` | Absolute path of the candidate worktree                                                                                 |
+| `PIMI_EVALUATOR` | Absolute path of the frozen evaluator folder                                                                            |
+| `PIMI_OUTPUT`    | Path the evaluator must write its result to                                                                             |
+| `PIMI_PROGRESS`  | Path of a file the evaluator may append progress lines to while it runs                                                 |
+| `PIMI_ARTIFACTS` | A folder kept until the run is deleted. Write files you want to keep here; the worktree is removed after each candidate |
+| `PIMI_REPEAT`    | Repeat number, starting at 1                                                                                            |
 
-The output file is JSON: `{ "objective": number, "metrics"?: {...}, "summary"?: string, "valid"?: boolean, "failure"?: string }`. Exit code 0 with a finite `objective` and `valid` not false is a valid evaluation. Anything else makes the attempt invalid, with the reason shown in the UI. Stdout and stderr tails (8 KB each) are stored per evaluation. A timeout kills the whole process tree.
+The output file is JSON: `{ "objective": number, "metrics"?: {...}, "params"?: {...}, "samples"?: [...], "checkpoints"?: [...], "summary"?: string, "valid"?: boolean, "failure"?: string }`. Exit code 0 with a finite `objective` and `valid` not false is a valid evaluation. Anything else makes the attempt invalid, with the reason shown in the UI. Stdout and stderr tails (8 KB each) are stored per evaluation. A timeout kills the whole process tree.
+
+Only `objective` decides promotion. Everything else is for you to read in the UI.
+
+Write `metrics` for every number you would want to compare between candidates. Write `params` for every setting a candidate may change, so the table can show what differed. Write `samples` when the output is something a person judges by reading it. Use the same sample `name` in every candidate: samples are lined up across candidates by `name`.
+
+While the command runs, append one JSON object per line to `$PIMI_PROGRESS`. Each line may hold `step`, `totalSteps`, `metrics`, `params`, `samples`, `checkpoints`, and `message`. Write a line every few seconds, not every iteration: the plugin reads the file once a second and keeps 400 points per metric. Include `totalSteps` once and the UI shows progress and time left. Bad progress lines are skipped and counted; they never fail the evaluation.
+
+Examples, each a complete evaluator.
+
+A benchmark (shell). It writes no progress file.
+
+```sh
+#!/bin/sh
+./load-test --duration 30 > "$PIMI_ARTIFACTS/load.txt"
+echo '{"objective": 812.4, "metrics": {"p50_ms": 11.2, "p99_ms": 48.0}}' > "$PIMI_OUTPUT"
+```
+
+A prompt evaluation (Python). `name` is the case id, `prompt` the input, `text` the model's answer.
+
+```python
+import json, os
+
+cases = json.load(open(os.path.join(os.environ["PIMI_CANDIDATE"], "cases.json")))
+passed, samples = 0, []
+for i, case in enumerate(cases, 1):
+    answer = run_model(case["prompt"])
+    passed += answer == case["expected"]
+    samples.append({"name": case["id"], "prompt": case["prompt"], "text": answer})
+    with open(os.environ["PIMI_PROGRESS"], "a") as f:
+        f.write(json.dumps({"step": i, "totalSteps": len(cases), "metrics": {"pass_rate": passed / i}}) + "\n")
+rate = passed / len(cases)
+json.dump({"objective": rate, "metrics": {"pass_rate": rate}, "samples": samples}, open(os.environ["PIMI_OUTPUT"], "w"))
+```
+
+A training run (Python). Every 50 steps it appends loss, rate and throughput. At each evaluation interval it appends `val_loss`, three samples with fixed names, and a checkpoint under `$PIMI_ARTIFACTS`. At the end it writes `objective`, final `metrics`, and `params` read from its config.
+
+```python
+import json, os
+
+def progress(**line):
+    with open(os.environ["PIMI_PROGRESS"], "a") as f:
+        f.write(json.dumps(line) + "\n")
+
+config = load_config()
+for step in range(1, config.steps + 1):
+    loss, lr, tps = train_step()
+    if step % 50 == 0:
+        progress(step=step, totalSteps=config.steps, metrics={"train_loss": loss, "lr": lr, "tokens_per_s": tps})
+    if step % config.eval_every == 0:
+        path = save_checkpoint(os.path.join(os.environ["PIMI_ARTIFACTS"], f"step-{step}.pt"))
+        progress(
+            step=step,
+            metrics={"val_loss": validate()},
+            samples=[{"name": f"prompt-{k}", "prompt": p, "text": generate(p)} for k, p in enumerate(PROMPTS)],
+            checkpoints=[{"step": step, "name": f"step-{step}", "path": path, "metrics": {"val_loss": validate()}}],
+        )
+json.dump(
+    {"objective": validate(), "metrics": {"val_loss": validate()}, "params": {"lr": config.lr, "rank": config.rank}},
+    open(os.environ["PIMI_OUTPUT"], "w"),
+)
+```
 
 Each candidate is evaluated `repeats` times. The mean is its score, and the sample standard deviation is its noise.
 
@@ -48,6 +111,7 @@ What the plugin enforces:
 Known limits:
 
 - Executors use their provider's own tools. The plugin checks results afterward; it cannot stop an agent reading or writing outside its worktree.
+- `PIMI_ARTIFACTS` folders are not pruned. A run that saves large files per candidate needs the disk for all of them until it is deleted.
 - The baseline is a commit. Uncommitted changes in your checkout are not part of it.
 - `maxCostUsd` counts only what the provider reports. A provider that reports no cost counts as zero, so the limit cannot stop it. Turn and minute budgets always apply.
 - Agents get the plan and report tools through the provider's Pimi tool catalog. A provider whose `pimiTools` policy disables them cannot run as researcher.
@@ -69,4 +133,4 @@ Every agent turn counts. When `maxAgentTurns`, `maxCostUsd`, or `maxMinutes` is 
 
 ## Storage
 
-`<plugin data dir>/runs/<runId>/` holds `run.json` (written through a temp file and rename), `notes.jsonl`, `evaluator/`, and `evals/<candidateId>/`. Deleting a run removes that folder and its `autoresearch/<runId>/*` branches. Delete is allowed only for stopped, completed, and failed runs.
+`<plugin data dir>/runs/<runId>/` holds `run.json` (written through a temp file and rename), `notes.jsonl`, `evaluator/`, `evals/<candidateId>/`, and `artifacts/<candidateId>/`. Each evaluation leaves `<attempt>-<repeat>.json` (the record), `.progress.jsonl` (the raw progress lines) and `.series.json` (the decimated curves) under `evals/`, and its `PIMI_ARTIFACTS` folder `<attempt>-<repeat>/` under `artifacts/`. Deleting a run removes that folder and its `autoresearch/<runId>/*` branches. Delete is allowed only for stopped, completed, and failed runs.

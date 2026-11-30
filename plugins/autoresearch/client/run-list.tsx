@@ -3,10 +3,23 @@ import { Badge, Loading } from "@pimi/plugin/client/ui";
 import { useCallback } from "react";
 import { Pressable, Text, View } from "react-native";
 import type { RunSummary } from "../shared/contracts.js";
-import { runsTopic } from "../shared/contracts.js";
+import { liveTopic, runsTopic } from "../shared/contracts.js";
 import { ActionButton } from "./action-button.js";
-import { formatConfidence, formatNumber, STATUS_TONE } from "./format.js";
+import { formatConfidence, formatNumber, formatStep, STATUS_TONE } from "./format.js";
 import type { Styles } from "./styles.js";
+
+/** The live line of a running run. The only part of the list that reads the 1 Hz topic. */
+function RunLive(props: { runId: string; styles: Styles }) {
+  const topic = useTopic(liveTopic);
+  const live = topic?.evals.find((entry) => entry.runId === props.runId);
+  if (!live) return null;
+  const step = formatStep(live.step, live.totalSteps);
+  return (
+    <Text style={props.styles.muted} numberOfLines={1}>
+      {`${live.candidateId} evaluating${step ? `, ${step}` : ""}`}
+    </Text>
+  );
+}
 
 function RunRow(props: { run: RunSummary; styles: Styles; onOpen(runId: string): void }) {
   const { run, styles, onOpen } = props;
@@ -27,6 +40,7 @@ function RunRow(props: { run: RunSummary; styles: Styles; onOpen(runId: string):
         {formatNumber(run.incumbentObjective)} ({run.direction}), confidence{" "}
         {formatConfidence(run.confidence)}
       </Text>
+      {run.status === "running" ? <RunLive runId={run.id} styles={styles} /> : null}
       {run.reason ? <Text style={styles.muted}>{run.reason}</Text> : null}
     </Pressable>
   );

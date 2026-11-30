@@ -1,6 +1,7 @@
 import type { RunConfig, Score } from "../shared/contracts.js";
 
-export function scoreOf(values: number[]): Score {
+/** `repeatMetrics[i]` holds the metrics repeat i reported. Each metric is averaged over the repeats that reported it. */
+export function scoreOf(values: number[], repeatMetrics: Record<string, number>[]): Score {
   const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
   const stdev =
     values.length < 2
@@ -8,7 +9,19 @@ export function scoreOf(values: number[]): Score {
       : Math.sqrt(
           values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / (values.length - 1),
         );
-  return { values, mean, stdev };
+  const sums = new Map<string, { total: number; count: number }>();
+  for (const reported of repeatMetrics) {
+    for (const [name, value] of Object.entries(reported)) {
+      const entry = sums.get(name) ?? { total: 0, count: 0 };
+      entry.total += value;
+      entry.count += 1;
+      sums.set(name, entry);
+    }
+  }
+  const metrics = Object.fromEntries(
+    [...sums].map(([name, { total, count }]) => [name, total / count]),
+  );
+  return { values, mean, stdev, metrics };
 }
 
 /** Positive when `score` is better than `reference` in the run's direction. */

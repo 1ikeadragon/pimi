@@ -434,7 +434,17 @@ export const FlowRealSizeContext = createContext(false);
  * size the chat can be set to. Only a flow that no layout makes narrow enough scrolls sideways,
  * and says so under itself.
  */
-export function FlowView({ node }: { node: FlowNode }) {
+export function FlowView({
+  node,
+  selectedId,
+  onSelectNode,
+}: {
+  node: FlowNode;
+  /** A box kept highlighted by the owner of the view, such as a plugin screen. Chat passes none. */
+  selectedId?: string;
+  /** Called with the id of the box a reader presses. */
+  onSelectNode?: (id: string) => void;
+}) {
   const { t } = useTranslation();
   const minFontSize = useContext(FlowRealSizeContext) ? 0 : MIN_CONTENT_FONT_SIZE;
   const [width, setWidth] = useState(0);
@@ -470,8 +480,13 @@ export function FlowView({ node }: { node: FlowNode }) {
     [scale, scene],
   );
   const select = useCallback(
-    (index: number) => inspect(targets[index]?.key ?? null, true),
-    [inspect, targets],
+    (index: number) => {
+      const key = targets[index]?.key ?? null;
+      inspect(key, true);
+      // Past the boxes, the targets are edge labels, which are not nodes.
+      if (key !== null && index < scene.boxes.length) onSelectNode?.(key);
+    },
+    [inspect, onSelectNode, scene.boxes.length, targets],
   );
   const renderPopover = useCallback(
     (index: number) => {
@@ -495,7 +510,12 @@ export function FlowView({ node }: { node: FlowNode }) {
     },
     [scene.boxes, scene.targets],
   );
-  const highlighted = inspected < scene.boxes.length ? inspected : -1;
+  const selected = useMemo(
+    () => (selectedId === undefined ? -1 : scene.boxes.findIndex((box) => box.key === selectedId)),
+    [scene.boxes, selectedId],
+  );
+  const inspectedBox = inspected < scene.boxes.length ? inspected : -1;
+  const highlighted = inspectedBox >= 0 ? inspectedBox : selected;
   const bounds = useMemo(
     () => ({ width: scene.width * scale, height: scene.height * scale }),
     [scale, scene.height, scene.width],

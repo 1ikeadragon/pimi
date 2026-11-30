@@ -4,18 +4,25 @@ import {
   createRun,
   deleteRun,
   finalizeRun,
+  getCandidate,
+  getNotes,
   getRun,
+  getSamples,
+  getSeries,
+  liveTopic,
   pauseRun,
   resumeRun,
   runsTopic,
   stopRun,
 } from "./shared/contracts.js";
+import { LiveHub } from "./server/progress.js";
 import { RunManager } from "./server/manager.js";
 import { RunStore } from "./server/store.js";
 import { planTool, reportTool } from "./server/tools.js";
 
 export default function contribute(server: PluginServerContext) {
-  const manager = new RunManager(new RunStore(server.dataDirectory), (runs) =>
+  const live = new LiveHub((evals) => server.publish(liveTopic, { evals }));
+  const manager = new RunManager(new RunStore(server.dataDirectory), live, (runs) =>
     server.publish(runsTopic, { runs }),
   );
   // Contributions return synchronously; every entry point waits for saved runs to load.
@@ -49,9 +56,25 @@ export default function contribute(server: PluginServerContext) {
     await ready;
     return manager.finalize(runId, branchName);
   });
-  server.handle(getRun, async ({ runId, candidateId }) => {
+  server.handle(getRun, async ({ runId }) => {
     await ready;
-    return manager.detail(runId, candidateId);
+    return manager.detail(runId);
+  });
+  server.handle(getCandidate, async ({ runId, candidateId }) => {
+    await ready;
+    return manager.candidate(runId, candidateId);
+  });
+  server.handle(getSeries, async ({ runId, candidateIds, metrics }) => {
+    await ready;
+    return manager.series(runId, candidateIds, metrics);
+  });
+  server.handle(getSamples, async ({ runId, candidateIds }) => {
+    await ready;
+    return manager.samples(runId, candidateIds);
+  });
+  server.handle(getNotes, async ({ runId, before, limit }) => {
+    await ready;
+    return manager.notes(runId, before, limit);
   });
 
   server.addHook("agent.open.before", async ({ request }) => {
@@ -72,7 +95,7 @@ export default function contribute(server: PluginServerContext) {
     defineAgentTool({
       name: "autoresearch_start",
       description:
-        "Start an autoresearch run: agents propose and test changes against an evaluator command and keep what beats the baseline. Returns the run id; the person follows it on the Autoresearch screen.",
+        "Start an autoresearch run: agents propose and test changes against an evaluator command and keep what beats the baseline. The evaluator command should write metrics, and progress lines for anything that runs longer than a minute. See docs/autoresearch.md. Returns the run id; the person follows it on the Autoresearch screen.",
       input: RunConfigSchema.partial({ directory: true }),
       async execute(input, { agent, pimi }) {
         try {

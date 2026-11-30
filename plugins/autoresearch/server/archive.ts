@@ -3,10 +3,19 @@ import type { ArchiveRow } from "./prompts.js";
 
 export const ARCHIVE_CAP = 40;
 const TOP_SCORES = 20;
+const ROW_ITEMS = 8;
 
 function row(state: RunState, node: CandidateNode): ArchiveRow {
   const report = node.attempts.toReversed().find((attempt) => attempt.report)?.report ?? null;
+  const parent = node.parentId ? state.nodes[node.parentId] : undefined;
   return {
+    metrics: Object.entries(node.score?.metrics ?? {}).slice(0, ROW_ITEMS),
+    // Only what this candidate changed from its parent.
+    params: parent
+      ? Object.entries(node.params)
+          .filter(([key, value]) => parent.params[key] !== value)
+          .slice(0, ROW_ITEMS)
+      : [],
     id: node.id,
     parentId: node.parentId,
     status: node.status,
