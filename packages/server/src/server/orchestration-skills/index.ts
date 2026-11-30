@@ -10,7 +10,14 @@ import {
   type SkillsSaveResult as ControllerSaveResult,
   type SkillsSnapshot as ControllerSnapshot,
 } from "./internal/controller.js";
-import { type HostSkill, listHostSkills } from "./internal/host-skills.js";
+import {
+  type HostSkill,
+  type HostSkillSource,
+  listHostSkills,
+  readHostSkill,
+  type SkillHome,
+  writeHostSkill,
+} from "./internal/host-skills.js";
 import { resolveSkillTargets } from "./internal/paths.js";
 import { coerceSkillSelection, createSkillSelectionStore } from "./internal/selection-store.js";
 
@@ -30,6 +37,14 @@ export interface OrchestrationSkills {
     selection: AgentSkillSelection;
   }>;
   autoUpdate(): Promise<SkillsSnapshot>;
+  /** A skill the user keeps on this host, for the editor. */
+  readHostSkill(name: string): Promise<HostSkillSource>;
+  /** Saves a user skill into `homes` and removes it from the rest; no homes deletes it. */
+  writeHostSkill(input: {
+    name: string | null;
+    markdown: string;
+    homes: SkillHome[];
+  }): Promise<SkillsSnapshot>;
   /** Selected in settings and present on disk, so an agent that reads skills can load it. */
   isSkillAvailable(name: string): Promise<boolean>;
 }
@@ -56,6 +71,14 @@ export function createOrchestrationSkills(
       withHostSkills(controller.save({ ...selection, confirmedRemovals })),
     importLegacySelectionIfUnset: (selection) => controller.importLegacySelectionIfUnset(selection),
     autoUpdate: () => withHostSkills(controller.autoUpdate()),
+    readHostSkill: (name) => readHostSkill(resolveTargets(), name),
+    writeHostSkill: async (input) => {
+      // Pimi's own skills are rewritten by every update, so edits there would be lost.
+      const status = await controller.status();
+      const reserved = new Set([...status.available, ...status.installed]);
+      await writeHostSkill(resolveTargets(), { ...input, reserved });
+      return withHostSkills(controller.status());
+    },
     isSkillAvailable: async (name) => {
       const selection = coerceSkillSelection(configStore.get().skills?.selection);
       if (selection.mode === "custom" && !selection.skills.includes(name)) return false;

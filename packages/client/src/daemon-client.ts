@@ -187,6 +187,7 @@ import type {
   AgentSkillSelection,
   AgentSkillsStatus,
   AgentSkillsSaveResult,
+  SkillHome,
 } from "@pimi/protocol/messages";
 import type {
   AgentPermissionRequest,
@@ -6782,6 +6783,29 @@ export class DaemonClient {
         ...(confirmedRemovals ? { confirmedRemovals: [...confirmedRemovals] } : {}),
       },
       responseType: "agent.skills.save_selection.response",
+    });
+  }
+
+  async readHostSkill(
+    name: string,
+  ): Promise<{ name: string; markdown: string; homes: SkillHome[] }> {
+    const requestId = this.createRequestId();
+    return this.sendCorrelatedSessionRequest({
+      message: { type: "agent.skills.read.request", requestId, name },
+      responseType: "agent.skills.read.response",
+    });
+  }
+
+  /** Saves a skill into `homes` and removes it from the rest; empty `homes` deletes it. */
+  async writeHostSkill(input: {
+    name: string | null;
+    markdown: string;
+    homes: SkillHome[];
+  }): Promise<AgentSkillsStatus> {
+    const requestId = this.createRequestId();
+    return this.sendCorrelatedSessionRequest({
+      message: { type: "agent.skills.write.request", requestId, ...input },
+      responseType: "agent.skills.write.response",
     });
   }
 

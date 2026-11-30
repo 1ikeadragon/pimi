@@ -2644,7 +2644,8 @@ export class Session {
       type:
         | "agent.skills.get_status.response"
         | "agent.skills.reconcile.response"
-        | "agent.skills.uninstall.response",
+        | "agent.skills.uninstall.response"
+        | "agent.skills.write.response",
       requestId: string,
       operation: Promise<import("./orchestration-skills/index.js").SkillsSnapshot>,
     ) =>
@@ -2681,6 +2682,24 @@ export class Session {
             });
             return undefined;
           });
+      case "agent.skills.read.request":
+        return this.orchestrationSkills.readHostSkill(msg.name).then((skill) => {
+          this.emit({
+            type: "agent.skills.read.response",
+            payload: { requestId: msg.requestId, ...skill },
+          });
+          return undefined;
+        });
+      case "agent.skills.write.request":
+        return emitStatus(
+          "agent.skills.write.response",
+          msg.requestId,
+          this.orchestrationSkills.writeHostSkill({
+            name: msg.name,
+            markdown: msg.markdown,
+            homes: msg.homes,
+          }),
+        );
       case "agent.skills.import_legacy_selection.request":
         return this.orchestrationSkills
           .importLegacySelectionIfUnset(msg.selection)
