@@ -110,6 +110,17 @@ export class RunStore {
     return lines.slice(-limit).map((line) => NoteSchema.parse(JSON.parse(line)));
   }
 
+  /** All notes of a given kind, oldest first. Keeps human steering notes from being evicted. */
+  async readNotesByKind(runId: string, kind: Note["kind"]): Promise<Note[]> {
+    const lines = await this.noteLines(runId);
+    const matches: Note[] = [];
+    for (const line of lines) {
+      const note = NoteSchema.parse(JSON.parse(line));
+      if (note.kind === kind) matches.push(note);
+    }
+    return matches;
+  }
+
   /** Notes older than `before`, newest first. `at` is strictly increasing, so it is a safe cursor. */
   async pageNotes(
     runId: string,

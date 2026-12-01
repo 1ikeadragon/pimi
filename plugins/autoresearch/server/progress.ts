@@ -1,6 +1,7 @@
 import { mkdir, open, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
+import { displayNumber } from "../shared/number.js";
 import {
   CheckpointSchema,
   SampleSchema,
@@ -13,17 +14,17 @@ import {
 } from "../shared/contracts.js";
 
 const POLL_MS = 1000;
-const MAX_READ_BYTES = 256 * 1024;
-const MAX_LINE_BYTES = 64 * 1024;
+const MAX_READ_BYTES = 512 * 1024;
+const MAX_LINE_BYTES = 256 * 1024;
 const MAX_POINTS = 400;
 const MAX_NAMES = 64;
 const MAX_KEY_LENGTH = 64;
-const MAX_PARAM_TEXT = 200;
-const MAX_SAMPLE_TEXT = 4000;
-const MAX_SAMPLE_PROMPT = 1000;
+const MAX_PARAM_TEXT = 300;
+const MAX_SAMPLE_TEXT = 16000;
+const MAX_SAMPLE_PROMPT = 4000;
 const MAX_SAMPLE_NAME = 200;
-const MAX_SAMPLE_STEPS = 6;
-const MAX_SAMPLES_PER_STEP = 8;
+const MAX_SAMPLE_STEPS = 12;
+const MAX_SAMPLES_PER_STEP = 20;
 const MAX_CHECKPOINTS = 50;
 const MAX_MESSAGE = 200;
 const RECENT_METRICS = 4;
@@ -35,7 +36,7 @@ const PUBLISH_MS = 1000;
 const ProgressLineSchema = z.object({
   step: z.number().finite().optional(),
   totalSteps: z.number().finite().positive().optional(),
-  metrics: z.record(z.string(), z.number().finite()).optional(),
+  metrics: z.record(z.string(), z.number().finite().nullable()).optional(),
   params: z.record(z.string(), ScalarSchema).optional(),
   samples: z.array(SampleSchema).optional(),
   checkpoints: z.array(CheckpointSchema).optional(),
@@ -46,6 +47,33 @@ const ProgressLineSchema = z.object({
 
 export function clip(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
+
+/** Compact one-line trajectory per metric: start -> min/max -> end, so agents spot divergence or overfitting. */
+export function summarizeCurves(metrics: SeriesFile["metrics"], maxMetrics = 12): string {
+  const lines: string[] = [];
+  for (const [name, points] of Object.entries(metrics).slice(0, maxMetrics)) {
+    if (points.length === 0) continue;
+    const first = points[0]!;
+    const last = points.at(-1)!;
+    if (points.length === 1) {
+      lines.push(`- ${name}: ${displayNumber(first[1], 4)}@step ${first[0]}`);
+      continue;
+    }
+    let min = first;
+    let max = first;
+    for (const point of points) {
+      if (point[1] < min[1]) min = point;
+      if (point[1] > max[1]) max = point;
+    }
+    const fmt = (pt: readonly [number, number]) => `${displayNumber(pt[1], 4)}@${pt[0]}`;
+    const extrema: string[] = [];
+    if (min !== first && min !== last) extrema.push(`min ${fmt(min)}`);
+    if (max !== first && max !== last) extrema.push(`max ${fmt(max)}`);
+    const middle = extrema.length > 0 ? ` -> ${extrema.join(", ")}` : "";
+    lines.push(`- ${name}: ${fmt(first)}${middle} -> ${fmt(last)} (${points.length} pts)`);
+  }
+  return lines.join("\n");
 }
 
 /**
@@ -107,12 +135,9 @@ export class Collected {
       bucket.set(name, {
         name,
         text: clip(sample.text, MAX_SAMPLE_TEXT),
-        ...(sample.prompt === undefined ? {} : { prompt: clip(sample.prompt, MAX_SAMPLE_TEXT) }),
+        ...(sample.prompt === undefined ? {} : { prompt: clip(sample.prompt, MAX_SAMPLE_PROMPT) }),
         ...(at === null ? {} : { step: at }),
       });
-      if (sample.prompt !== undefined) {
-        bucket.get(name)!.prompt = clip(sample.prompt, MAX_SAMPLE_PROMPT);
-      }
     }
   }
 
@@ -349,14 +374,17 @@ export class ProgressTailer {
   }
 
   private apply(line: z.output<typeof ProgressLineSchema>): void {
-    // Only a line with metrics counts as a step; resource or message lines keep the current step.
-    const step = line.step ?? (line.metrics ? (this.step ?? 0) + 1 : this.step);
+    // Only a line with numeric metrics counts as a step; resource or message lines keep the current step.
+    const numericMetrics = Object.entries(line.metrics ?? {}).filter(
+      (entry): entry is [string, number] => entry[1] !== null,
+    );
+    const step = line.step ?? (numericMetrics.length > 0 ? (this.step ?? 0) + 1 : this.step);
     this.step = step;
     if (line.totalSteps !== undefined) this.totalSteps = line.totalSteps;
     if (line.message !== undefined) this.message = clip(line.message, MAX_MESSAGE);
     // A line with metrics always has a step here.
     if (step !== null) {
-      for (const [name, value] of Object.entries(line.metrics ?? {})) {
+      for (const [name, value] of numericMetrics) {
         let curve = this.curves.get(name);
         if (!curve) {
           if (name.length > MAX_KEY_LENGTH || this.curves.size >= MAX_NAMES) {

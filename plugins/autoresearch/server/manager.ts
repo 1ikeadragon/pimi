@@ -5,13 +5,16 @@ import type { PimiApi } from "@pimi/client";
 import {
   BASELINE_ID,
   MAX_LISTED_RUNS,
+  type CandidateNode,
   type EvalRecord,
+  type LiveEval,
   type Note,
   type RunConfig,
   type SeriesFile,
   type Sample,
   type RunState,
   type RunSummary,
+  type SteerConfig,
 } from "../shared/contracts.js";
 import { newNode, RunController } from "./controller.js";
 import {
@@ -21,6 +24,7 @@ import {
   gitSucceeds,
   repoRootOf,
   resolveCommit,
+  type CommitDiff,
 } from "./git.js";
 import { fingerprintDirectory } from "./evaluator.js";
 import type { LiveHub } from "./progress.js";
@@ -33,6 +37,35 @@ const COMMIT_IDENTITY = [
   "-c",
   "user.email=autoresearch@pimi.local",
 ];
+
+function applySteerConfig(config: RunConfig, patch: SteerConfig): void {
+  if (patch.generations !== undefined) config.generations = patch.generations;
+  if (patch.candidatesPerGeneration !== undefined) {
+    config.candidatesPerGeneration = patch.candidatesPerGeneration;
+  }
+  if (patch.parallelism !== undefined) config.parallelism = patch.parallelism;
+  if (patch.evalParallelism !== undefined) config.evalParallelism = patch.evalParallelism;
+  if (patch.attemptsPerCandidate !== undefined) {
+    config.attemptsPerCandidate = patch.attemptsPerCandidate;
+  }
+  if (patch.retryScored !== undefined) config.retryScored = patch.retryScored;
+  if (patch.minGain !== undefined) config.minGain = patch.minGain;
+  if (patch.noiseFactor !== undefined) config.noiseFactor = patch.noiseFactor;
+  if (patch.timeoutSec !== undefined) config.evaluator.timeoutSec = patch.timeoutSec;
+  if (patch.budget) applyBudgetPatch(config.budget, patch.budget);
+}
+
+function applyBudgetPatch(
+  budget: RunConfig["budget"],
+  patch: NonNullable<SteerConfig["budget"]>,
+): void {
+  if (patch.maxAgentTurns === null) delete budget.maxAgentTurns;
+  else if (patch.maxAgentTurns !== undefined) budget.maxAgentTurns = patch.maxAgentTurns;
+  if (patch.maxCostUsd === null) delete budget.maxCostUsd;
+  else if (patch.maxCostUsd !== undefined) budget.maxCostUsd = patch.maxCostUsd;
+  if (patch.maxMinutes === null) delete budget.maxMinutes;
+  else if (patch.maxMinutes !== undefined) budget.maxMinutes = patch.maxMinutes;
+}
 
 function slugOf(name: string): string {
   const slug = name
@@ -133,12 +166,12 @@ export class RunManager {
   async create(pimi: PimiApi, config: RunConfig): Promise<string> {
     const repoRoot = await repoRootOf(config.directory);
     const baselineSha = await resolveCommit(repoRoot, config.baseRef);
-    for (const input of config.inputs) {
+    for (const input of [...config.inputs, ...config.sharedPaths]) {
       try {
         await stat(path.join(repoRoot, input));
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-          throw new Error(`Input "${input}" does not exist in ${repoRoot}`, { cause: error });
+          throw new Error(`Path "${input}" does not exist in ${repoRoot}`, { cause: error });
         }
         throw error;
       }
@@ -195,10 +228,62 @@ export class RunManager {
 
   async resume(pimi: PimiApi, runId: string): Promise<void> {
     const state = this.stateOf(runId);
-    if (state.status !== "paused" && state.status !== "failed") {
-      throw new Error(`Run ${runId} is ${state.status}; only a paused or failed run resumes`);
+    const canContinueCompleted =
+      state.status === "completed" && state.generations.length < state.config.generations;
+    if (state.status !== "paused" && state.status !== "failed" && !canContinueCompleted) {
+      throw new Error(
+        `Run ${runId} is ${state.status}; only a paused, failed, or extended completed run resumes`,
+      );
     }
     await this.activate(pimi, state);
+  }
+
+  /** Appends human guidance, overrides incumbent, or live-tunes mutable run settings. */
+  async steer(
+    runId: string,
+    input: { guidance?: string; promoteCandidateId?: string; config?: SteerConfig },
+  ): Promise<void> {
+    const state = this.stateOf(runId);
+    const currentGen = state.generations.at(-1)?.n ?? null;
+    if (input.guidance) {
+      await this.store.appendNote(runId, {
+        at: Date.now(),
+        kind: "human",
+        text: input.guidance,
+        candidateId: null,
+        generation: currentGen,
+      });
+    }
+    if (input.promoteCandidateId) {
+      const target = this.nodeOf(state, input.promoteCandidateId);
+      if (!target.score || !target.sha) {
+        throw new Error(`Candidate ${input.promoteCandidateId} has no evaluated commit to promote`);
+      }
+      const previous = state.incumbentId;
+      state.incumbentId = target.id;
+      if (target.id !== BASELINE_ID) target.status = "promoted";
+      await this.store.appendNote(runId, {
+        at: Date.now() + 1,
+        kind: "promotion",
+        text: `User set current best to ${target.id} (was ${previous})`,
+        candidateId: target.id,
+        generation: currentGen,
+      });
+    }
+    if (input.config) {
+      applySteerConfig(state.config, input.config);
+      await this.store.appendNote(runId, {
+        at: Date.now() + 2,
+        kind: "system",
+        text: `User updated run settings: ${JSON.stringify(input.config)}`,
+        candidateId: null,
+        generation: currentGen,
+      });
+    }
+    state.updatedAt = Date.now();
+    await this.store.save(state);
+    this.controllers.get(runId)?.onSteered();
+    this.emit();
   }
 
   private async activate(pimi: PimiApi, state: RunState): Promise<void> {
@@ -265,16 +350,26 @@ export class RunManager {
     this.emit();
   }
 
-  /** One commit with the incumbent's tree on top of the baseline, on a new branch. Nothing is checked out. */
-  async finalize(runId: string, requested?: string): Promise<{ branch: string; sha: string }> {
+  /** One commit with the target candidate's tree on top of the baseline, on a new branch. Nothing is checked out. */
+  async finalize(
+    runId: string,
+    requested?: string,
+    candidateId?: string,
+  ): Promise<{ branch: string; sha: string }> {
     const state = this.stateOf(runId);
     if (this.controllers.has(runId)) throw new Error(`Run ${runId} is still running`);
-    const incumbent = state.nodes[state.incumbentId]!;
+    const targetId = candidateId ?? state.incumbentId;
+    const target = this.nodeOf(state, targetId);
     const baseline = state.nodes[BASELINE_ID]!;
-    if (state.incumbentId === BASELINE_ID || !incumbent.sha) {
-      throw new Error("No candidate beat the baseline, so there is nothing to finalize");
+    if (targetId === BASELINE_ID || !target.sha || !target.score) {
+      throw new Error(
+        candidateId
+          ? `Candidate ${candidateId} has no evaluated commit to finalize`
+          : "No candidate beat the baseline, so there is nothing to finalize",
+      );
     }
-    const branch = requested ?? `autoresearch/${slugOf(state.config.name)}-final`;
+    const defaultSuffix = candidateId ? candidateId : "final";
+    const branch = requested ?? `autoresearch/${slugOf(state.config.name)}-${defaultSuffix}`;
     if (!(await gitSucceeds(state.repoRoot, ["check-ref-format", `refs/heads/${branch}`]))) {
       throw new Error(`"${branch}" is not a valid branch name`);
     }
@@ -283,12 +378,29 @@ export class RunManager {
     ) {
       throw new Error(`Branch ${branch} already exists. Pick another name.`);
     }
-    const confidence = confidenceText(incumbent.confidence);
-    const message = `${state.config.goal}\n\nobjective: ${baseline.score!.mean} -> ${incumbent.score!.mean} (confidence ${confidence})`;
+    const chain: CandidateNode[] = [];
+    for (
+      let cursor: CandidateNode | undefined = target;
+      cursor && cursor.id !== BASELINE_ID;
+      cursor = cursor.parentId ? state.nodes[cursor.parentId] : undefined
+    ) {
+      chain.push(cursor);
+    }
+    const lineageLines = chain
+      .toReversed()
+      .map((node) => `- ${node.id}: ${node.hypothesis?.title ?? "(untitled)"}`);
+    const confidence = confidenceText(target.confidence);
+    const message = [
+      state.config.goal,
+      "",
+      `candidate: ${target.id}`,
+      `objective: ${baseline.score!.mean} -> ${target.score.mean} (confidence ${confidence})`,
+      ...(lineageLines.length > 0 ? ["", "Changes:", ...lineageLines] : []),
+    ].join("\n");
     const sha = await git(state.repoRoot, [
       ...COMMIT_IDENTITY,
       "commit-tree",
-      `${incumbent.sha}^{tree}`,
+      `${target.sha}^{tree}`,
       "-p",
       state.baselineSha,
       "-m",
@@ -296,6 +408,43 @@ export class RunManager {
     ]);
     await git(state.repoRoot, ["branch", branch, sha]);
     return { branch, sha };
+  }
+
+  /** Full diagnostic snapshot of one candidate for researcher, executor, and chat inspection tools. */
+  async inspectCandidate(
+    runId: string,
+    candidateId: string,
+  ): Promise<{
+    state: RunState;
+    node: CandidateNode;
+    evals: EvalRecord[];
+    diff: CommitDiff | null;
+    series: SeriesFile["metrics"];
+    live: LiveEval | null;
+  }> {
+    const state = this.stateOf(runId);
+    const resolvedId =
+      candidateId === "best" || candidateId === "incumbent" ? state.incumbentId : candidateId;
+    const node = this.nodeOf(state, resolvedId);
+    const evals = await this.store.readEvals(runId, resolvedId);
+    const diff =
+      node.sha && node.sha !== node.parentSha
+        ? await diffBetween(state.repoRoot, node.parentSha, node.sha)
+        : null;
+    const running = this.live.running(runId, resolvedId);
+    const liveEval =
+      this.live.ofRun(runId).find((entry) => entry.candidateId === resolvedId) ?? null;
+    let series: SeriesFile["metrics"] = {};
+    if (running) {
+      series = running.tailer.series();
+    } else {
+      const attempt = this.keptAttempt(node) ?? node.attempts.at(-1)?.n ?? null;
+      if (attempt !== null) {
+        const file = await this.store.readSeries(runId, resolvedId, attempt, 1);
+        series = file?.metrics ?? {};
+      }
+    }
+    return { state, node, evals, diff, series, live: liveEval };
   }
 
   async detail(runId: string): Promise<{ state: RunState }> {

@@ -1,9 +1,10 @@
 import { useRpc, useTopic } from "@pimi/plugin/client";
-import { Card, Loading, MetricCard } from "@pimi/plugin/client/ui";
+import { Card, Loading, MetricCard, useToast } from "@pimi/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
 import { Text, View } from "react-native";
-import { getCandidate, liveTopic, type CandidateNode } from "../shared/contracts.js";
+import { getCandidate, liveTopic, steerRun, type CandidateNode } from "../shared/contracts.js";
+import { ActionButton } from "./action-button.js";
 import {
   Attempts,
   Changes,
@@ -130,6 +131,8 @@ export function CandidateDetail(props: { candidateId: string }) {
   const { state, styles } = useLab();
   const node = state.nodes[props.candidateId];
   const load = useRpc(getCandidate);
+  const steer = useRpc(steerRun);
+  const toast = useToast();
   const query = useQuery({
     queryKey: ["autoresearch-candidate", state.id, props.candidateId, state.updatedAt],
     queryFn: () => load({ runId: state.id, candidateId: props.candidateId }),
@@ -141,8 +144,16 @@ export function CandidateDetail(props: { candidateId: string }) {
     () => (node && query.data ? keptEval(node, query.data.evals) : undefined),
     [node, query.data],
   );
+  const promote = useCallback(() => {
+    steer({ runId: state.id, promoteCandidateId: props.candidateId }).then(
+      () => toast.show(`Current best set to ${props.candidateId}`, { variant: "success" }),
+      (failure: unknown) =>
+        toast.error(failure instanceof Error ? failure.message : String(failure)),
+    );
+  }, [steer, state.id, props.candidateId, toast]);
   if (!node) return <Text style={styles.muted}>This candidate no longer exists.</Text>;
   const evaluating = node.status === "running" && node.phase === "evaluating";
+  const canPromote = node.id !== state.incumbentId && node.score !== null && node.sha !== null;
   return (
     <View style={styles.stack12}>
       <View style={styles.stack8}>
@@ -152,6 +163,9 @@ export function CandidateDetail(props: { candidateId: string }) {
           <OpenChatButton agentId={node.agentId} />
           {node.branch ? (
             <CopyButton label="Copy branch" text={node.branch} styles={styles} />
+          ) : null}
+          {canPromote ? (
+            <ActionButton label="Set as best" styles={styles} onPress={promote} />
           ) : null}
         </View>
       </View>

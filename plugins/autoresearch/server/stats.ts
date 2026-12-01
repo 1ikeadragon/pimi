@@ -1,4 +1,5 @@
-import type { RunConfig, Score } from "../shared/contracts.js";
+import type { MetricConstraint, RunConfig, Score } from "../shared/contracts.js";
+import { displayNumber } from "../shared/number.js";
 
 /** `repeatMetrics[i]` holds the metrics repeat i reported. Each metric is averaged over the repeats that reported it. */
 export function scoreOf(values: number[], repeatMetrics: Record<string, number>[]): Score {
@@ -42,20 +43,46 @@ export interface Comparison {
 
 /**
  * A candidate beats the incumbent only when its gain clears both the absolute floor and
- * `noiseFactor` times the larger of the two standard deviations. Equal never promotes.
+ * `noiseFactor` times the larger of the incumbent's and candidate's standard deviations.
+ * Equal never promotes.
  */
-export function compare(
-  config: RunConfig,
-  baseline: Score,
-  incumbent: Score,
-  candidate: Score,
-): Comparison {
+export function compare(config: RunConfig, incumbent: Score, candidate: Score): Comparison {
   const gain = signedGain(config.evaluator.direction, candidate, incumbent);
-  const noise = Math.max(baseline.stdev, incumbent.stdev);
+  const noise = Math.max(incumbent.stdev, candidate.stdev);
   return {
     gain,
     noise,
     confidence: noise > 0 ? gain / noise : null,
     promote: gain > config.minGain && gain > config.noiseFactor * noise,
   };
+}
+
+function satisfies(actual: number, op: MetricConstraint["op"], bound: number): boolean {
+  switch (op) {
+    case "<=":
+      return actual <= bound;
+    case ">=":
+      return actual >= bound;
+    case "<":
+      return actual < bound;
+    case ">":
+      return actual > bound;
+  }
+}
+
+/** Returns a human-readable reason for the first violated constraint, or null when all pass. */
+export function firstConstraintViolation(
+  constraints: readonly MetricConstraint[],
+  metrics: Readonly<Record<string, number>>,
+): string | null {
+  for (const constraint of constraints) {
+    const actual = metrics[constraint.metric];
+    if (actual === undefined) {
+      return `Constraint failed: metric "${constraint.metric}" was not reported (must be ${constraint.op} ${constraint.value})`;
+    }
+    if (!satisfies(actual, constraint.op, constraint.value)) {
+      return `Constraint failed: ${constraint.metric} is ${displayNumber(actual, 4)} (must be ${constraint.op} ${constraint.value})`;
+    }
+  }
+  return null;
 }

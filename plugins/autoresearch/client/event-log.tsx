@@ -13,6 +13,7 @@ import type { Styles } from "./styles.js";
 const PAGE = 100;
 const FILTERS = [
   { label: "All", value: "all" },
+  { label: "Human", value: "human" },
   { label: "Researcher", value: "researcher" },
   { label: "Executor", value: "executor" },
   { label: "Evaluation", value: "evaluation" },

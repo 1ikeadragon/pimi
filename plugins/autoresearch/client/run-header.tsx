@@ -25,19 +25,24 @@ function RunActionButton(props: {
 }
 
 function RunControls(props: {
-  status: RunState["status"];
+  state: RunState;
   styles: Styles;
   onAction(label: string, action: () => Promise<unknown>): void;
-  runId: string;
+  onSteer(): void;
   onFinalize(): void;
   onDelete(): void;
 }) {
-  const { status, styles, runId } = props;
+  const { state, styles } = props;
+  const { status, id: runId } = state;
   const pause = useRpc(pauseRun);
   const resume = useRpc(resumeRun);
   const stop = useRpc(stopRun);
   const running = status === "running";
   const finished = status === "stopped" || status === "completed" || status === "failed";
+  const canResume =
+    status === "paused" ||
+    status === "failed" ||
+    (status === "completed" && state.generations.length < state.config.generations);
   return (
     <View style={styles.row}>
       {running ? (
@@ -49,7 +54,7 @@ function RunControls(props: {
           onAction={props.onAction}
         />
       ) : null}
-      {status === "paused" || status === "failed" ? (
+      {canResume ? (
         <RunActionButton
           label="Resume"
           styles={styles}
@@ -57,6 +62,9 @@ function RunControls(props: {
           rpc={resume}
           onAction={props.onAction}
         />
+      ) : null}
+      {status !== "stopped" ? (
+        <ActionButton label="Steer" styles={styles} onPress={props.onSteer} />
       ) : null}
       {running || status === "paused" ? (
         <RunActionButton
@@ -84,6 +92,7 @@ export function RunHeader(props: {
   styles: Styles;
   onBack(): void;
   onAction(label: string, action: () => Promise<unknown>): void;
+  onSteer(): void;
   onFinalize(): void;
   onDelete(): void;
 }) {
@@ -114,10 +123,10 @@ export function RunHeader(props: {
           : ""}
       </Text>
       <RunControls
-        status={state.status}
+        state={state}
         styles={styles}
-        runId={state.id}
         onAction={props.onAction}
+        onSteer={props.onSteer}
         onFinalize={props.onFinalize}
         onDelete={props.onDelete}
       />

@@ -1,6 +1,7 @@
 import { Modal, SettingsInput } from "@pimi/plugin/client/ui";
 import { useCallback, useRef } from "react";
 import { Text } from "react-native";
+import type { RunConfig, SteerConfig } from "../shared/contracts.js";
 import { ActionButton } from "./action-button.js";
 import type { Styles } from "./styles.js";
 
@@ -28,30 +29,119 @@ export function FinalizeModal(props: {
   open: boolean;
   styles: Styles;
   onOpenChange(open: boolean): void;
-  onConfirm(branchName: string | undefined): void;
+  onConfirm(branchName: string | undefined, candidateId: string | undefined): void;
 }) {
   const branchName = useRef("");
+  const candidateId = useRef("");
   const { onConfirm } = props;
-  const onChangeText = useCallback((text: string) => {
+  const onBranchChange = useCallback((text: string) => {
     branchName.current = text;
   }, []);
+  const onCandidateChange = useCallback((text: string) => {
+    candidateId.current = text;
+  }, []);
   const onCreate = useCallback(
-    () => onConfirm(branchName.current.trim() || undefined),
+    () =>
+      onConfirm(branchName.current.trim() || undefined, candidateId.current.trim() || undefined),
     [onConfirm],
   );
   return (
     <Modal title="Finalize" open={props.open} onOpenChange={props.onOpenChange}>
       <Modal.Content>
         <Text style={props.styles.body}>
-          Creates a branch with one commit: the best candidate on top of the baseline. Your checkout
-          is not touched.
+          Creates a branch with one commit: the chosen candidate (default: current best) on top of
+          the baseline. Your checkout is not touched.
         </Text>
         <SettingsInput
           label="Branch name"
           hint="Empty uses autoresearch/<name>-final"
-          onChangeText={onChangeText}
+          onChangeText={onBranchChange}
+        />
+        <SettingsInput
+          label="Candidate id"
+          hint="Empty uses the current best"
+          onChangeText={onCandidateChange}
         />
         <ActionButton label="Create branch" styles={props.styles} onPress={onCreate} />
+      </Modal.Content>
+    </Modal>
+  );
+}
+
+export function SteerModal(props: {
+  config: RunConfig;
+  open: boolean;
+  styles: Styles;
+  onOpenChange(open: boolean): void;
+  onConfirm(input: { guidance?: string; config?: SteerConfig }): void;
+}) {
+  const guidance = useRef("");
+  const generations = useRef(String(props.config.generations));
+  const evalParallelism = useRef(String(props.config.evalParallelism));
+  const timeoutSec = useRef(String(props.config.evaluator.timeoutSec));
+  const { config, onConfirm } = props;
+  const onGuidance = useCallback((text: string) => {
+    guidance.current = text;
+  }, []);
+  const onGenerations = useCallback((text: string) => {
+    generations.current = text;
+  }, []);
+  const onEvalParallelism = useCallback((text: string) => {
+    evalParallelism.current = text;
+  }, []);
+  const onTimeout = useCallback((text: string) => {
+    timeoutSec.current = text;
+  }, []);
+  const onApply = useCallback(() => {
+    const patch: SteerConfig = {};
+    const gen = Number(generations.current.trim());
+    if (Number.isInteger(gen) && gen >= 1 && gen !== config.generations) {
+      patch.generations = gen;
+    }
+    const evalP = Number(evalParallelism.current.trim());
+    if (Number.isInteger(evalP) && evalP >= 1 && evalP !== config.evalParallelism) {
+      patch.evalParallelism = evalP;
+    }
+    const timeout = Number(timeoutSec.current.trim());
+    if (Number.isInteger(timeout) && timeout >= 1 && timeout !== config.evaluator.timeoutSec) {
+      patch.timeoutSec = timeout;
+    }
+    const text = guidance.current.trim();
+    onConfirm({
+      guidance: text || undefined,
+      config: Object.keys(patch).length > 0 ? patch : undefined,
+    });
+    guidance.current = "";
+  }, [config.generations, config.evalParallelism, config.evaluator.timeoutSec, onConfirm]);
+
+  return (
+    <Modal title="Steer run" open={props.open} onOpenChange={props.onOpenChange}>
+      <Modal.Content>
+        <Text style={props.styles.body}>
+          Send pinned guidance to the researcher for upcoming generations, or adjust limits without
+          restarting the run.
+        </Text>
+        <SettingsInput
+          label="Guidance for researcher"
+          hint="Pinned at the top of the researcher prompt on every future generation"
+          onChangeText={onGuidance}
+        />
+        <SettingsInput
+          label="Generations"
+          initialValue={String(config.generations)}
+          onChangeText={onGenerations}
+        />
+        <SettingsInput
+          label="Parallel evaluations"
+          initialValue={String(config.evalParallelism)}
+          onChangeText={onEvalParallelism}
+        />
+        <SettingsInput
+          label="Timeout (seconds)"
+          initialValue={String(config.evaluator.timeoutSec)}
+          onChangeText={onTimeout}
+        />
+        <ActionButton label="Apply" styles={props.styles} onPress={onApply} />
       </Modal.Content>
     </Modal>
   );

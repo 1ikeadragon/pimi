@@ -21,6 +21,13 @@ const RepoPathSchema = z
     "Use a path inside the repository",
   );
 
+export const ConstraintSchema = z.object({
+  metric: z.string().trim().min(1),
+  op: z.enum(["<=", ">=", "<", ">"]),
+  value: z.number().finite(),
+});
+export type MetricConstraint = z.infer<typeof ConstraintSchema>;
+
 export const RunConfigSchema = z.object({
   name: z.string().trim().min(1).max(80),
   /** Git repository root, or any path inside it. */
@@ -33,13 +40,17 @@ export const RunConfigSchema = z.object({
     /** Repo-relative files or folders the evaluator needs. Copied out of the baseline commit. */
     files: z.array(RepoPathSchema).default([]),
     direction: z.enum(["maximize", "minimize"]),
-    repeats: z.number().int().min(1).max(20).default(3),
-    timeoutSec: z.number().int().min(1).default(600),
+    repeats: z.number().int().min(1).max(20).default(1),
+    timeoutSec: z.number().int().min(1).default(3600),
   }),
   /** Repo-relative path prefixes a candidate must not change. Evaluator files are added. */
   protectedPaths: z.array(RepoPathSchema).default([]),
-  /** Untracked or ignored repo-relative paths copied into every worktree and never committed. */
+  /** Untracked or ignored repo-relative paths copied fresh into every worktree and never committed. */
   inputs: z.array(RepoPathSchema).default([]),
+  /** Untracked or ignored repo-relative paths symlinked into every worktree without copying (datasets, weights, venvs). */
+  sharedPaths: z.array(RepoPathSchema).default([]),
+  /** Hard metric guardrails. An attempt violating any constraint is marked invalid while keeping its metrics and curves. */
+  constraints: z.array(ConstraintSchema).default([]),
   checks: z
     .array(z.object({ name: z.string().trim().min(1), command: z.string().trim().min(1) }))
     .default([]),
@@ -48,7 +59,11 @@ export const RunConfigSchema = z.object({
   generations: z.number().int().min(1).default(5),
   candidatesPerGeneration: z.number().int().min(1).default(3),
   parallelism: z.number().int().min(1).default(2),
+  /** Concurrent evaluations allowed across workers. Defaults to 1 to avoid GPU OOM and benchmark contention. */
+  evalParallelism: z.number().int().min(1).default(1),
   attemptsPerCandidate: z.number().int().min(1).default(3),
+  /** When true, an executor retries even after a clean valid evaluation scores worse than its parent. Crashes and check failures always retry up to attemptsPerCandidate. */
+  retryScored: z.boolean().default(false),
   minGain: z.number().min(0).default(0),
   noiseFactor: z.number().min(0).default(2),
   budget: z
@@ -258,7 +273,7 @@ export const runsTopic = defineTopic({
 
 export const NoteSchema = z.object({
   at: z.number(),
-  kind: z.enum(["researcher", "executor", "evaluation", "promotion", "system", "budget"]),
+  kind: z.enum(["human", "researcher", "executor", "evaluation", "promotion", "system", "budget"]),
   text: z.string(),
   candidateId: z.string().nullable(),
   generation: z.number().nullable(),
@@ -342,9 +357,43 @@ export const pauseRun = defineRpc({ name: "autoresearch.run.pause", input: runId
 export const resumeRun = defineRpc({ name: "autoresearch.run.resume", input: runId, output: ok });
 export const stopRun = defineRpc({ name: "autoresearch.run.stop", input: runId, output: ok });
 export const deleteRun = defineRpc({ name: "autoresearch.run.delete", input: runId, output: ok });
+export const SteerConfigSchema = z.object({
+  generations: z.number().int().min(1).optional(),
+  candidatesPerGeneration: z.number().int().min(1).optional(),
+  parallelism: z.number().int().min(1).optional(),
+  evalParallelism: z.number().int().min(1).optional(),
+  attemptsPerCandidate: z.number().int().min(1).optional(),
+  retryScored: z.boolean().optional(),
+  minGain: z.number().min(0).optional(),
+  noiseFactor: z.number().min(0).optional(),
+  timeoutSec: z.number().int().min(1).optional(),
+  budget: z
+    .object({
+      maxAgentTurns: z.number().int().min(1).nullable().optional(),
+      maxCostUsd: z.number().positive().nullable().optional(),
+      maxMinutes: z.number().int().min(1).nullable().optional(),
+    })
+    .optional(),
+});
+export type SteerConfig = z.infer<typeof SteerConfigSchema>;
+
+export const steerRun = defineRpc({
+  name: "autoresearch.run.steer",
+  input: z.object({
+    runId: z.string(),
+    guidance: z.string().trim().min(1).optional(),
+    promoteCandidateId: z.string().trim().min(1).optional(),
+    config: SteerConfigSchema.optional(),
+  }),
+  output: ok,
+});
 export const finalizeRun = defineRpc({
   name: "autoresearch.finalize.request",
-  input: z.object({ runId: z.string(), branchName: z.string().trim().min(1).optional() }),
+  input: z.object({
+    runId: z.string(),
+    branchName: z.string().trim().min(1).optional(),
+    candidateId: z.string().trim().min(1).optional(),
+  }),
   output: z.object({ branch: z.string(), sha: z.string() }),
 });
 const SeriesPointsSchema = z.array(z.tuple([z.number(), z.number()]));

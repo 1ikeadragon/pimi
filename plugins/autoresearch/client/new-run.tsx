@@ -4,11 +4,17 @@ import {
   SettingsInput,
   SettingsSection,
   SettingsSelect,
+  SettingsSwitch,
   useToast,
 } from "@pimi/plugin/client/ui";
 import { useCallback, useRef, useState, type RefObject } from "react";
 import { Text, View } from "react-native";
-import { RunConfigSchema, createRun, type RunConfig } from "../shared/contracts.js";
+import {
+  RunConfigSchema,
+  createRun,
+  type MetricConstraint,
+  type RunConfig,
+} from "../shared/contracts.js";
 import { ActionButton } from "./action-button.js";
 import type { Styles } from "./styles.js";
 
@@ -23,12 +29,15 @@ type FieldName =
   | "timeoutSec"
   | "protectedPaths"
   | "inputs"
+  | "sharedPaths"
+  | "constraints"
   | "checks"
   | "researcher"
   | "executor"
   | "generations"
   | "candidatesPerGeneration"
   | "parallelism"
+  | "evalParallelism"
   | "attemptsPerCandidate"
   | "minGain"
   | "noiseFactor"
@@ -45,16 +54,19 @@ const EMPTY: Draft = {
   goal: "",
   command: "",
   files: "",
-  repeats: "3",
-  timeoutSec: "600",
+  repeats: "1",
+  timeoutSec: "3600",
   protectedPaths: "",
   inputs: "",
+  sharedPaths: "",
+  constraints: "",
   checks: "",
   researcher: "",
   executor: "",
   generations: "5",
   candidatesPerGeneration: "3",
   parallelism: "2",
+  evalParallelism: "1",
   attemptsPerCandidate: "3",
   minGain: "0",
   noiseFactor: "2",
@@ -62,6 +74,37 @@ const EMPTY: Draft = {
   maxCostUsd: "",
   maxMinutes: "",
 };
+
+function formatConstraints(constraints: readonly MetricConstraint[]): string {
+  return constraints.map((c) => `${c.metric} ${c.op} ${c.value}`).join(", ");
+}
+
+const CONSTRAINT_PATTERN = /^(\S+)\s*(<=|>=|<|>)\s*(-?\d+(?:\.\d+)?(?:e[+-]?\d+)?)$/i;
+
+function parseConstraints(
+  text: string,
+): { ok: true; items: MetricConstraint[] } | { ok: false; error: string } {
+  const items: MetricConstraint[] = [];
+  for (const raw of list(text)) {
+    const match = CONSTRAINT_PATTERN.exec(raw);
+    if (!match) {
+      return {
+        ok: false,
+        error: `Invalid constraint "${raw}". Use format "metric <= value" (operators: <=, >=, <, >).`,
+      };
+    }
+    const value = Number(match[3]);
+    if (!Number.isFinite(value)) {
+      return { ok: false, error: `Invalid number in constraint "${raw}".` };
+    }
+    items.push({
+      metric: match[1]!,
+      op: match[2] as MetricConstraint["op"],
+      value,
+    });
+  }
+  return { ok: true, items };
+}
 
 /** The form fields of an existing run, so a copy starts from the same settings. */
 function draftFrom(config: RunConfig): Draft {
@@ -77,12 +120,15 @@ function draftFrom(config: RunConfig): Draft {
     timeoutSec: String(config.evaluator.timeoutSec),
     protectedPaths: config.protectedPaths.join(", "),
     inputs: config.inputs.join(", "),
+    sharedPaths: config.sharedPaths.join(", "),
+    constraints: formatConstraints(config.constraints),
     checks: config.checks.map((check) => check.command).join(" ;; "),
     researcher: config.researcher.provider,
     executor: config.executor.provider,
     generations: String(config.generations),
     candidatesPerGeneration: String(config.candidatesPerGeneration),
     parallelism: String(config.parallelism),
+    evalParallelism: String(config.evalParallelism),
     attemptsPerCandidate: String(config.attemptsPerCandidate),
     minGain: String(config.minGain),
     noiseFactor: String(config.noiseFactor),
@@ -104,7 +150,12 @@ function optionalNumber(text: string): number | undefined {
   return text.trim() === "" ? undefined : Number(text);
 }
 
-function buildConfig(draft: Draft, direction: "maximize" | "minimize") {
+function buildConfig(
+  draft: Draft,
+  direction: "maximize" | "minimize",
+  constraints: MetricConstraint[],
+  retryScored: boolean,
+) {
   return {
     name: draft.name,
     directory: draft.directory,
@@ -119,13 +170,17 @@ function buildConfig(draft: Draft, direction: "maximize" | "minimize") {
     },
     protectedPaths: list(draft.protectedPaths),
     inputs: list(draft.inputs),
+    sharedPaths: list(draft.sharedPaths),
+    constraints,
     checks: list(draft.checks, ";;").map((command) => ({ name: command, command })),
     researcher: { provider: draft.researcher },
     executor: { provider: draft.executor },
     generations: optionalNumber(draft.generations),
     candidatesPerGeneration: optionalNumber(draft.candidatesPerGeneration),
     parallelism: optionalNumber(draft.parallelism),
+    evalParallelism: optionalNumber(draft.evalParallelism),
     attemptsPerCandidate: optionalNumber(draft.attemptsPerCandidate),
+    retryScored,
     minGain: optionalNumber(draft.minGain),
     noiseFactor: optionalNumber(draft.noiseFactor),
     budget: {
@@ -183,6 +238,7 @@ export function NewRun(props: {
   const [direction, setDirection] = useState<"maximize" | "minimize">(
     props.initial?.evaluator.direction ?? "maximize",
   );
+  const [retryScored, setRetryScored] = useState<boolean>(props.initial?.retryScored ?? false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -193,7 +249,14 @@ export function NewRun(props: {
 
   const { onCreated } = props;
   const submit = useCallback(async () => {
-    const parsed = RunConfigSchema.safeParse(buildConfig(draft.current, direction));
+    const parsedConstraints = parseConstraints(draft.current.constraints);
+    if (!parsedConstraints.ok) {
+      setError(parsedConstraints.error);
+      return;
+    }
+    const parsed = RunConfigSchema.safeParse(
+      buildConfig(draft.current, direction, parsedConstraints.items, retryScored),
+    );
     if (!parsed.success) {
       const issue = parsed.error.issues[0]!;
       setError(`${issue.path.join(".") || "config"}: ${issue.message}`);
@@ -210,7 +273,7 @@ export function NewRun(props: {
     } finally {
       setBusy(false);
     }
-  }, [create, direction, onCreated, toast]);
+  }, [create, direction, retryScored, onCreated, toast]);
   const start = useCallback(() => void submit(), [submit]);
 
   return (
@@ -263,7 +326,7 @@ export function NewRun(props: {
             draft={draft}
             name="repeats"
             label="Repeats"
-            hint="Evaluations per candidate; used for the noise estimate"
+            hint="1 for deterministic or expensive runs; 3+ to measure variance and gate promotion by noise"
           />
           <Field draft={draft} name="timeoutSec" label="Timeout (seconds)" />
         </SettingsCard>
@@ -278,9 +341,21 @@ export function NewRun(props: {
           />
           <Field
             draft={draft}
+            name="sharedPaths"
+            label="Shared paths"
+            hint="Comma-separated untracked paths symlinked without copying (datasets, weights, venvs)"
+          />
+          <Field
+            draft={draft}
             name="inputs"
             label="Inputs"
-            hint="Comma-separated untracked paths copied into every worktree"
+            hint="Comma-separated untracked paths copied fresh into every worktree"
+          />
+          <Field
+            draft={draft}
+            name="constraints"
+            label="Metric constraints"
+            hint="Comma-separated guardrails, e.g. vram_gb <= 80, mmlu >= 0.7"
           />
           <Field
             draft={draft}
@@ -309,7 +384,18 @@ export function NewRun(props: {
           <Field draft={draft} name="generations" label="Generations" />
           <Field draft={draft} name="candidatesPerGeneration" label="Candidates per generation" />
           <Field draft={draft} name="parallelism" label="Parallel candidates" />
+          <Field
+            draft={draft}
+            name="evalParallelism"
+            label="Parallel evaluations"
+            hint="Concurrent evaluations (sets PIMI_SLOT=0..N-1). Use 1 for a single GPU or CPU benchmarks"
+          />
           <Field draft={draft} name="attemptsPerCandidate" label="Attempts per candidate" />
+          <SettingsSwitch
+            label="Retry valid misses"
+            value={retryScored}
+            onValueChange={setRetryScored}
+          />
         </SettingsCard>
       </SettingsSection>
       <SettingsSection title="Promotion and budget">
