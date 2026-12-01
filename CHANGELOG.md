@@ -2,6 +2,11 @@
 
 [Upstream release history and contributor credits](https://github.com/1ikeadragon/pimi/blob/9eb9f9e9fe879845e4c398b066ef03a60ecc74d9/CHANGELOG.md#0153---2026-11-06)
 
+## 0.17.92 - 2026-12-02
+
+- Make Spaces canvas navigation fluid on macOS trackpads without switching to the Hand tool: plain empty-canvas drag (including three-finger trackpad drag) pans directly in Select mode while `Shift`/`Cmd`/`Ctrl`+drag starts marquee multi-selection, two-finger scroll/pinch pans and zooms across the entire Spaces view (including over floating overlays), and `overscroll-behavior: none` prevents macOS horizontal swipe-back hijacking.
+- Fix the Import Session sheet's `Load more` button to check only the selected provider when a provider filter is active instead of showing a no-op button driven by other providers.
+
 ## 0.17.91 - 2026-12-02
 
 - Fix OpenCode v2 `/compact`: report post-compaction context tokens from the compaction summary instead of wiping the context ring to empty / `No context data`, surface failed compactions as errors instead of falsely showing `"Context compacted"`, clear dangling `"Compacting..."` markers on turn end, preserve `trigger` and `preTokens`, and initialize the durable sequence cursor on reopened sessions so `/compact` waits for compaction completion.
