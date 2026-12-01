@@ -2,6 +2,12 @@
 
 [Upstream release history and contributor credits](https://github.com/1ikeadragon/pimi/blob/9eb9f9e9fe879845e4c398b066ef03a60ecc74d9/CHANGELOG.md#0153---2026-11-06)
 
+## 0.17.91 - 2026-12-02
+
+- Fix OpenCode v2 `/compact`: report post-compaction context tokens from the compaction summary instead of wiping the context ring to empty / `No context data`, surface failed compactions as errors instead of falsely showing `"Context compacted"`, clear dangling `"Compacting..."` markers on turn end, preserve `trigger` and `preTokens`, and initialize the durable sequence cursor on reopened sessions so `/compact` waits for compaction completion.
+- Render plugin sidebar items (including Autoresearch) as rail icons with tooltips, active highlights, status dots, and popover anchors when the sidebar is unpinned.
+- Persist global Back and Forward navigation history in a root-tracked Zustand store across Chat, Review, Spaces, Autoresearch, Tasks, Library, and IDE transitions.
+
 ## 0.17.90 - 2026-12-02
 
 - Upgrade Spaces canvas coupling, decoupling, and interaction smoothness: add draggable connector endpoint handles (filled = coupled, hollow = free) with live magnetic shape snapping and seamless cross-frame coupling, one-click Unlink (`U`) and Detach (`⇧⌘G`) controls, 4-corner shape resize handles, Shift-constrained drawing/resizing, alignment snap guides, marquee box + Shift multi-select, `⌘D` / `Alt+drag` duplication, GPU `translate3d` pan/zoom/drag with `requestAnimationFrame` batching, and live background sync.
