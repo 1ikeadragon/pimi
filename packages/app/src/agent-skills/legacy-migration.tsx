@@ -26,13 +26,20 @@ export async function migrateLegacyAgentSkillsSelection(
 
 // COMPAT(desktopSkillSelectionMigration): added in v0.4.0; remove after 2027-02-16.
 export function LegacyAgentSkillsMigration() {
-  const connectedManagedHosts = useSessionStore((state) =>
-    Object.entries(state.sessions)
-      .filter(([, session]) => session.serverInfo?.desktopManaged === true)
-      .map(([serverId]) => serverId)
-      .sort()
-      .join(","),
-  );
+  const connectedManagedHosts = useSessionStore((state) => {
+    let first = "";
+    let extra: string[] | null = null;
+    for (const [serverId, session] of Object.entries(state.sessions)) {
+      if (session.serverInfo?.desktopManaged !== true) continue;
+      if (!first) {
+        first = serverId;
+      } else {
+        extra ??= [first];
+        extra.push(serverId);
+      }
+    }
+    return extra ? extra.sort().join(",") : first;
+  });
   useEffect(() => {
     if (!shouldUseDesktopDaemon() || !connectedManagedHosts) return;
     async function migrate(): Promise<void> {

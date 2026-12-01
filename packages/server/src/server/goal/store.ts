@@ -73,11 +73,8 @@ export class GoalStore {
     } catch {
       return [];
     }
-    const goals: GoalState[] = [];
-    for (const entry of entries) {
-      const state = await this.load(entry);
-      if (state) goals.push(state);
-    }
+    const loaded = await Promise.all(entries.map((entry) => this.load(entry)));
+    const goals = loaded.filter((state): state is GoalState => state !== null);
     return goals.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   }
 

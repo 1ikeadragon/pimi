@@ -5,7 +5,6 @@
 // blob: or data: images.
 
 export const PAD = 28;
-export const COLORS = ["ink", "red", "blue", "green", "amber", "pink"];
 export const SHAPES = new Set(["rect", "ellipse", "diamond"]);
 export const STROKES = new Set(["pen", "arrow", "line"]);
 export const FONT_SIZE = 16;
@@ -26,12 +25,24 @@ const PRINT = {
 const MAX_IMAGE_SIDE = 2048;
 
 let measure;
+let cachedFont = "";
+let measuredFont = "";
+const wrapCache = new Map();
+const MAX_WRAP_CACHE = 400;
+
 function font() {
-  return `${FONT_SIZE}px ${getComputedStyle(document.body).fontFamily}`;
+  if (!cachedFont) {
+    cachedFont = `${FONT_SIZE}px ${getComputedStyle(document.body).fontFamily}`;
+  }
+  return cachedFont;
 }
 function textWidth(text) {
   measure ??= document.createElement("canvas").getContext("2d");
-  measure.font = font();
+  const currentFont = font();
+  if (measuredFont !== currentFont) {
+    measure.font = currentFont;
+    measuredFont = currentFont;
+  }
   return measure.measureText(text).width;
 }
 
@@ -46,6 +57,9 @@ export function textBox(text) {
 
 /** Breaks a label into lines that fit `width`, keeping the author's newlines. */
 function wrap(text, width) {
+  const key = `${Math.round(width)}\0${text}`;
+  const cached = wrapCache.get(key);
+  if (cached) return cached;
   const lines = [];
   for (const paragraph of text.split("\n")) {
     let line = "";
@@ -58,6 +72,8 @@ function wrap(text, width) {
     }
     lines.push(line.trimEnd());
   }
+  if (wrapCache.size >= MAX_WRAP_CACHE) wrapCache.clear();
+  wrapCache.set(key, lines);
   return lines;
 }
 
@@ -71,20 +87,31 @@ function center(element) {
   return { x: element.x + element.w / 2, y: element.y + element.h / 2 };
 }
 
-// Where the ray from a shape's centre toward `toward` leaves its outline.
-function edge(shape, toward) {
+// Parametric distance `t` along the ray from `shape`'s centre to `toward` where it exits the outline.
+function rayExitT(shape, toward) {
   const c = center(shape);
   const dx = toward.x - c.x;
   const dy = toward.y - c.y;
   const hw = Math.max(shape.w / 2, 1);
   const hh = Math.max(shape.h / 2, 1);
-  if (!dx && !dy) return c;
-  let t;
-  if (shape.type === "ellipse") t = 1 / Math.hypot(dx / hw, dy / hh);
-  else if (shape.type === "diamond") t = 1 / (Math.abs(dx) / hw + Math.abs(dy) / hh);
-  else t = Math.min(dx ? hw / Math.abs(dx) : Infinity, dy ? hh / Math.abs(dy) : Infinity);
-  const gap = ARROW_GAP / Math.hypot(dx, dy);
-  return { x: c.x + dx * (t + gap), y: c.y + dy * (t + gap) };
+  if (!dx && !dy) return 0;
+  if (shape.type === "ellipse") return 1 / Math.hypot(dx / hw, dy / hh);
+  if (shape.type === "diamond") return 1 / (Math.abs(dx) / hw + Math.abs(dy) / hh);
+  return Math.min(dx ? hw / Math.abs(dx) : Infinity, dy ? hh / Math.abs(dy) : Infinity);
+}
+
+// Where the ray from a shape's centre toward `toward` leaves its outline, clamped so closely
+// placed or overlapping shapes never invert the connector direction.
+function edge(shape, toward, maxT = 0.96) {
+  const c = center(shape);
+  const dx = toward.x - c.x;
+  const dy = toward.y - c.y;
+  const dist = Math.hypot(dx, dy);
+  if (dist < 0.001) return c;
+  const exitT = rayExitT(shape, toward);
+  const gapT = ARROW_GAP / dist;
+  const t = Math.min(exitT + gapT, maxT);
+  return { x: c.x + dx * t, y: c.y + dy * t };
 }
 
 /** The two ends of a connector, following the shapes it is attached to. */
@@ -92,11 +119,48 @@ export function connectorEnds(element, byId) {
   const points = strokePoints(element);
   const start = element.start && byId.get(element.start);
   const end = element.end && byId.get(element.end);
+  if (start && end) {
+    const cA = center(start);
+    const cB = center(end);
+    const dist = Math.hypot(cB.x - cA.x, cB.y - cA.y);
+    if (dist < 0.001) return [cA, cB];
+    const gapT = ARROW_GAP / dist;
+    let tA = rayExitT(start, cB) + gapT;
+    let tB = rayExitT(end, cA) + gapT;
+    // Prevent overlapping or tightly adjacent shapes from crossing ends and flipping arrowheads.
+    if (tA + tB >= 0.96) {
+      const bareA = rayExitT(start, cB);
+      const bareB = rayExitT(end, cA);
+      if (bareA + bareB < 0.96) {
+        const slack = (0.96 - bareA - bareB) / 2;
+        tA = bareA + slack;
+        tB = bareB + slack;
+      } else {
+        tA = 0.45;
+        tB = 0.45;
+      }
+    }
+    return [
+      { x: cA.x + (cB.x - cA.x) * tA, y: cA.y + (cB.y - cA.y) * tA },
+      { x: cB.x + (cA.x - cB.x) * tB, y: cB.y + (cA.y - cB.y) * tB },
+    ];
+  }
   let a = start ? center(start) : points[0];
   let b = end ? center(end) : points.at(-1);
   if (start) a = edge(start, b);
   if (end) b = edge(end, a);
   return [a, b];
+}
+
+/** Handle positions and coupling status for a connector (`arrow` or `line`). */
+export function connectorHandles(element, byId) {
+  const [start, end] = connectorEnds(element, byId);
+  return {
+    start,
+    end,
+    startBound: Boolean(element.start && byId.has(element.start)),
+    endBound: Boolean(element.end && byId.has(element.end)),
+  };
 }
 
 /** The box an element covers, connectors at their attached position. */
@@ -235,33 +299,148 @@ export function elementNode(element, byId) {
   return group;
 }
 
-/** Where a selected shape's resize handle sits. */
-export function resizeCorner(shape) {
-  return { x: round(shape.x + shape.w + 6), y: round(shape.y + shape.h + 6) };
+/** All 4 corner resize handles for a selected shape. */
+export function resizeHandles(shape) {
+  const pad = 6;
+  return [
+    { id: "nw", x: round(shape.x - pad), y: round(shape.y - pad) },
+    { id: "ne", x: round(shape.x + shape.w + pad), y: round(shape.y - pad) },
+    { id: "sw", x: round(shape.x - pad), y: round(shape.y + shape.h + pad) },
+    { id: "se", x: round(shape.x + shape.w + pad), y: round(shape.y + shape.h + pad) },
+  ];
 }
 
-/** Fills `svg` with the drawing; `selected` gets a dashed box around it. */
-export function renderDrawing(svg, elements, selected) {
-  const byId = indexElements(elements);
-  const nodes = elements.map((element) => elementNode(element, byId));
-  const chosen = selected && byId.get(selected);
-  if (chosen) {
-    const box = bounds(chosen, byId);
+function overlayNodes(byId, options) {
+  const nodes = [];
+  for (const guide of options.guides ?? []) {
     nodes.push(
-      svgNode("rect", {
-        x: round(box.x - 6),
-        y: round(box.y - 6),
-        width: round(box.w + 12),
-        height: round(box.h + 12),
-        rx: 6,
-        class: "draw-selection",
+      svgNode("line", {
+        x1: round(guide.x1),
+        y1: round(guide.y1),
+        x2: round(guide.x2),
+        y2: round(guide.y2),
+        class: "draw-guide",
       }),
     );
-    if (SHAPES.has(chosen.type)) {
-      const corner = resizeCorner(chosen);
-      nodes.push(svgNode("circle", { cx: corner.x, cy: corner.y, r: 5, class: "draw-handle" }));
+  }
+  const snapTarget = options.snapTargetId ? byId.get(options.snapTargetId) : null;
+  if (snapTarget && SHAPES.has(snapTarget.type)) {
+    nodes.push(svgNode("path", { d: pathData(snapTarget, byId), class: "draw-snap-target" }));
+  }
+  if (options.snapPoint) {
+    nodes.push(
+      svgNode("circle", {
+        cx: round(options.snapPoint.x),
+        cy: round(options.snapPoint.y),
+        r: 4.5,
+        class: "draw-snap-dot",
+      }),
+    );
+  }
+  return nodes;
+}
+
+function endpointHandleNode(point, bound, which) {
+  return svgNode("circle", {
+    cx: round(point.x),
+    cy: round(point.y),
+    r: bound ? 6 : 5.5,
+    class: bound ? "draw-handle draw-handle-bound" : "draw-handle draw-handle-endpoint",
+    "data-endpoint": which,
+  });
+}
+
+function singleSelectionNodes(chosen, byId) {
+  if (chosen.type === "arrow" || chosen.type === "line") {
+    const handles = connectorHandles(chosen, byId);
+    return [
+      svgNode("line", {
+        x1: round(handles.start.x),
+        y1: round(handles.start.y),
+        x2: round(handles.end.x),
+        y2: round(handles.end.y),
+        class: "draw-selection-connector",
+      }),
+      endpointHandleNode(handles.start, handles.startBound, "start"),
+      endpointHandleNode(handles.end, handles.endBound, "end"),
+    ];
+  }
+  const box = bounds(chosen, byId);
+  const nodes = [
+    svgNode("rect", {
+      x: round(box.x - 6),
+      y: round(box.y - 6),
+      width: round(box.w + 12),
+      height: round(box.h + 12),
+      rx: 6,
+      class: "draw-selection",
+    }),
+  ];
+  if (SHAPES.has(chosen.type)) {
+    for (const corner of resizeHandles(chosen)) {
+      nodes.push(
+        svgNode("circle", {
+          cx: corner.x,
+          cy: corner.y,
+          r: 4.5,
+          class: "draw-handle",
+          "data-handle": corner.id,
+        }),
+      );
     }
   }
+  return nodes;
+}
+
+function multiSelectionNodes(chosenList, byId) {
+  const boxes = chosenList.map((entry) => bounds(entry, byId));
+  const nodes = boxes.map((box) =>
+    svgNode("rect", {
+      x: round(box.x - 4),
+      y: round(box.y - 4),
+      width: round(box.w + 8),
+      height: round(box.h + 8),
+      rx: 5,
+      class: "draw-selection draw-selection-member",
+    }),
+  );
+  const minX = Math.min(...boxes.map((box) => box.x));
+  const minY = Math.min(...boxes.map((box) => box.y));
+  const maxX = Math.max(...boxes.map((box) => box.x + box.w));
+  const maxY = Math.max(...boxes.map((box) => box.y + box.h));
+  nodes.push(
+    svgNode("rect", {
+      x: round(minX - 8),
+      y: round(minY - 8),
+      width: round(maxX - minX + 16),
+      height: round(maxY - minY + 16),
+      rx: 7,
+      class: "draw-selection",
+    }),
+  );
+  return nodes;
+}
+
+function normalizeSelectedIds(selected) {
+  if (selected instanceof Set) return [...selected];
+  if (typeof selected === "string") return [selected];
+  return [];
+}
+
+/**
+ * Fills `svg` with the drawing.
+ * `selected` may be a single element id, a Set of ids, or null.
+ * `options` may specify `{ snapTargetId, snapPoint, guides }`.
+ */
+export function renderDrawing(svg, elements, selected, options = {}) {
+  const byId = indexElements(elements);
+  const nodes = elements.map((element) => elementNode(element, byId));
+  nodes.push(...overlayNodes(byId, options));
+  const chosenList = normalizeSelectedIds(selected)
+    .map((id) => byId.get(id))
+    .filter(Boolean);
+  if (chosenList.length === 1) nodes.push(...singleSelectionNodes(chosenList[0], byId));
+  else if (chosenList.length > 1) nodes.push(...multiSelectionNodes(chosenList, byId));
   svg.replaceChildren(...nodes);
 }
 
@@ -279,6 +458,18 @@ function segmentDistance(point, a, b) {
   return Math.hypot(point.x - (a.x + t * dx), point.y - (a.y + t * dy));
 }
 
+function pointInShape(element, point, margin = 0) {
+  const cx = element.x + element.w / 2;
+  const cy = element.y + element.h / 2;
+  const hw = Math.max(element.w / 2, 1) + margin;
+  const hh = Math.max(element.h / 2, 1) + margin;
+  const dx = Math.abs(point.x - cx);
+  const dy = Math.abs(point.y - cy);
+  if (element.type === "ellipse") return (dx * dx) / (hw * hw) + (dy * dy) / (hh * hh) <= 1;
+  if (element.type === "diamond") return dx / hw + dy / hh <= 1;
+  return dx <= hw && dy <= hh;
+}
+
 /** The topmost element under `point`, within `slack` drawing units of a stroke. */
 export function hitElement(elements, point, slack) {
   const byId = indexElements(elements);
@@ -289,6 +480,23 @@ export function hitElement(elements, point, slack) {
       for (let at = 1; at < points.length; at++) {
         if (segmentDistance(point, points[at - 1], points[at]) <= slack) return element;
       }
+      // Also allow hitting a connector by clicking its centered text label.
+      if (element.text?.trim() && (element.type === "arrow" || element.type === "line")) {
+        const [a, b] = points;
+        const mx = (a.x + b.x) / 2;
+        const my = (a.y + b.y) / 2;
+        const tbox = textBox(element.text);
+        if (
+          Math.abs(point.x - mx) <= tbox.w / 2 + slack &&
+          Math.abs(point.y - my) <= tbox.h / 2 + slack
+        ) {
+          return element;
+        }
+      }
+      continue;
+    }
+    if (SHAPES.has(element.type)) {
+      if (pointInShape(element, point, slack)) return element;
       continue;
     }
     const box = bounds(element, byId);
@@ -303,18 +511,22 @@ export function hitElement(elements, point, slack) {
   return null;
 }
 
-/** The topmost shape under `point`, for attaching a connector end. */
-export function shapeAt(elements, point) {
+/**
+ * The topmost shape under or near `point`, for attaching a connector end.
+ * Prefers strictly-inside hits before margin-snapped hits so overlapping/adjacent shapes attach accurately.
+ */
+export function shapeAt(elements, point, margin = 0, excludeId = null) {
   for (let index = elements.length - 1; index >= 0; index--) {
     const element = elements[index];
-    if (
-      SHAPES.has(element.type) &&
-      point.x >= element.x &&
-      point.x <= element.x + element.w &&
-      point.y >= element.y &&
-      point.y <= element.y + element.h
-    )
-      return element;
+    if (!SHAPES.has(element.type) || element.id === excludeId) continue;
+    if (pointInShape(element, point, 0)) return element;
+  }
+  if (margin > 0) {
+    for (let index = elements.length - 1; index >= 0; index--) {
+      const element = elements[index];
+      if (!SHAPES.has(element.type) || element.id === excludeId) continue;
+      if (pointInShape(element, point, margin)) return element;
+    }
   }
   return null;
 }

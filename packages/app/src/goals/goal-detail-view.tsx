@@ -15,6 +15,7 @@ import type { GoalIteration, GoalIterationPhase, GoalState } from "@pimi/protoco
 import { Button } from "@/components/ui/button";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { Modal } from "@/components/ui/modal";
+import { PressHighlight } from "@/components/ui/press-highlight";
 import { StatusBadge, type StatusBadgeVariant } from "@/components/ui/status-badge";
 import { Switch } from "@/components/ui/switch";
 import { EditingTextInput } from "@/components/ui/text-input";
@@ -469,6 +470,11 @@ export function GoalDetailView({ serverId, goalId, onBack }: GoalDetailViewProps
 
       <Modal visible={steerOpen} transparent animationType="fade" onRequestClose={handleCloseSteer}>
         <View style={styles.modalBackdrop}>
+          <PressHighlight
+            style={modalBackdropDismissStyle}
+            onPress={handleCloseSteer}
+            accessibilityLabel="Close dialog"
+          />
           <View style={styles.modalCard}>
             <Text style={styles.sectionTitle}>Steer Goal</Text>
             <EditingTextInput
@@ -510,6 +516,11 @@ export function GoalDetailView({ serverId, goalId, onBack }: GoalDetailViewProps
         onRequestClose={handleCloseFinalize}
       >
         <View style={styles.modalBackdrop}>
+          <PressHighlight
+            style={modalBackdropDismissStyle}
+            onPress={handleCloseFinalize}
+            accessibilityLabel="Close dialog"
+          />
           <View style={styles.modalCard}>
             <Text style={styles.sectionTitle}>Finalize Goal Branch</Text>
             <Text style={styles.metaText}>
@@ -538,6 +549,10 @@ export function GoalDetailView({ serverId, goalId, onBack }: GoalDetailViewProps
       </Modal>
     </ScrollView>
   );
+}
+
+function modalBackdropDismissStyle() {
+  return styles.modalBackdropDismiss;
 }
 
 const styles = StyleSheet.create((theme) => ({
@@ -662,6 +677,13 @@ const styles = StyleSheet.create((theme) => ({
     justifyContent: "center",
     alignItems: "center",
     padding: theme.spacing[4],
+  },
+  modalBackdropDismiss: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
   },
   modalCard: {
     width: "100%",

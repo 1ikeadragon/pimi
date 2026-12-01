@@ -148,6 +148,24 @@ export class RunStore {
     await writeFile(file, JSON.stringify(record));
   }
 
+  async readEval(
+    runId: string,
+    candidateId: string,
+    attempt: number,
+    repeat: number,
+  ): Promise<EvalRecord | null> {
+    try {
+      const raw = await readFile(
+        this.evalPaths(runId, candidateId, attempt, repeat).record,
+        "utf8",
+      );
+      return EvalRecordSchema.parse(JSON.parse(raw));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+      throw error;
+    }
+  }
+
   async readEvals(runId: string, candidateId: string): Promise<EvalRecord[]> {
     const dir = path.join(this.dir(runId), "evals", candidateId);
     let names: string[];

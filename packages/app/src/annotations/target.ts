@@ -130,13 +130,26 @@ export function useFileAnnotationTarget(
     const focused = resolveFocusedChatTarget({ serverId, layout });
     if (!focused || !layout || !workspaceKey) return null;
     const tab = collectAllTabs(layout.root).find((candidate) => candidate.tabId === focused.tabId);
+    if (!tab || (tab.target.kind !== "agent" && tab.target.kind !== "draft")) return null;
+    const expectedKey =
+      tab.target.kind === "agent"
+        ? buildDraftStoreKey({ serverId, agentId: tab.target.agentId })
+        : buildDraftStoreKey({ serverId, agentId: tab.tabId, draftId: tab.target.draftId });
+    if (expectedKey !== focused.draftKey) return null;
     return {
       ...focused,
       serverId,
       workspaceKey,
-      ...(tab?.target.kind === "agent" ? { agentId: tab.target.agentId } : {}),
+      ...(tab.target.kind === "agent" ? { agentId: tab.target.agentId } : {}),
     };
   }, [serverId, workspaceKey, layout]);
-  const available = useSessionStore(() => target !== null && isAnnotationTargetAvailable(target));
-  return available ? target : null;
+  // O(1) lookup against the single target agent so streaming chunks never walk the layout tree.
+  const agentAvailable = useSessionStore((state) => {
+    if (!target) return false;
+    if (!target.agentId) return true;
+    const session = state.sessions[target.serverId];
+    const agent = session?.agents.get(target.agentId) ?? session?.agentDetails.get(target.agentId);
+    return Boolean(agent && !agent.archivedAt);
+  });
+  return agentAvailable ? target : null;
 }

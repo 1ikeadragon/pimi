@@ -53,7 +53,10 @@ const DrawingJson = z.string().max(DRAWING_JSON_CHARS);
 const DrawingPng = z.string().max(4 * Math.ceil(DRAWING_PNG_BYTES / 3));
 
 const input = z.discriminatedUnion("action", [
-  z.strictObject({ action: z.literal("list") }),
+  z.strictObject({
+    action: z.literal("list"),
+    sinceRevision: z.number().int().min(0).optional(),
+  }),
   z.strictObject({ action: z.literal("search"), query: SpaceSearchQuery }),
   z.strictObject({ action: z.literal("preview-link"), id: SpaceItemId }),
   z.strictObject({
@@ -109,8 +112,13 @@ function isRead(body: SpacesInput): body is ReadInput {
 
 async function read({ spaces, references }: SpacesContext, body: ReadInput): Promise<object> {
   switch (body.action) {
-    case "list":
-      return { items: await spaces.list() };
+    case "list": {
+      const revision = spaces.currentRevision;
+      if (body.sinceRevision !== undefined && body.sinceRevision === revision) {
+        return { unchanged: true, revision };
+      }
+      return { items: await spaces.list(), revision: spaces.currentRevision };
+    }
     case "search": {
       const result = await spaces.search(body.query);
       return {

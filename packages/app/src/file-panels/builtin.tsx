@@ -1,7 +1,9 @@
 import { useWorkspace, useFileUrl, type PluginFilePanelProps } from "@pimi/plugin/client";
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
+import { MarkdownPreviewAnnotationSelection } from "@/annotations/markdown-preview-selection";
+import { useFileAnnotationTarget } from "@/annotations/target";
 import { ZoomableImage } from "@/components/zoomable-viewport/image";
 import { useSessionStore } from "@/stores/session-store";
 import { FileHtmlPreview } from "./html-preview";
@@ -30,21 +32,32 @@ function HtmlPanel(props: PluginFilePanelProps) {
 function MarkdownPreview({ text, params, workspaceId, host }: TextFilePreviewProps) {
   const client = useSessionStore((state) => state.sessions[host.id]?.client ?? null);
   const workspaceRoot = useWorkspace(workspaceId, (workspace) => workspace.directory);
+  const annotationTarget = useFileAnnotationTarget(host.id, workspaceId);
+  const annotatedFile = useMemo(
+    () => ({ serverId: host.id, workspaceId, path: params.path }),
+    [host.id, params.path, workspaceId],
+  );
   const [rendered, setRendered] = useState(false);
   const handleLayout = useCallback(() => setRendered(true), []);
   return (
     <View style={styles.container}>
-      <ScrollView style={styles.container} showsVerticalScrollIndicator>
-        <View onLayout={handleLayout}>
-          <FileMarkdownPreview
-            source={text}
-            filePath={params.path}
-            workspaceRoot={workspaceRoot ?? ""}
-            client={client}
-            serverId={host.id}
-          />
-        </View>
-      </ScrollView>
+      <MarkdownPreviewAnnotationSelection
+        file={annotatedFile}
+        sourceText={text}
+        target={annotationTarget}
+      >
+        <ScrollView style={styles.container} showsVerticalScrollIndicator>
+          <View onLayout={handleLayout}>
+            <FileMarkdownPreview
+              source={text}
+              filePath={params.path}
+              workspaceRoot={workspaceRoot ?? ""}
+              client={client}
+              serverId={host.id}
+            />
+          </View>
+        </ScrollView>
+      </MarkdownPreviewAnnotationSelection>
       {rendered ? null : <FilePanelLoading />}
     </View>
   );

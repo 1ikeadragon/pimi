@@ -20,6 +20,35 @@ type Row = Record<string, string | number | bigint | null | Uint8Array>;
 const ID_PATTERN = /^[A-Za-z0-9_-]+$/;
 const AUDIT_ENTRIES_KEPT = 2000;
 
+type PreparedStatement = ReturnType<PimiDatabase["db"]["prepare"]>;
+const statementCache = new WeakMap<PimiDatabase["db"], Map<string, PreparedStatement>>();
+
+function prepareCached(database: PimiDatabase, sql: string): PreparedStatement {
+  let bySql = statementCache.get(database.db);
+  if (!bySql) {
+    bySql = new Map();
+    statementCache.set(database.db, bySql);
+  }
+  let stmt = bySql.get(sql);
+  if (!stmt) {
+    stmt = database.db.prepare(sql);
+    bySql.set(sql, stmt);
+  }
+  return stmt;
+}
+
+const SQL_LIST_RECORDS =
+  "SELECT id, json FROM records WHERE kind = ? AND parent_id IS ? ORDER BY rowid";
+const SQL_GET_RECORD = "SELECT id, json FROM records WHERE kind = ? AND id = ?";
+const SQL_DELETE_RECORD = "DELETE FROM records WHERE kind = ? AND id = ?";
+const SQL_DELETE_ALL_RECORDS = "DELETE FROM records WHERE kind = ? AND parent_id IS ?";
+const SQL_UPSERT_RECORD = `INSERT INTO records (kind, id, parent_id, json) VALUES (?, ?, ?, ?)
+       ON CONFLICT(kind, id) DO UPDATE SET parent_id = excluded.parent_id, json = excluded.json`;
+const SQL_TRIM_AUDIT = `DELETE FROM audit WHERE scope = ? AND id <= COALESCE(
+           (SELECT id FROM audit WHERE scope = ? ORDER BY id DESC LIMIT 1 OFFSET ?), 0)`;
+const SQL_READ_AUDIT = "SELECT json FROM audit WHERE scope = ? ORDER BY id DESC LIMIT ?";
+const SQL_INSERT_AUDIT = "INSERT INTO audit (scope, ts, json) VALUES (?, ?, ?)";
+
 // Records of one kind (and parent) in the `records` table, one JSON document per row. The Zod schema
 // stays the authority: it runs before every write and on every read; a row that no longer parses is
 // reported once and skipped. Reads and writes are synchronous statements; update() keeps a per-id
@@ -59,17 +88,16 @@ export class SqlRecordStore<T extends { id: string }> {
   }
 
   async list(): Promise<T[]> {
-    const rows = this.database.db
-      .prepare("SELECT id, json FROM records WHERE kind = ? AND parent_id IS ? ORDER BY rowid")
-      .all(this.kind, this.parentId) as Row[];
+    const rows = prepareCached(this.database, SQL_LIST_RECORDS).all(
+      this.kind,
+      this.parentId,
+    ) as Row[];
     return rows.flatMap((row) => this.parse(row) ?? []);
   }
 
   async get(id: string): Promise<T | null> {
     this.assertId(id);
-    const row = this.database.db
-      .prepare("SELECT id, json FROM records WHERE kind = ? AND id = ?")
-      .get(this.kind, id) as Row | undefined;
+    const row = prepareCached(this.database, SQL_GET_RECORD).get(this.kind, id) as Row | undefined;
     return row ? this.parse(row) : null;
   }
 
@@ -92,15 +120,13 @@ export class SqlRecordStore<T extends { id: string }> {
   async delete(id: string): Promise<void> {
     this.assertId(id);
     await this.serialize(id, async () => {
-      this.database.db.prepare("DELETE FROM records WHERE kind = ? AND id = ?").run(this.kind, id);
+      prepareCached(this.database, SQL_DELETE_RECORD).run(this.kind, id);
     });
   }
 
   // Removes every record of this store's kind and parent.
   deleteAll(): void {
-    this.database.db
-      .prepare("DELETE FROM records WHERE kind = ? AND parent_id IS ?")
-      .run(this.kind, this.parentId);
+    prepareCached(this.database, SQL_DELETE_ALL_RECORDS).run(this.kind, this.parentId);
   }
 
   private write(record: T): T {
@@ -129,12 +155,7 @@ export function insertRecord(
   id: string,
   value: unknown,
 ): void {
-  database.db
-    .prepare(
-      `INSERT INTO records (kind, id, parent_id, json) VALUES (?, ?, ?, ?)
-       ON CONFLICT(kind, id) DO UPDATE SET parent_id = excluded.parent_id, json = excluded.json`,
-    )
-    .run(kind, id, parentId, JSON.stringify(value));
+  prepareCached(database, SQL_UPSERT_RECORD).run(kind, id, parentId, JSON.stringify(value));
 }
 
 // Append-only log kept per scope (an automation id, an attack run id); the newest entries stay.
@@ -148,19 +169,12 @@ export class SqlAuditLog<T> {
   append(entry: unknown): void {
     const at = new Date().toISOString();
     insertAudit(this.database, this.scope, at, { at, ...(entry as object) });
-    this.database.db
-      .prepare(
-        `DELETE FROM audit WHERE scope = ? AND id <= COALESCE(
-           (SELECT id FROM audit WHERE scope = ? ORDER BY id DESC LIMIT 1 OFFSET ?), 0)`,
-      )
-      .run(this.scope, this.scope, AUDIT_ENTRIES_KEPT);
+    prepareCached(this.database, SQL_TRIM_AUDIT).run(this.scope, this.scope, AUDIT_ENTRIES_KEPT);
   }
 
   // The newest `limit` entries, oldest first.
   read(limit: number): T[] {
-    const rows = this.database.db
-      .prepare("SELECT json FROM audit WHERE scope = ? ORDER BY id DESC LIMIT ?")
-      .all(this.scope, limit) as Row[];
+    const rows = prepareCached(this.database, SQL_READ_AUDIT).all(this.scope, limit) as Row[];
     return rows
       .map((row) => this.schema.safeParse(JSON.parse(String(row.json))))
       .flatMap((result) => (result.success ? [result.data] : []))
@@ -174,9 +188,7 @@ export function insertAudit(
   ts: string,
   entry: unknown,
 ): void {
-  database.db
-    .prepare("INSERT INTO audit (scope, ts, json) VALUES (?, ?, ?)")
-    .run(scope, ts, JSON.stringify(entry));
+  prepareCached(database, SQL_INSERT_AUDIT).run(scope, ts, JSON.stringify(entry));
 }
 
 // ---- legacy import helpers: read old JSON files, skipping (and logging) the ones that do not parse

@@ -71,9 +71,9 @@ interface AttackStore {
 
 const EMPTY_HOST: HostAttackState = { runs: {}, findings: {} };
 
-// A list response can land after a push that is newer than it; the newer copy stays.
+// A list response can land after a push that is newer than it; equal timestamps keep identity.
 function newer<T extends { updatedAt: string }>(previous: T | undefined, incoming: T): T {
-  return previous && previous.updatedAt > incoming.updatedAt ? previous : incoming;
+  return previous && previous.updatedAt >= incoming.updatedAt ? previous : incoming;
 }
 
 function hostOf(state: AttackStore, serverId: string): HostAttackState {
@@ -132,12 +132,14 @@ export const useAttackStore = create<AttackStore>()(
       putRun: (serverId, run) =>
         set((state) => {
           const host = hostOf(state, serverId);
+          const resolved = newer(host.runs[run.id], run);
+          if (resolved === host.runs[run.id]) return state;
           return {
             byServer: {
               ...state.byServer,
               [serverId]: {
                 ...host,
-                runs: { ...host.runs, [run.id]: newer(host.runs[run.id], run) },
+                runs: { ...host.runs, [run.id]: resolved },
               },
             },
           };
@@ -145,8 +147,16 @@ export const useAttackStore = create<AttackStore>()(
       putRuns: (serverId, runs) =>
         set((state) => {
           const host = hostOf(state, serverId);
-          const next = { ...host.runs };
-          for (const run of runs) next[run.id] = newer(next[run.id], run);
+          let next: Record<string, AttackRun> | null = null;
+          for (const run of runs) {
+            const existing = (next ?? host.runs)[run.id];
+            const resolved = newer(existing, run);
+            if (resolved !== existing) {
+              next ??= { ...host.runs };
+              next[run.id] = resolved;
+            }
+          }
+          if (!next) return state;
           return { byServer: { ...state.byServer, [serverId]: { ...host, runs: next } } };
         }),
       putFinding: (serverId, finding) =>
@@ -156,6 +166,7 @@ export const useAttackStore = create<AttackStore>()(
           // A push carries no screenshot bytes; keep the ones a detail fetch already brought.
           const previous = forRun[finding.id];
           const merged = previous && previous.updatedAt >= finding.updatedAt ? previous : finding;
+          if (merged === previous) return state;
           return {
             byServer: {
               ...state.byServer,
@@ -172,13 +183,18 @@ export const useAttackStore = create<AttackStore>()(
       putFindings: (serverId, runId, findings) =>
         set((state) => {
           const host = hostOf(state, serverId);
+          const currentForRun = host.findings[runId];
           // Findings are never deleted, so one a push brought while the list was in flight stays.
-          const next: Record<string, Finding> = { ...host.findings[runId] };
+          let next: Record<string, Finding> | null = currentForRun ? null : {};
           for (const finding of findings) {
-            const previous = next[finding.id];
-            next[finding.id] =
-              previous && previous.updatedAt >= finding.updatedAt ? previous : finding;
+            const existing = (next ?? currentForRun)?.[finding.id];
+            const merged = existing && existing.updatedAt >= finding.updatedAt ? existing : finding;
+            if (merged !== existing) {
+              next ??= { ...currentForRun };
+              next[finding.id] = merged;
+            }
           }
+          if (!next) return state;
           return {
             byServer: {
               ...state.byServer,
@@ -264,15 +280,30 @@ export function useAttackFindings(serverId: string, runId: string | null): Findi
   );
 }
 
+const attackSyncRefs = new Map<string, { refs: number; dispose: () => void }>();
+
 /**
- * Loads the host's runs and the latest run's findings, then follows the daemon's pushes. Mounted
- * by both panels; the store merges, so a second mount only repeats a cheap fetch.
+ * Loads the host's runs and the latest run's findings, then follows the daemon's pushes.
+ * Ref-counted per `(serverId, workspaceId)` so multiple panels share one subscription and poll.
  */
 export function useAttackSync(serverId: string, workspaceId: string): void {
   const client = useHostRuntimeClient(serverId);
   const connected = useHostRuntimeIsConnected(serverId);
   useEffect(() => {
     if (!client || !connected) return;
+    const key = `${serverId}:${workspaceId}`;
+    const existing = attackSyncRefs.get(key);
+    if (existing) {
+      existing.refs += 1;
+      return () => {
+        existing.refs -= 1;
+        if (existing.refs <= 0) {
+          attackSyncRefs.delete(key);
+          existing.dispose();
+        }
+      };
+    }
+
     const { putRun, putRuns, putFinding, putFindings } = useAttackStore.getState();
     // Delivery is gated by event subscriptions: unsubscribed sockets never see these pushes.
     const feeds = client.observeEvents(["attack.run.changed", "attack.finding.changed"]);
@@ -300,7 +331,7 @@ export function useAttackSync(serverId: string, workspaceId: string): void {
       const { findings } = await client.attackFindingList({ runId: latest.id });
       if (!cancelled) putFindings(serverId, latest.id, findings);
     };
-    const poll = setInterval(() => void refresh().catch(() => undefined), 3000);
+    const poll = setInterval(() => void refresh().catch(() => undefined), 5000);
     void (async () => {
       try {
         const { runs } = await client.attackRunList({ workspaceId });
@@ -314,11 +345,23 @@ export function useAttackSync(serverId: string, workspaceId: string): void {
         // The panels show whatever pushes bring; the next mount retries.
       }
     })();
+
+    const entry = {
+      refs: 1,
+      dispose: () => {
+        cancelled = true;
+        clearInterval(poll);
+        offFeed();
+        void feeds.release().catch(() => undefined);
+      },
+    };
+    attackSyncRefs.set(key, entry);
     return () => {
-      cancelled = true;
-      clearInterval(poll);
-      offFeed();
-      void feeds.release().catch(() => undefined);
+      entry.refs -= 1;
+      if (entry.refs <= 0) {
+        attackSyncRefs.delete(key);
+        entry.dispose();
+      }
     };
   }, [client, connected, serverId, workspaceId]);
 }

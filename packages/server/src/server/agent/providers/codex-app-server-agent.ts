@@ -95,8 +95,6 @@ import {
 import {
   CodexAppServerClient,
   CodexAppServerRpcError,
-  parseCodexThreadForkResponse,
-  parseCodexThreadRollbackResponse,
   type CodexThreadForkParams,
   type CodexThreadForkResponse,
   type CodexThreadRollbackParams,
@@ -2289,26 +2287,6 @@ async function projectCodexThreadHistory(
       }
     }
   }
-}
-
-export async function forkCodexThread(
-  client: CodexAppServerClientLike,
-  params: CodexThreadForkParams,
-): Promise<CodexThreadForkResponse> {
-  if (client.forkThread) {
-    return client.forkThread(params);
-  }
-  return parseCodexThreadForkResponse(await client.request("thread/fork", params));
-}
-
-export async function rollbackCodexThread(
-  client: CodexAppServerClientLike,
-  params: CodexThreadRollbackParams,
-): Promise<CodexThreadRollbackResponse> {
-  if (client.rollbackThread) {
-    return client.rollbackThread(params);
-  }
-  return parseCodexThreadRollbackResponse(await client.request("thread/rollback", params));
 }
 
 function toSandboxPolicy(

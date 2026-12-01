@@ -453,6 +453,10 @@ export const PIMI_TOOL_CATALOG = {
     completedLabel: "Searched code",
     context: field("query"),
   },
+  list_pimi_spaces: {
+    label: "List Spaces",
+    completedLabel: "Listed Spaces",
+  },
   search_pimi_spaces: {
     label: "Search Spaces",
     completedLabel: "Searched Spaces",
@@ -461,6 +465,39 @@ export const PIMI_TOOL_CATALOG = {
   read_pimi_space_item: {
     label: "Read Spaces card",
     completedLabel: "Read Spaces card",
+  },
+  create_pimi_space_diagram: {
+    label: "Draw Spaces diagram",
+    completedLabel: "Drew Spaces diagram",
+    context: field("title"),
+  },
+  edit_pimi_space_diagram: {
+    label: "Edit Spaces diagram",
+    completedLabel: "Edited Spaces diagram",
+    context: field("id"),
+  },
+  create_pimi_space_note: {
+    label: "Add Spaces note",
+    completedLabel: "Added Spaces note",
+  },
+  edit_pimi_space_note: {
+    label: "Edit Spaces note",
+    completedLabel: "Edited Spaces note",
+    context: field("id"),
+  },
+  add_pimi_space_image: {
+    label: "Add Spaces image",
+    completedLabel: "Added Spaces image",
+    context: field("filePath"),
+  },
+  arrange_pimi_spaces: {
+    label: "Arrange Spaces canvas",
+    completedLabel: "Arranged Spaces canvas",
+  },
+  delete_pimi_space_item: {
+    label: "Remove Spaces card",
+    completedLabel: "Removed Spaces card",
+    context: field("id"),
   },
   suggest_pimi_review: { label: "Suggest review", completedLabel: "Suggested review" },
   get_pimi_visualization_guide: { label: "Load chart guide", completedLabel: "Loaded chart guide" },

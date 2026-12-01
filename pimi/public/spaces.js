@@ -2,7 +2,9 @@
 import {
   PAD,
   SHAPES,
+  bounds,
   connectorEnds,
+  connectorHandles,
   contentBounds,
   createSvg,
   elementNode,
@@ -10,7 +12,7 @@ import {
   indexElements,
   rasterize,
   renderDrawing,
-  resizeCorner,
+  resizeHandles,
   shapeAt,
   textBox,
 } from "./spaces-drawing.js";
@@ -73,8 +75,11 @@ const tenth = (value) => Math.round(value * 10) / 10;
 const DRAW_TOOLS = new Set(["pen", "rect", "ellipse", "diamond", "arrow", "line", "text"]);
 const MAX_ELEMENTS = 2000;
 const MAX_POINTS = 5000;
-// A stroke started this close to a drawing joins it, so one diagram stays one card.
-const JOIN_DISTANCE = 240;
+// A stroke started close to a drawing joins it, so nearby marks stay one diagram without
+// trapping unrelated diagrams drawn further away (cross-frame arrows merge frames automatically).
+const JOIN_DISTANCE = 80;
+const SNAP_MARGIN = 14;
+const GUIDE_TOLERANCE = 6;
 const HISTORY = 200;
 
 // A connector attached to shapes keeps the ends it shows now and lets go of them.
@@ -90,6 +95,68 @@ function freeze(connector, byId) {
   delete connector.end;
 }
 
+// Detaches only one end ("start" or "end") of a connector while keeping the opposite end coupled.
+function freezeEnd(connector, which, byId) {
+  const [a, b] = connectorEnds(connector, byId);
+  connector.x = tenth(a.x);
+  connector.y = tenth(a.y);
+  connector.points = [
+    [0, 0],
+    [tenth(b.x - a.x), tenth(b.y - a.y)],
+  ];
+  delete connector[which];
+}
+
+// Clones a list of elements with fresh ids and remapped internal connector bindings.
+function cloneElements(list, dx = 0, dy = 0) {
+  const idMap = new Map();
+  const copies = list.map((entry) => {
+    const copy = structuredClone(entry);
+    const nextId = crypto.randomUUID();
+    idMap.set(entry.id, nextId);
+    copy.id = nextId;
+    copy.x = tenth(copy.x + dx);
+    copy.y = tenth(copy.y + dy);
+    return copy;
+  });
+  const byOldId = indexElements(list);
+  for (const copy of copies) {
+    if (copy.start) {
+      if (idMap.has(copy.start)) copy.start = idMap.get(copy.start);
+      else {
+        const orig = list.find((e) => idMap.get(e.id) === copy.id);
+        if (orig) {
+          const [a, b] = connectorEnds(orig, byOldId);
+          copy.x = tenth(a.x + dx);
+          copy.y = tenth(a.y + dy);
+          copy.points = [
+            [0, 0],
+            [tenth(b.x - a.x), tenth(b.y - a.y)],
+          ];
+        }
+        delete copy.start;
+      }
+    }
+    if (copy.end) {
+      if (idMap.has(copy.end)) copy.end = idMap.get(copy.end);
+      else {
+        const orig = list.find((e) => idMap.get(e.id) === copy.id);
+        if (orig) {
+          const [a, b] = connectorEnds(orig, byOldId);
+          copy.x = tenth(a.x + dx);
+          copy.y = tenth(a.y + dy);
+          copy.points = [
+            [0, 0],
+            [tenth(b.x - a.x), tenth(b.y - a.y)],
+          ];
+        }
+        delete copy.end;
+      }
+    }
+  }
+  return copies;
+}
+
 export function createSpacesView({ $, api, button, element, message }) {
   const section = $("spaces");
   const world = $("spaces-items");
@@ -101,6 +168,12 @@ export function createSpacesView({ $, api, button, element, message }) {
   const reader = $("spaces-paper-reader");
   const paperUnavailable = $("spaces-paper-unavailable");
   const colors = $("spaces-colors");
+  const marqueeNode = $("spaces-marquee");
+  const zoomResetButton = $("spaces-zoom-reset");
+  const contextDivider = $("spaces-context-divider");
+  const unlinkBtn = $("spaces-action-unlink");
+  const detachBtn = $("spaces-action-detach");
+  const duplicateBtn = $("spaces-action-duplicate");
   const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
   let current;
   let active = false;
@@ -112,6 +185,7 @@ export function createSpacesView({ $, api, button, element, message }) {
   let searchPending = false;
   let copyTimer;
   let feedback;
+  let syncTimer = 0;
   const sources = new WeakMap();
   const signatures = new WeakMap();
   const unavailablePapers = new Set();
@@ -137,7 +211,11 @@ export function createSpacesView({ $, api, button, element, message }) {
   let gesture = null;
   let justDragged = false;
   let viewSaveTimer;
+  let viewRaf = 0;
+  let viewAnimRaf = 0;
+  let lastZoomText = "";
   let listGeneration = 0;
+  let lastRevision = null;
   let matches = null;
   let matchCursor = -1;
 
@@ -148,8 +226,12 @@ export function createSpacesView({ $, api, button, element, message }) {
   const undoStack = [];
   const redoStack = [];
   let selectedCard = null;
+  const selectedCards = new Set();
   let selectedFrame = null;
   let currentColor = "ink";
+  let snapHighlightFrame = null;
+  const pendingRenders = new Set();
+  let renderRaf = 0;
 
   function readView() {
     try {
@@ -162,14 +244,25 @@ export function createSpacesView({ $, api, button, element, message }) {
     return { x: 0, y: 0, z: 1, saved: false };
   }
 
-  function applyView() {
-    world.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.z})`;
+  function cancelViewAnimation() {
+    if (viewAnimRaf) {
+      cancelAnimationFrame(viewAnimRaf);
+      viewAnimRaf = 0;
+    }
+  }
+
+  function applyViewImmediate() {
+    world.style.transform = `translate3d(${view.x}px, ${view.y}px, 0) scale(${view.z})`;
     // Far out the dots would merge into a wash; skip to every second, fourth, ... dot.
     let dot = 17 * view.z;
     while (dot < 10) dot *= 2;
     viewport.style.setProperty("--spaces-dot", dot + "px");
     viewport.style.backgroundPosition = `${view.x}px ${view.y}px`;
-    $("spaces-zoom-reset").textContent = Math.round(view.z * 100) + "%";
+    const zoomText = Math.round(view.z * 100) + "%";
+    if (zoomText !== lastZoomText) {
+      lastZoomText = zoomText;
+      zoomResetButton.textContent = zoomText;
+    }
     clearTimeout(viewSaveTimer);
     viewSaveTimer = setTimeout(() => {
       try {
@@ -178,6 +271,32 @@ export function createSpacesView({ $, api, button, element, message }) {
         // The view resets next time; nothing else depends on it.
       }
     }, 300);
+  }
+
+  function applyView() {
+    if (viewRaf) return;
+    viewRaf = requestAnimationFrame(() => {
+      viewRaf = 0;
+      applyViewImmediate();
+    });
+  }
+
+  function animateViewTo(target, duration = 170) {
+    cancelViewAnimation();
+    const start = { x: view.x, y: view.y, z: view.z };
+    const t0 = performance.now();
+    const tick = (now) => {
+      const p = Math.min(1, (now - t0) / duration);
+      const ease = 1 - Math.pow(1 - p, 3);
+      view.x = start.x + (target.x - start.x) * ease;
+      view.y = start.y + (target.y - start.y) * ease;
+      view.z = start.z + (target.z - start.z) * ease;
+      view.saved = true;
+      applyViewImmediate();
+      if (p < 1) viewAnimRaf = requestAnimationFrame(tick);
+      else viewAnimRaf = 0;
+    };
+    viewAnimRaf = requestAnimationFrame(tick);
   }
 
   function toWorld(clientX, clientY) {
@@ -200,14 +319,24 @@ export function createSpacesView({ $, api, button, element, message }) {
     };
   }
 
-  function zoomTo(next, clientX, clientY) {
+  function zoomTo(next, clientX, clientY, smooth = false) {
     const box = viewport.getBoundingClientRect();
     const sx = (clientX ?? box.left + box.width / 2) - box.left;
     const sy = (clientY ?? box.top + box.height / 2) - box.top;
     const z = clamp(next, MIN_ZOOM, MAX_ZOOM);
-    view.x = sx - (sx - view.x) * (z / view.z);
-    view.y = sy - (sy - view.y) * (z / view.z);
-    view.z = z;
+    const target = {
+      x: sx - (sx - view.x) * (z / view.z),
+      y: sy - (sy - view.y) * (z / view.z),
+      z,
+    };
+    if (smooth) {
+      animateViewTo(target);
+      return;
+    }
+    cancelViewAnimation();
+    view.x = target.x;
+    view.y = target.y;
+    view.z = target.z;
     applyView();
   }
 
@@ -221,7 +350,7 @@ export function createSpacesView({ $, api, button, element, message }) {
     return { x: at.x, y: at.y, w: node.offsetWidth, h: node.offsetHeight };
   }
 
-  function showBox(box, maxZoom) {
+  function showBox(box, maxZoom, smooth = false) {
     const area = viewport.getBoundingClientRect();
     if (!area.width) return;
     const pad = 80;
@@ -230,33 +359,48 @@ export function createSpacesView({ $, api, button, element, message }) {
       MIN_ZOOM,
       MAX_ZOOM,
     );
-    view = {
+    const target = {
       x: area.width / 2 - (box.x + box.w / 2) * z,
       y: area.height / 2 - (box.y + box.h / 2) * z,
       z,
-      saved: true,
     };
-    applyView();
+    if (smooth) {
+      animateViewTo(target);
+      return;
+    }
+    cancelViewAnimation();
+    view = { ...target, saved: true };
+    applyViewImmediate();
   }
 
-  function fit() {
+  function fit(smooth = false) {
     const boxes = cards().map(cardBox);
     if (!boxes.length) {
-      showBox({ x: 0, y: 0, w: CARD_WIDTH, h: 120 }, 1);
+      showBox({ x: 0, y: 0, w: CARD_WIDTH, h: 120 }, 1, smooth);
       return;
     }
     const x = Math.min(...boxes.map((box) => box.x));
     const y = Math.min(...boxes.map((box) => box.y));
     const right = Math.max(...boxes.map((box) => box.x + box.w));
     const bottom = Math.max(...boxes.map((box) => box.y + box.h));
-    showBox({ x, y, w: right - x, h: bottom - y }, 1);
+    showBox({ x, y, w: right - x, h: bottom - y }, 1, smooth);
   }
 
-  function centerOn(node) {
+  function centerOn(node, smooth = true) {
     const box = cardBox(node);
     const area = viewport.getBoundingClientRect();
-    view.x = area.width / 2 - (box.x + box.w / 2) * view.z;
-    view.y = area.height / 2 - (box.y + box.h / 2) * view.z;
+    const target = {
+      x: area.width / 2 - (box.x + box.w / 2) * view.z,
+      y: area.height / 2 - (box.y + box.h / 2) * view.z,
+      z: view.z,
+    };
+    if (smooth) {
+      animateViewTo(target);
+      return;
+    }
+    cancelViewAnimation();
+    view.x = target.x;
+    view.y = target.y;
     applyView();
   }
 
@@ -418,10 +562,46 @@ export function createSpacesView({ $, api, button, element, message }) {
     else if (reader.firstElementChild?.src !== paper.url) reader.replaceChildren(embedFrame(paper));
   }
 
+  function hasDirtyFrames() {
+    for (const node of world.querySelectorAll(":scope > .spaces-frame")) {
+      const state = frames.get(node);
+      if (state && (state.dirty || state.writing || state.editing)) return true;
+    }
+    return false;
+  }
+
+  function startBackgroundSync() {
+    clearInterval(syncTimer);
+    syncTimer = setInterval(() => {
+      if (
+        !active ||
+        document.hidden ||
+        !ready ||
+        busy ||
+        mutating ||
+        gesture ||
+        editor.open ||
+        confirmation.open ||
+        hasDirtyFrames()
+      ) {
+        return;
+      }
+      void loadCards({ poll: true }).catch(() => {});
+    }, 3000);
+  }
+
+  function stopBackgroundSync() {
+    clearInterval(syncTimer);
+    syncTimer = 0;
+  }
+
   function resume() {
     active = true;
     layoutUnplaced();
     updateEmbedVisibility();
+    startBackgroundSync();
+    if (ready && !busy && !gesture && !hasDirtyFrames())
+      void loadCards({ poll: true }).catch(() => {});
   }
 
   document.addEventListener("visibilitychange", updateEmbedVisibility);
@@ -703,6 +883,8 @@ export function createSpacesView({ $, api, button, element, message }) {
       dirty: false,
       writing: false,
       selected: null,
+      selectedSet: new Set(),
+      overlay: null,
       editing: null,
     };
     frames.set(node, state);
@@ -744,7 +926,87 @@ export function createSpacesView({ $, api, button, element, message }) {
     const shown = state.editing
       ? state.elements.map((entry) => (entry.id === state.editing ? { ...entry, text: "" } : entry))
       : state.elements;
-    renderDrawing(state.svg, shown, state.editing ? null : state.selected);
+    let selection = null;
+    if (!state.editing) {
+      selection = state.selectedSet.size ? state.selectedSet : state.selected;
+    }
+    renderDrawing(state.svg, shown, selection, state.overlay ?? undefined);
+  }
+
+  function scheduleRender(state) {
+    pendingRenders.add(state);
+    if (renderRaf) return;
+    renderRaf = requestAnimationFrame(() => {
+      renderRaf = 0;
+      for (const target of pendingRenders) render(target);
+      pendingRenders.clear();
+    });
+  }
+
+  function clearSnapHighlight() {
+    if (!snapHighlightFrame) return;
+    snapHighlightFrame.overlay = null;
+    scheduleRender(snapHighlightFrame);
+    snapHighlightFrame = null;
+  }
+
+  function setSnapHighlight(state, snapTargetId, snapPoint = null) {
+    if (snapHighlightFrame && snapHighlightFrame !== state) clearSnapHighlight();
+    state.overlay = snapTargetId ? { snapTargetId, snapPoint } : null;
+    snapHighlightFrame = snapTargetId ? state : null;
+    scheduleRender(state);
+  }
+
+  // Finds a shape under or near `worldPoint` across the preferred frame first, then any other frame.
+  function findShapeInAnyFrame(worldPoint, preferredState, excludeId, margin) {
+    if (preferredState) {
+      const local = {
+        x: worldPoint.x - preferredState.at.x,
+        y: worldPoint.y - preferredState.at.y,
+      };
+      const same = shapeAt(preferredState.elements, local, margin, excludeId);
+      if (same) return { state: preferredState, shape: same };
+    }
+    const nodes = [...world.querySelectorAll(":scope > .spaces-frame:not([hidden])")];
+    for (let index = nodes.length - 1; index >= 0; index--) {
+      const state = frames.get(nodes[index]);
+      if (!state || state === preferredState || !state.elements.length) continue;
+      const local = { x: worldPoint.x - state.at.x, y: worldPoint.y - state.at.y };
+      const hit = shapeAt(state.elements, local, margin, excludeId);
+      if (hit) return { state, shape: hit };
+    }
+    return null;
+  }
+
+  // Seamlessly merges `otherState` into `targetState` (e.g. when coupling an arrow across two frames).
+  function mergeFrameInto(targetState, otherState) {
+    if (!otherState || otherState === targetState) return new Map();
+    const dx = otherState.at.x - targetState.at.x;
+    const dy = otherState.at.y - targetState.at.y;
+    const existingIds = new Set(targetState.elements.map((entry) => entry.id));
+    const idMap = new Map();
+    const moved = otherState.elements.map((entry) => {
+      const copy = structuredClone(entry);
+      const nextId = existingIds.has(copy.id) ? crypto.randomUUID() : copy.id;
+      idMap.set(entry.id, nextId);
+      copy.id = nextId;
+      copy.x = tenth(copy.x + dx);
+      copy.y = tenth(copy.y + dy);
+      return copy;
+    });
+    for (const entry of moved) {
+      if (entry.start && idMap.has(entry.start)) entry.start = idMap.get(entry.start);
+      if (entry.end && idMap.has(entry.end)) entry.end = idMap.get(entry.end);
+    }
+    if (targetState.elements.length + moved.length > MAX_ELEMENTS) return null;
+    targetState.elements.push(...moved);
+    otherState.elements = [];
+    otherState.selected = null;
+    otherState.selectedSet.clear();
+    otherState.overlay = null;
+    syncFrame(otherState);
+    if (otherState.id) scheduleSave(otherState);
+    return idMap;
   }
 
   function sizeFrame(state) {
@@ -791,6 +1053,8 @@ export function createSpacesView({ $, api, button, element, message }) {
   function forget(state) {
     clearTimeout(state.timer);
     state.dirty = false;
+    state.overlay = null;
+    if (snapHighlightFrame === state) snapHighlightFrame = null;
     for (const stack of [undoStack, redoStack]) {
       const kept = stack.filter((entry) => entry.state !== state);
       stack.splice(0, stack.length, ...kept);
@@ -800,6 +1064,7 @@ export function createSpacesView({ $, api, button, element, message }) {
 
   // Ends an edit: records it for undo and saves it, unless nothing changed.
   function finish(state, before) {
+    state.overlay = null;
     normalize(state);
     const changed =
       JSON.stringify(state.elements) !== JSON.stringify(before.elements) ||
@@ -819,6 +1084,8 @@ export function createSpacesView({ $, api, button, element, message }) {
     const { state } = entry;
     state.elements = structuredClone(entry.elements);
     state.selected = null;
+    state.selectedSet.clear();
+    state.overlay = null;
     if (selectedFrame === state) selectedFrame = null;
     place(state.node, entry.at);
     if (state.id) positions.set(state.id, entry.at);
@@ -915,24 +1182,70 @@ export function createSpacesView({ $, api, button, element, message }) {
     signatures.set(state.node, signature(item));
   }
 
-  function selectCard(node) {
-    if (selectedCard === node) return;
-    selectedCard?.classList.remove("spaces-selected");
-    selectedCard = node;
-    node?.classList.add("spaces-selected");
+  function clearSelectedCards() {
+    for (const node of selectedCards) node.classList.remove("spaces-selected");
+    selectedCards.clear();
+    selectedCard = null;
   }
 
-  function selectElement(state, id) {
+  function selectCard(node, additive = false) {
+    if (!additive) {
+      if (selectedCard === node && selectedCards.size <= 1 && (!node || selectedCards.has(node)))
+        return;
+      clearSelectedCards();
+      if (node) {
+        selectedCard = node;
+        selectedCards.add(node);
+        node.classList.add("spaces-selected");
+      }
+      return;
+    }
+    if (!node) return;
+    if (selectedCards.has(node)) {
+      selectedCards.delete(node);
+      node.classList.remove("spaces-selected");
+      selectedCard = [...selectedCards].at(-1) ?? null;
+    } else {
+      selectedCards.add(node);
+      node.classList.add("spaces-selected");
+      selectedCard = node;
+    }
+  }
+
+  function selectElements(state, ids) {
     if (selectedFrame && selectedFrame !== state) {
       selectedFrame.selected = null;
+      selectedFrame.selectedSet.clear();
       render(selectedFrame);
     }
-    selectedFrame = state && id ? state : null;
+    const list = state && ids ? [...ids].filter(Boolean) : [];
+    selectedFrame = state && list.length ? state : null;
     if (state) {
-      state.selected = id;
+      state.selectedSet = new Set(list);
+      state.selected = list.at(-1) ?? null;
       render(state);
     }
     updateColors();
+  }
+
+  function selectElement(state, id, additive = false) {
+    if (!state || !id) {
+      selectElements(state, []);
+      return;
+    }
+    if (additive && selectedFrame === state) {
+      const next = new Set(state.selectedSet);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      selectElements(state, next);
+      return;
+    }
+    selectElements(state, [id]);
+  }
+
+  function selectedElements() {
+    if (!selectedFrame || !selectedFrame.selectedSet.size) return [];
+    return selectedFrame.elements.filter((entry) => selectedFrame.selectedSet.has(entry.id));
   }
 
   function selectedElement() {
@@ -940,23 +1253,135 @@ export function createSpacesView({ $, api, button, element, message }) {
     return id ? selectedFrame.elements.find((entry) => entry.id === id) : null;
   }
 
+  function hasCoupledSelection() {
+    if (!selectedFrame) return false;
+    const chosen = selectedElements();
+    if (!chosen.length) return false;
+    const ids = selectedFrame.selectedSet;
+    for (const entry of chosen) {
+      if ((entry.type === "arrow" || entry.type === "line") && (entry.start || entry.end))
+        return true;
+    }
+    for (const entry of selectedFrame.elements) {
+      if (
+        (entry.type === "arrow" || entry.type === "line") &&
+        ((entry.start && ids.has(entry.start)) || (entry.end && ids.has(entry.end)))
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   function updateColors() {
-    const chosen = selectedElement();
+    const chosenList = selectedElements();
+    const chosen = chosenList.at(-1) ?? null;
     colors.hidden = !chosen && !DRAW_TOOLS.has(tool);
     const color = chosen?.color ?? currentColor;
     for (const swatch of colors.querySelectorAll("[data-color]"))
       swatch.setAttribute("aria-pressed", String(swatch.dataset.color === color));
+    const canUnlink = hasCoupledSelection();
+    const canDetach = Boolean(
+      selectedFrame && chosenList.length > 0 && chosenList.length < selectedFrame.elements.length,
+    );
+    const canDuplicate = chosenList.length > 0;
+    unlinkBtn.hidden = !canUnlink;
+    detachBtn.hidden = !canDetach;
+    duplicateBtn.hidden = !canDuplicate;
+    contextDivider.hidden = !(canUnlink || canDetach || canDuplicate);
   }
 
   function setColor(color) {
     currentColor = color;
-    const chosen = selectedElement();
-    if (chosen && chosen.color !== color) {
+    const chosenList = selectedElements();
+    if (chosenList.length && chosenList.some((entry) => entry.color !== color)) {
       const before = snapshot(selectedFrame);
-      chosen.color = color;
+      for (const entry of chosenList) entry.color = color;
       finish(selectedFrame, before);
     }
     updateColors();
+  }
+
+  // Decouples selected connectors (or connectors attached to selected shapes) in place.
+  function unlinkSelected() {
+    if (!selectedFrame) return;
+    const state = selectedFrame;
+    const chosen = selectedElements();
+    if (!chosen.length) return;
+    const ids = state.selectedSet;
+    const before = snapshot(state);
+    const byId = indexElements(state.elements);
+    let decoupled = 0;
+    for (const entry of state.elements) {
+      if (entry.type !== "arrow" && entry.type !== "line") continue;
+      if (ids.has(entry.id) && (entry.start || entry.end)) {
+        freeze(entry, byId);
+        decoupled++;
+        continue;
+      }
+      if (entry.start && ids.has(entry.start)) {
+        freezeEnd(entry, "start", byId);
+        decoupled++;
+      }
+      if (entry.end && ids.has(entry.end)) {
+        freezeEnd(entry, "end", byId);
+        decoupled++;
+      }
+    }
+    if (!decoupled) return;
+    finish(state, before);
+    message("spaces-status", "Decoupled.");
+  }
+
+  // Extracts selected element(s) out of a multi-element drawing into an independent drawing card.
+  function detachSelected() {
+    if (!selectedFrame) return;
+    const state = selectedFrame;
+    const chosen = selectedElements();
+    if (!chosen.length || chosen.length >= state.elements.length) return;
+    const ids = new Set(chosen.map((entry) => entry.id));
+    const before = snapshot(state);
+    const byId = indexElements(state.elements);
+    // Freeze any connectors that cross the boundary between kept and detached elements.
+    for (const entry of state.elements) {
+      if (entry.type !== "arrow" && entry.type !== "line") continue;
+      const inChosen = ids.has(entry.id);
+      if (entry.start && ids.has(entry.start) !== inChosen) freezeEnd(entry, "start", byId);
+      if (entry.end && ids.has(entry.end) !== inChosen) freezeEnd(entry, "end", byId);
+    }
+    const extracted = state.elements
+      .filter((entry) => ids.has(entry.id))
+      .map((entry) => structuredClone(entry));
+    state.elements = state.elements.filter((entry) => !ids.has(entry.id));
+    const detachedState = buildFrame(null, extracted, { ...state.at });
+    world.append(detachedState.node);
+    lift(detachedState.node);
+    normalize(detachedState);
+    syncFrame(detachedState);
+    scheduleSave(detachedState);
+    finish(state, before);
+    selectCard(detachedState.node);
+    selectElements(
+      detachedState,
+      extracted.map((entry) => entry.id),
+    );
+    message("spaces-status", "Detached into its own card.");
+  }
+
+  // Duplicates selected drawing element(s) cleanly with a slight offset.
+  function duplicateSelected() {
+    if (!selectedFrame) return;
+    const state = selectedFrame;
+    const chosen = selectedElements();
+    if (!chosen.length || state.elements.length + chosen.length > MAX_ELEMENTS) return;
+    const before = snapshot(state);
+    const copies = cloneElements(chosen, 24, 24);
+    state.elements.push(...copies);
+    selectElements(
+      state,
+      copies.map((entry) => entry.id),
+    );
+    finish(state, before);
   }
 
   function localPoint(state, event) {
@@ -964,10 +1389,24 @@ export function createSpacesView({ $, api, button, element, message }) {
     return { x: point.x - state.at.x, y: point.y - state.at.y };
   }
 
+  // Snaps a vector (dx, dy) to the nearest 45-degree angle when Shift is held.
+  function snapAngle(dx, dy) {
+    const dist = Math.hypot(dx, dy);
+    if (dist < 0.001) return [dx, dy];
+    const angle = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
+    return [Math.cos(angle) * dist, Math.sin(angle) * dist];
+  }
+
   function startDraw(event, node) {
     event.preventDefault();
+    cancelViewAnimation();
     const point = toWorld(event.clientX, event.clientY);
-    const state = (node && frames.get(node)) || nearbyFrame(point) || newFrame(point);
+    let state = (node && frames.get(node)) || null;
+    if (!state && (tool === "arrow" || tool === "line")) {
+      const target = findShapeInAnyFrame(point, null, null, SNAP_MARGIN / view.z);
+      if (target) state = target.state;
+    }
+    state ||= nearbyFrame(point) || newFrame(point);
     if (state.elements.length >= MAX_ELEMENTS) {
       message("spaces-error", "This drawing is full. Start a new one on an empty spot.");
       syncFrame(state);
@@ -1000,7 +1439,7 @@ export function createSpacesView({ $, api, button, element, message }) {
         [0, 0],
         [0, 0],
       ];
-      const start = shapeAt(state.elements, local);
+      const start = shapeAt(state.elements, local, SNAP_MARGIN / view.z);
       if (start) shape.start = start.id;
     }
     state.elements.push(shape);
@@ -1012,6 +1451,7 @@ export function createSpacesView({ $, api, button, element, message }) {
       element: shape,
       before,
       origin: local,
+      snapTarget: null,
       byId: indexElements(state.elements),
       node: state.svg.lastChild,
     };
@@ -1020,7 +1460,8 @@ export function createSpacesView({ $, api, button, element, message }) {
 
   function moveDraw(event) {
     const { state, element: shape, origin } = gesture;
-    const local = localPoint(state, event);
+    const worldPt = toWorld(event.clientX, event.clientY);
+    const local = { x: worldPt.x - state.at.x, y: worldPt.y - state.at.y };
     if (shape.type === "pen") {
       const last = shape.points.at(-1);
       const x = tenth(local.x - shape.x);
@@ -1028,23 +1469,62 @@ export function createSpacesView({ $, api, button, element, message }) {
       if (shape.points.length >= MAX_POINTS) return;
       if (Math.hypot(x - last[0], y - last[1]) < 1.5 / view.z) return;
       shape.points.push([x, y]);
-    } else if (SHAPES.has(shape.type)) {
-      shape.x = tenth(Math.min(origin.x, local.x));
-      shape.y = tenth(Math.min(origin.y, local.y));
-      shape.w = tenth(Math.abs(local.x - origin.x));
-      shape.h = tenth(Math.abs(local.y - origin.y));
-    } else {
-      shape.points[1] = [tenth(local.x - shape.x), tenth(local.y - shape.y)];
+      const next = elementNode(shape, gesture.byId);
+      gesture.node.replaceWith(next);
+      gesture.node = next;
+      return;
     }
-    // Only the element being drawn is rebuilt while the pointer moves.
-    const next = elementNode(shape, gesture.byId);
-    gesture.node.replaceWith(next);
-    gesture.node = next;
+    if (SHAPES.has(shape.type)) {
+      let dx = local.x - origin.x;
+      let dy = local.y - origin.y;
+      if (event.shiftKey) {
+        const size = Math.max(Math.abs(dx), Math.abs(dy));
+        dx = Math.sign(dx || 1) * size;
+        dy = Math.sign(dy || 1) * size;
+      }
+      shape.x = tenth(Math.min(origin.x, origin.x + dx));
+      shape.y = tenth(Math.min(origin.y, origin.y + dy));
+      shape.w = tenth(Math.abs(dx));
+      shape.h = tenth(Math.abs(dy));
+      const next = elementNode(shape, gesture.byId);
+      gesture.node.replaceWith(next);
+      gesture.node = next;
+      return;
+    }
+    // Arrow / Line with live magnetic snapping across same or other frames!
+    let dx = local.x - shape.x;
+    let dy = local.y - shape.y;
+    if (event.shiftKey) [dx, dy] = snapAngle(dx, dy);
+    shape.points[1] = [tenth(dx), tenth(dy)];
+    const tipWorld = { x: state.at.x + shape.x + dx, y: state.at.y + shape.y + dy };
+    const hit = event.altKey
+      ? null
+      : findShapeInAnyFrame(tipWorld, state, shape.start, SNAP_MARGIN / view.z);
+    gesture.snapTarget = hit;
+    if (hit && hit.state === state) {
+      shape.end = hit.shape.id;
+      const [, endPt] = connectorEnds(shape, gesture.byId);
+      setSnapHighlight(state, hit.shape.id, endPt);
+    } else if (hit) {
+      delete shape.end;
+      const targetCenter = {
+        x: hit.shape.x + hit.shape.w / 2 + hit.state.at.x - state.at.x,
+        y: hit.shape.y + hit.shape.h / 2 + hit.state.at.y - state.at.y,
+      };
+      shape.points[1] = [tenth(targetCenter.x - shape.x), tenth(targetCenter.y - shape.y)];
+      setSnapHighlight(hit.state, hit.shape.id, null);
+      scheduleRender(state);
+    } else {
+      delete shape.end;
+      clearSnapHighlight();
+      scheduleRender(state);
+    }
   }
 
   function endDraw() {
-    const { state, element: shape, before } = gesture;
-    const keep = settleDrawn(state, shape);
+    const { state, element: shape, before, snapTarget } = gesture;
+    clearSnapHighlight();
+    const keep = settleDrawn(state, shape, snapTarget);
     if (!keep) state.elements = state.elements.filter((entry) => entry !== shape);
     finish(state, before);
     if (!keep || shape.type === "pen") return;
@@ -1052,8 +1532,8 @@ export function createSpacesView({ $, api, button, element, message }) {
     selectElement(state, shape.id);
   }
 
-  // Gives a click-sized shape a default size and attaches a connector's far end.
-  function settleDrawn(state, shape) {
+  // Gives a click-sized shape a default size and attaches a connector's far end (even cross-frame).
+  function settleDrawn(state, shape, snapTarget) {
     if (shape.type === "pen") {
       if (shape.points.length < 2) shape.points.push([0.1, 0.1]);
       return true;
@@ -1065,57 +1545,362 @@ export function createSpacesView({ $, api, button, element, message }) {
       return true;
     }
     const [dx, dy] = shape.points[1];
-    if (Math.hypot(dx, dy) < 4) return false;
+    if (Math.hypot(dx, dy) < 4 && !shape.end) return false;
+    if (snapTarget) {
+      if (snapTarget.state === state) {
+        if (snapTarget.shape.id !== shape.start) shape.end = snapTarget.shape.id;
+      } else {
+        const idMap = mergeFrameInto(state, snapTarget.state);
+        if (idMap) {
+          const mergedId = idMap.get(snapTarget.shape.id);
+          if (mergedId && mergedId !== shape.start) shape.end = mergedId;
+        }
+      }
+      return true;
+    }
     const others = state.elements.filter((entry) => entry !== shape);
-    const end = shapeAt(others, { x: shape.x + dx, y: shape.y + dy });
-    if (end && end.id !== shape.start) shape.end = end.id;
+    const end = shapeAt(
+      others,
+      { x: shape.x + dx, y: shape.y + dy },
+      SNAP_MARGIN / view.z,
+      shape.start,
+    );
+    if (end) shape.end = end.id;
     return true;
   }
 
-  // Select tool on a drawing: the resize handle, then the element under the pointer.
+  function hitCornerHandle(shape, local) {
+    const radius = 9 / view.z;
+    for (const handle of resizeHandles(shape)) {
+      if (Math.hypot(local.x - handle.x, local.y - handle.y) <= radius) return handle;
+    }
+    return null;
+  }
+
+  function hitConnectorEndpoint(connector, byId, local) {
+    const radius = 11 / view.z;
+    const handles = connectorHandles(connector, byId);
+    if (Math.hypot(local.x - handles.end.x, local.y - handles.end.y) <= radius) return "end";
+    if (Math.hypot(local.x - handles.start.x, local.y - handles.start.y) <= radius) return "start";
+    return null;
+  }
+
+  // Select tool on a drawing: connector endpoint handles, 4-corner resize handles, then element hit.
   function startElementGesture(event, state) {
     const local = localPoint(state, event);
-    const chosen = selectedFrame === state ? selectedElement() : null;
+    const chosenList = selectedFrame === state ? selectedElements() : [];
+    const chosen = chosenList.length === 1 ? chosenList[0] : null;
     const base = { state, before: snapshot(state), x: event.clientX, y: event.clientY };
-    if (chosen && SHAPES.has(chosen.type)) {
-      const corner = resizeCorner(chosen);
-      if (Math.hypot(local.x - corner.x, local.y - corner.y) <= 8 / view.z) {
+
+    if (chosen && (chosen.type === "arrow" || chosen.type === "line")) {
+      const byId = indexElements(state.elements);
+      const which = hitConnectorEndpoint(chosen, byId, local);
+      if (which) {
         event.preventDefault();
-        gesture = { ...base, kind: "resize", element: chosen, from: { w: chosen.w, h: chosen.h } };
+        freezeEnd(chosen, which, byId);
+        gesture = {
+          ...base,
+          kind: "endpoint",
+          element: chosen,
+          which,
+          snapTarget: null,
+        };
         viewport.setPointerCapture(event.pointerId);
+        viewport.classList.add("spaces-cursor-crosshair");
+        scheduleRender(state);
         return true;
       }
     }
-    const hit = hitElement(state.elements, local, 6 / view.z);
-    selectElement(state, hit?.id ?? null);
-    if (!hit) return false;
+
+    if (chosen && SHAPES.has(chosen.type)) {
+      const handle = hitCornerHandle(chosen, local);
+      if (handle) {
+        event.preventDefault();
+        gesture = {
+          ...base,
+          kind: "resize",
+          handle: handle.id,
+          element: chosen,
+          from: { x: chosen.x, y: chosen.y, w: chosen.w, h: chosen.h },
+        };
+        viewport.setPointerCapture(event.pointerId);
+        viewport.classList.add(
+          handle.id === "nw" || handle.id === "se" ? "spaces-cursor-nwse" : "spaces-cursor-nesw",
+        );
+        return true;
+      }
+    }
+
+    const hit = hitElement(state.elements, local, 7 / view.z);
+    if (!hit) {
+      if (!event.shiftKey) selectElement(null, null);
+      return false;
+    }
+
+    if (event.shiftKey) {
+      selectElement(state, hit.id, true);
+      event.preventDefault();
+      return true;
+    }
+
+    // Keep an existing multi-selection intact if clicking one of its members so the whole group drags.
+    if (!(selectedFrame === state && state.selectedSet.has(hit.id))) {
+      selectElement(state, hit.id);
+    }
+
     event.preventDefault();
-    gesture = { ...base, kind: "element", element: hit, from: null, moved: false };
+    const draggingIds = [...state.selectedSet];
+    gesture = {
+      ...base,
+      kind: "element",
+      element: hit,
+      draggingIds,
+      fromMap: null,
+      moved: false,
+      altClone: event.altKey,
+    };
     return true;
+  }
+
+  function moveEndpoint(event) {
+    const { state, element: connector, which } = gesture;
+    const worldPt = toWorld(event.clientX, event.clientY);
+    const local = { x: worldPt.x - state.at.x, y: worldPt.y - state.at.y };
+    const byId = indexElements(state.elements);
+    const [curStart, curEnd] = connectorEnds(connector, byId);
+    const anchor = which === "start" ? curEnd : curStart;
+
+    let targetX = local.x;
+    let targetY = local.y;
+    if (event.shiftKey) {
+      const [sdx, sdy] = snapAngle(targetX - anchor.x, targetY - anchor.y);
+      targetX = anchor.x + sdx;
+      targetY = anchor.y + sdy;
+    }
+
+    const otherBoundId = which === "start" ? connector.end : connector.start;
+    const targetWorld = { x: state.at.x + targetX, y: state.at.y + targetY };
+    const hit = event.altKey
+      ? null
+      : findShapeInAnyFrame(targetWorld, state, otherBoundId, SNAP_MARGIN / view.z);
+    gesture.snapTarget = hit;
+
+    if (hit && hit.state === state) {
+      connector[which] = hit.shape.id;
+      const [a, b] = connectorEnds(connector, byId);
+      setSnapHighlight(state, hit.shape.id, which === "start" ? a : b);
+    } else {
+      delete connector[which];
+      if (hit) {
+        targetX = hit.shape.x + hit.shape.w / 2 + hit.state.at.x - state.at.x;
+        targetY = hit.shape.y + hit.shape.h / 2 + hit.state.at.y - state.at.y;
+        setSnapHighlight(hit.state, hit.shape.id, null);
+      } else {
+        clearSnapHighlight();
+      }
+      if (which === "start") {
+        const endPt = curEnd;
+        connector.x = tenth(targetX);
+        connector.y = tenth(targetY);
+        connector.points = [
+          [0, 0],
+          [tenth(endPt.x - targetX), tenth(endPt.y - targetY)],
+        ];
+      } else {
+        const startPt = curStart;
+        connector.x = tenth(startPt.x);
+        connector.y = tenth(startPt.y);
+        connector.points = [
+          [0, 0],
+          [tenth(targetX - startPt.x), tenth(targetY - startPt.y)],
+        ];
+      }
+      scheduleRender(state);
+    }
+  }
+
+  function endEndpoint() {
+    const { state, element: connector, which, before, snapTarget } = gesture;
+    clearSnapHighlight();
+    const otherBoundId = which === "start" ? connector.end : connector.start;
+    if (snapTarget) {
+      if (snapTarget.state === state) {
+        if (snapTarget.shape.id !== otherBoundId) connector[which] = snapTarget.shape.id;
+      } else {
+        const idMap = mergeFrameInto(state, snapTarget.state);
+        if (idMap) {
+          const mergedId = idMap.get(snapTarget.shape.id);
+          if (mergedId && mergedId !== otherBoundId) connector[which] = mergedId;
+        }
+      }
+    }
+    finish(state, before);
+  }
+
+  function computeSnapGuides(state, movingIds, rawBox) {
+    const tol = GUIDE_TOLERANCE / view.z;
+    const byId = indexElements(state.elements);
+    const candidates = state.elements.filter(
+      (entry) => !movingIds.has(entry.id) && SHAPES.has(entry.type),
+    );
+    if (!candidates.length) return { dx: 0, dy: 0, guides: [] };
+
+    const mX = [rawBox.x, rawBox.x + rawBox.w / 2, rawBox.x + rawBox.w];
+    const mY = [rawBox.y, rawBox.y + rawBox.h / 2, rawBox.y + rawBox.h];
+    let bestDx = null;
+    let bestXLine = null;
+    let bestDy = null;
+    let bestYLine = null;
+
+    for (const other of candidates) {
+      const b = bounds(other, byId);
+      const oX = [b.x, b.x + b.w / 2, b.x + b.w];
+      const oY = [b.y, b.y + b.h / 2, b.y + b.h];
+      for (const x1 of mX) {
+        for (const x2 of oX) {
+          const d = x2 - x1;
+          if (Math.abs(d) <= tol && (bestDx === null || Math.abs(d) < Math.abs(bestDx))) {
+            bestDx = d;
+            bestXLine = {
+              x1: x2,
+              y1: Math.min(rawBox.y, b.y) - 16,
+              x2: x2,
+              y2: Math.max(rawBox.y + rawBox.h, b.y + b.h) + 16,
+            };
+          }
+        }
+      }
+      for (const y1 of mY) {
+        for (const y2 of oY) {
+          const d = y2 - y1;
+          if (Math.abs(d) <= tol && (bestDy === null || Math.abs(d) < Math.abs(bestDy))) {
+            bestDy = d;
+            bestYLine = {
+              x1: Math.min(rawBox.x, b.x) - 16,
+              y1: y2,
+              x2: Math.max(rawBox.x + rawBox.w, b.x + b.w) + 16,
+              y2: y2,
+            };
+          }
+        }
+      }
+    }
+    const guides = [];
+    if (bestXLine) guides.push(bestXLine);
+    if (bestYLine) guides.push(bestYLine);
+    return { dx: bestDx ?? 0, dy: bestDy ?? 0, guides };
+  }
+
+  function freezeUnselectedConnectorEnds(entry, idSet, byId) {
+    if (entry.type !== "arrow" && entry.type !== "line") return;
+    if (entry.start && !idSet.has(entry.start)) freezeEnd(entry, "start", byId);
+    if (entry.end && !idSet.has(entry.end)) freezeEnd(entry, "end", byId);
+  }
+
+  function beginElementDrag(event, state) {
+    gesture.moved = true;
+    viewport.setPointerCapture(event.pointerId);
+    viewport.classList.add("spaces-dragging", "spaces-cursor-move");
+
+    if (gesture.altClone && state.elements.length + gesture.draggingIds.length <= MAX_ELEMENTS) {
+      const originals = state.elements.filter((entry) => gesture.draggingIds.includes(entry.id));
+      const copies = cloneElements(originals, 0, 0);
+      state.elements.push(...copies);
+      gesture.draggingIds = copies.map((entry) => entry.id);
+      selectElements(state, gesture.draggingIds);
+    }
+
+    const idSet = new Set(gesture.draggingIds);
+    const byId = indexElements(state.elements);
+    const fromMap = new Map();
+    for (const entry of state.elements) {
+      if (!idSet.has(entry.id)) continue;
+      freezeUnselectedConnectorEnds(entry, idSet, byId);
+      fromMap.set(entry.id, { x: entry.x, y: entry.y });
+    }
+    gesture.fromMap = fromMap;
+    gesture.idSet = idSet;
+  }
+
+  function applyElementSnap(state, movingEntries, wdx, wdy) {
+    for (const entry of movingEntries) {
+      const origin = gesture.fromMap.get(entry.id);
+      entry.x = origin.x + wdx;
+      entry.y = origin.y + wdy;
+    }
+    const byId = indexElements(state.elements);
+    const boxes = movingEntries
+      .filter((entry) => SHAPES.has(entry.type))
+      .map((entry) => bounds(entry, byId));
+    const minX = Math.min(...boxes.map((b) => b.x));
+    const minY = Math.min(...boxes.map((b) => b.y));
+    const maxX = Math.max(...boxes.map((b) => b.x + b.w));
+    const maxY = Math.max(...boxes.map((b) => b.y + b.h));
+    const snapped = computeSnapGuides(state, gesture.idSet, {
+      x: minX,
+      y: minY,
+      w: maxX - minX,
+      h: maxY - minY,
+    });
+    state.overlay = snapped.guides.length ? { guides: snapped.guides } : null;
+    return [wdx + snapped.dx, wdy + snapped.dy];
   }
 
   function moveElement(event) {
     const dx = event.clientX - gesture.x;
     const dy = event.clientY - gesture.y;
-    const { state, element: shape } = gesture;
+    const { state } = gesture;
     if (!gesture.moved) {
       if (Math.hypot(dx, dy) < 3) return;
-      gesture.moved = true;
-      viewport.setPointerCapture(event.pointerId);
-      viewport.classList.add("spaces-dragging");
-      if (shape.start || shape.end) freeze(shape, indexElements(state.elements));
-      gesture.from = { x: shape.x, y: shape.y };
+      beginElementDrag(event, state);
     }
-    shape.x = tenth(gesture.from.x + dx / view.z);
-    shape.y = tenth(gesture.from.y + dy / view.z);
-    render(state);
+    let wdx = dx / view.z;
+    let wdy = dy / view.z;
+    const movingEntries = state.elements.filter((entry) => gesture.idSet.has(entry.id));
+    if (!event.altKey && movingEntries.some((entry) => SHAPES.has(entry.type))) {
+      [wdx, wdy] = applyElementSnap(state, movingEntries, wdx, wdy);
+    } else {
+      state.overlay = null;
+    }
+    for (const entry of movingEntries) {
+      const origin = gesture.fromMap.get(entry.id);
+      entry.x = tenth(origin.x + wdx);
+      entry.y = tenth(origin.y + wdy);
+    }
+    scheduleRender(state);
   }
 
   function moveResize(event) {
-    const { element: shape, from, state } = gesture;
-    shape.w = tenth(Math.max(8, from.w + (event.clientX - gesture.x) / view.z));
-    shape.h = tenth(Math.max(8, from.h + (event.clientY - gesture.y) / view.z));
-    render(state);
+    const { element: shape, from, state, handle } = gesture;
+    const dx = (event.clientX - gesture.x) / view.z;
+    const dy = (event.clientY - gesture.y) / view.z;
+    const minSize = 16;
+
+    let left = from.x;
+    let top = from.y;
+    let right = from.x + from.w;
+    let bottom = from.y + from.h;
+
+    if (handle.includes("e")) right = Math.max(left + minSize, from.x + from.w + dx);
+    if (handle.includes("w")) left = Math.min(right - minSize, from.x + dx);
+    if (handle.includes("s")) bottom = Math.max(top + minSize, from.y + from.h + dy);
+    if (handle.includes("n")) top = Math.min(bottom - minSize, from.y + dy);
+
+    let w = right - left;
+    let h = bottom - top;
+    if (event.shiftKey && from.w > 0 && from.h > 0) {
+      const ratio = from.w / from.h;
+      if (w / h > ratio) h = w / ratio;
+      else w = h * ratio;
+      if (handle.includes("w")) left = right - w;
+      if (handle.includes("n")) top = bottom - h;
+    }
+
+    shape.x = tenth(left);
+    shape.y = tenth(top);
+    shape.w = tenth(Math.max(minSize, w));
+    shape.h = tenth(Math.max(minSize, h));
+    scheduleRender(state);
   }
 
   function endElement() {
@@ -1125,13 +1910,16 @@ export function createSpacesView({ $, api, button, element, message }) {
 
   function deleteElement() {
     const state = selectedFrame;
-    const id = state.selected;
+    if (!state || !state.selectedSet.size) return;
+    const ids = new Set(state.selectedSet);
     const before = snapshot(state);
     const byId = indexElements(state.elements);
     for (const entry of state.elements) {
-      if (entry.start === id || entry.end === id) freeze(entry, byId);
+      if (ids.has(entry.id)) continue;
+      if (entry.start && ids.has(entry.start)) freezeEnd(entry, "start", byId);
+      if (entry.end && ids.has(entry.end)) freezeEnd(entry, "end", byId);
     }
-    state.elements = state.elements.filter((entry) => entry.id !== id);
+    state.elements = state.elements.filter((entry) => !ids.has(entry.id));
     selectElement(null, null);
     finish(state, before);
   }
@@ -1285,6 +2073,7 @@ export function createSpacesView({ $, api, button, element, message }) {
       true,
     );
     if (active && list && action) applyLoadedAction(action, list);
+    if (active) startBackgroundSync();
   }
 
   function applyLoadedAction(action, list) {
@@ -1319,6 +2108,29 @@ export function createSpacesView({ $, api, button, element, message }) {
     return Boolean(frame.dirty || frame.writing || frame.editing || gesture?.state === frame);
   }
 
+  function reconcileCardItem(item, existing) {
+    const node = existing.get(item.id);
+    if (node && holdsLocalState(node)) return;
+    if (item.at && (!node || gesture?.node !== node)) positions.set(item.id, item.at);
+    items.set(item.id, item);
+    const sig = signature(item);
+    let target = node;
+    if (!target || signatures.get(target) !== sig) {
+      const next = card(item);
+      signatures.set(next, sig);
+      if (target) {
+        const frame = frames.get(target);
+        if (frame) forget(frame);
+        const old = target.querySelector(".spaces-embed");
+        if (old) observer.unobserve(old);
+        target.replaceWith(next);
+      } else world.append(next);
+      target = next;
+    } else refreshPaper(target);
+    const at = positions.get(item.id);
+    if (at && gesture?.node !== target) place(target, at);
+  }
+
   // Reuse the card of every unchanged item so its images stay decoded and its embeds do not
   // reload; only added, edited and removed cards touch the DOM. Cards are never reordered,
   // since moving an iframe in the DOM reloads it.
@@ -1329,25 +2141,7 @@ export function createSpacesView({ $, api, button, element, message }) {
     const wanted = new Set();
     for (const item of list) {
       wanted.add(item.id);
-      if (item.at && !positions.has(item.id)) positions.set(item.id, item.at);
-      let node = existing.get(item.id);
-      if (node && holdsLocalState(node)) continue;
-      items.set(item.id, item);
-      const sig = signature(item);
-      if (!node || signatures.get(node) !== sig) {
-        const next = card(item);
-        signatures.set(next, sig);
-        if (node) {
-          const frame = frames.get(node);
-          if (frame) forget(frame);
-          const old = node.querySelector(".spaces-embed");
-          if (old) observer.unobserve(old);
-          node.replaceWith(next);
-        } else world.append(next);
-        node = next;
-      } else refreshPaper(node);
-      const at = positions.get(item.id);
-      if (at && gesture?.node !== node) place(node, at);
+      reconcileCardItem(item, existing);
     }
     for (const [id, node] of existing) {
       if (wanted.has(id) || holdsLocalState(node)) continue;
@@ -1366,10 +2160,16 @@ export function createSpacesView({ $, api, button, element, message }) {
     if (slot.parentElement !== node) slot.parentElement.hidden = slot.hidden;
   }
 
-  async function loadCards() {
+  async function loadCards({ poll = false } = {}) {
     const generation = ++listGeneration;
-    const result = await api("spaces", { action: "list" });
+    const payload =
+      poll && lastRevision !== null
+        ? { action: "list", sinceRevision: lastRevision }
+        : { action: "list" };
+    const result = await api("spaces", payload);
     if (!active || generation !== listGeneration) return;
+    if (typeof result.revision === "number") lastRevision = result.revision;
+    if (result.unchanged) return;
     ready = true;
     reconcileCards(result.items);
     updateEmbedVisibility();
@@ -1488,10 +2288,17 @@ export function createSpacesView({ $, api, button, element, message }) {
     control.addEventListener("click", () => setTool(control.dataset.tool));
   for (const swatch of colors.querySelectorAll("[data-color]"))
     swatch.addEventListener("click", () => setColor(swatch.dataset.color));
-  $("spaces-zoom-in").addEventListener("click", () => zoomTo(view.z * 1.25));
-  $("spaces-zoom-out").addEventListener("click", () => zoomTo(view.z / 1.25));
-  $("spaces-zoom-reset").addEventListener("click", () => zoomTo(1));
-  $("spaces-zoom-fit").addEventListener("click", fit);
+  unlinkBtn.addEventListener("click", unlinkSelected);
+  detachBtn.addEventListener("click", detachSelected);
+  duplicateBtn.addEventListener("click", duplicateSelected);
+  $("spaces-zoom-in").addEventListener("click", () =>
+    zoomTo(view.z * 1.25, undefined, undefined, true),
+  );
+  $("spaces-zoom-out").addEventListener("click", () =>
+    zoomTo(view.z / 1.25, undefined, undefined, true),
+  );
+  $("spaces-zoom-reset").addEventListener("click", () => zoomTo(1, undefined, undefined, true));
+  $("spaces-zoom-fit").addEventListener("click", () => fit(true));
   searchInput.addEventListener("keydown", (event) => {
     if (event.key === "Enter") {
       event.preventDefault();
@@ -1605,19 +2412,177 @@ export function createSpacesView({ $, api, button, element, message }) {
 
   // ---- Pointer --------------------------------------------------------------------------
 
+  const CURSOR_CLASSES = [
+    "spaces-cursor-nwse",
+    "spaces-cursor-nesw",
+    "spaces-cursor-move",
+    "spaces-cursor-crosshair",
+  ];
+
+  function clearHoverCursor() {
+    viewport.classList.remove(...CURSOR_CLASSES);
+  }
+
+  function updateHoverCursor(event) {
+    if (gesture || tool !== "select" || spaceHeld) {
+      clearHoverCursor();
+      return;
+    }
+    const chosenList = selectedFrame ? selectedElements() : [];
+    const chosen = chosenList.length === 1 ? chosenList[0] : null;
+    if (chosen && selectedFrame) {
+      const local = localPoint(selectedFrame, event);
+      if (chosen.type === "arrow" || chosen.type === "line") {
+        const which = hitConnectorEndpoint(chosen, indexElements(selectedFrame.elements), local);
+        if (which) {
+          clearHoverCursor();
+          viewport.classList.add("spaces-cursor-crosshair");
+          return;
+        }
+      }
+      if (SHAPES.has(chosen.type)) {
+        const handle = hitCornerHandle(chosen, local);
+        if (handle) {
+          clearHoverCursor();
+          viewport.classList.add(
+            handle.id === "nw" || handle.id === "se" ? "spaces-cursor-nwse" : "spaces-cursor-nesw",
+          );
+          return;
+        }
+      }
+    }
+    clearHoverCursor();
+  }
+
   function startPan(event) {
     event.preventDefault();
+    cancelViewAnimation();
     gesture = { kind: "pan", x: event.clientX, y: event.clientY, from: { ...view } };
     viewport.setPointerCapture(event.pointerId);
     viewport.classList.add("spaces-panning");
   }
 
+  function startMarquee(event) {
+    event.preventDefault();
+    cancelViewAnimation();
+    const area = viewport.getBoundingClientRect();
+    const startWorld = toWorld(event.clientX, event.clientY);
+    gesture = {
+      kind: "marquee",
+      area,
+      x: event.clientX,
+      y: event.clientY,
+      startWorld,
+      moved: false,
+      additive: event.shiftKey,
+    };
+    viewport.setPointerCapture(event.pointerId);
+  }
+
+  function boxesIntersect(a, b) {
+    return a.x <= b.x + b.w && a.x + a.w >= b.x && a.y <= b.y + b.h && a.y + a.h >= b.y;
+  }
+
+  function moveMarquee(event) {
+    const dx = event.clientX - gesture.x;
+    const dy = event.clientY - gesture.y;
+    if (!gesture.moved && Math.hypot(dx, dy) < 4) return;
+    gesture.moved = true;
+    const { area } = gesture;
+    const left = Math.min(gesture.x, event.clientX) - area.left;
+    const top = Math.min(gesture.y, event.clientY) - area.top;
+    const width = Math.abs(dx);
+    const height = Math.abs(dy);
+    marqueeNode.hidden = false;
+    marqueeNode.style.left = left + "px";
+    marqueeNode.style.top = top + "px";
+    marqueeNode.style.width = width + "px";
+    marqueeNode.style.height = height + "px";
+
+    const curWorld = toWorld(event.clientX, event.clientY);
+    const rect = {
+      x: Math.min(gesture.startWorld.x, curWorld.x),
+      y: Math.min(gesture.startWorld.y, curWorld.y),
+      w: Math.abs(curWorld.x - gesture.startWorld.x),
+      h: Math.abs(curWorld.y - gesture.startWorld.y),
+    };
+
+    // Check if the marquee selects drawing elements inside a single frame.
+    const matchedFrames = [];
+    for (const node of world.querySelectorAll(":scope > .spaces-frame:not([hidden])")) {
+      const state = frames.get(node);
+      if (!state?.elements.length) continue;
+      const byId = indexElements(state.elements);
+      const localRect = {
+        x: rect.x - state.at.x,
+        y: rect.y - state.at.y,
+        w: rect.w,
+        h: rect.h,
+      };
+      const ids = [];
+      for (const entry of state.elements) {
+        if (boxesIntersect(bounds(entry, byId), localRect)) ids.push(entry.id);
+      }
+      if (ids.length) matchedFrames.push({ state, ids });
+    }
+
+    const nonFrameHits = [];
+    for (const node of cards()) {
+      if (frames.has(node)) continue;
+      if (boxesIntersect(cardBox(node), rect)) nonFrameHits.push(node);
+    }
+
+    if (matchedFrames.length === 1 && !nonFrameHits.length) {
+      const { state, ids } = matchedFrames[0];
+      selectCard(state.node);
+      selectElements(state, ids);
+      return;
+    }
+
+    selectElement(null, null);
+    clearSelectedCards();
+    for (const { state } of matchedFrames) {
+      selectedCards.add(state.node);
+      state.node.classList.add("spaces-selected");
+      selectedCard = state.node;
+    }
+    for (const node of nonFrameHits) {
+      selectedCards.add(node);
+      node.classList.add("spaces-selected");
+      selectedCard = node;
+    }
+  }
+
+  function endMarquee() {
+    marqueeNode.hidden = true;
+    if (!gesture.moved && !gesture.additive) {
+      selectCard(null);
+      selectElement(null, null);
+    }
+  }
+
   // A card moves once the pointer travels a few pixels, so a plain click still opens it.
+  // Uses GPU translate3d during drag and commits left/top once on pointerup for 60fps smoothness.
   function startCardGesture(event, node) {
-    const frame = frames.get(node);
-    const from = frame?.at ?? positions.get(node.dataset.id);
-    if (!from) return;
-    gesture = { kind: "card", node, x: event.clientX, y: event.clientY, from, moved: false };
+    const groupNodes =
+      selectedCards.has(node) && selectedCards.size > 1 ? [...selectedCards] : [node];
+    const entries = [];
+    for (const itemNode of groupNodes) {
+      const frame = frames.get(itemNode);
+      const from = frame?.at ?? positions.get(itemNode.dataset.id);
+      if (from) entries.push({ node: itemNode, from: { ...from } });
+    }
+    if (!entries.length) return;
+    gesture = {
+      kind: "card",
+      node,
+      entries,
+      x: event.clientX,
+      y: event.clientY,
+      dx: 0,
+      dy: 0,
+      moved: false,
+    };
   }
 
   function moveCard(event) {
@@ -1627,27 +2592,43 @@ export function createSpacesView({ $, api, button, element, message }) {
       if (Math.hypot(dx, dy) < 4) return;
       gesture.moved = true;
       viewport.setPointerCapture(event.pointerId);
-      viewport.classList.add("spaces-dragging");
-      gesture.node.classList.add("spaces-card-lifted");
-      lift(gesture.node);
+      viewport.classList.add("spaces-dragging", "spaces-cursor-move");
+      for (const entry of gesture.entries) {
+        entry.node.classList.add("spaces-card-lifted");
+        lift(entry.node);
+      }
     }
-    const at = {
-      ...gesture.from,
-      x: Math.round(clamp(gesture.from.x + dx / view.z, -LIMIT, LIMIT)),
-      y: Math.round(clamp(gesture.from.y + dy / view.z, -LIMIT, LIMIT)),
-    };
-    if (gesture.node.dataset.id) positions.set(gesture.node.dataset.id, at);
-    place(gesture.node, at);
+    const wdx = Math.round(dx / view.z);
+    const wdy = Math.round(dy / view.z);
+    gesture.dx = wdx;
+    gesture.dy = wdy;
+    for (const entry of gesture.entries) {
+      entry.node.style.transform = `translate3d(${wdx}px, ${wdy}px, 0)`;
+    }
   }
 
   function endCard() {
     if (!gesture.moved) return;
-    const { node } = gesture;
-    const id = node.dataset.id;
-    node.classList.remove("spaces-card-lifted");
-    // A drawing still being added carries its position in that save.
-    if (id) void savePositions([{ id, at: positions.get(id) }]);
-    else if (frames.has(node)) scheduleSave(frames.get(node));
+    const toSave = [];
+    for (const entry of gesture.entries) {
+      const { node, from } = entry;
+      node.style.transform = "";
+      node.classList.remove("spaces-card-lifted");
+      const at = {
+        ...from,
+        x: Math.round(clamp(from.x + gesture.dx, -LIMIT, LIMIT)),
+        y: Math.round(clamp(from.y + gesture.dy, -LIMIT, LIMIT)),
+      };
+      place(node, at);
+      const id = node.dataset.id;
+      if (id) {
+        positions.set(id, at);
+        toSave.push({ id, at });
+      } else if (frames.has(node)) {
+        scheduleSave(frames.get(node));
+      }
+    }
+    if (toSave.length) void savePositions(toSave);
     justDragged = true;
     setTimeout(() => {
       justDragged = false;
@@ -1730,6 +2711,7 @@ export function createSpacesView({ $, api, button, element, message }) {
 
   function startPinch() {
     if (gesture) dropGesture();
+    cancelViewAnimation();
     const [a, b] = [...touches.values()];
     const area = viewport.getBoundingClientRect();
     const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
@@ -1762,6 +2744,7 @@ export function createSpacesView({ $, api, button, element, message }) {
   // Ends the one-finger gesture a pinch interrupts. A stroke being drawn is thrown away, since
   // the second finger means the first was not drawing; a move or resize keeps where it got to.
   function dropGesture() {
+    clearSnapHighlight();
     if (gesture.kind === "draw") {
       const { state, element: shape, before } = gesture;
       state.elements = state.elements.filter((entry) => entry !== shape);
@@ -1769,7 +2752,13 @@ export function createSpacesView({ $, api, button, element, message }) {
       finish(state, before);
     } else ends[gesture.kind]?.();
     gesture = null;
-    viewport.classList.remove("spaces-panning", "spaces-dragging", "spaces-resizing");
+    marqueeNode.hidden = true;
+    viewport.classList.remove(
+      "spaces-panning",
+      "spaces-dragging",
+      "spaces-resizing",
+      ...CURSOR_CLASSES,
+    );
   }
 
   function movePan(event) {
@@ -1780,17 +2769,21 @@ export function createSpacesView({ $, api, button, element, message }) {
 
   const moves = {
     pan: movePan,
+    marquee: moveMarquee,
     card: moveCard,
     draw: moveDraw,
     element: moveElement,
+    endpoint: moveEndpoint,
     resize: moveResize,
     "card-resize": moveCardResize,
     pinch: movePinch,
   };
   const ends = {
+    marquee: endMarquee,
     card: endCard,
     draw: endDraw,
     element: endElement,
+    endpoint: endEndpoint,
     resize: endElement,
     "card-resize": endCardResize,
   };
@@ -1806,6 +2799,30 @@ export function createSpacesView({ $, api, button, element, message }) {
     return true;
   }
 
+  function handleSelectPointerDown(event, node) {
+    if (event.target.closest(".spaces-resize")) {
+      selectCard(node);
+      startCardResize(event, node);
+      return;
+    }
+    // Check if the click lands on a handle (corner/endpoint) of an already-selected element
+    // even if that handle slightly overhangs outside the frame's DOM border.
+    const prevSelectedFrame = selectedFrame;
+    if (prevSelectedFrame && startElementGesture(event, prevSelectedFrame)) {
+      selectCard(prevSelectedFrame.node);
+      return;
+    }
+    if (!node) {
+      startMarquee(event);
+      return;
+    }
+    selectCard(node, event.shiftKey && !frames.has(node));
+    const frame = frames.get(node);
+    if (frame && frame !== prevSelectedFrame && startElementGesture(event, frame)) return;
+    if (!frame) selectElement(null, null);
+    startCardGesture(event, node);
+  }
+
   viewport.addEventListener("pointerdown", (event) => {
     if (extraTouch(event)) return;
     if (event.target.closest("textarea")) return;
@@ -1816,11 +2833,6 @@ export function createSpacesView({ $, api, button, element, message }) {
     }
     if (event.button !== 0 || mutating || gesture) return;
     const node = event.target.closest(".spaces-card");
-    if (tool === "select" && event.target.closest(".spaces-resize")) {
-      selectCard(node);
-      startCardResize(event, node);
-      return;
-    }
     if (DRAW_TOOLS.has(tool)) {
       startDraw(event, node?.classList.contains("spaces-frame") ? node : null);
       return;
@@ -1831,17 +2843,7 @@ export function createSpacesView({ $, api, button, element, message }) {
       setTool("select");
       return;
     }
-    if (!node) {
-      selectCard(null);
-      selectElement(null, null);
-      startPan(event);
-      return;
-    }
-    selectCard(node);
-    const frame = frames.get(node);
-    if (frame && startElementGesture(event, frame)) return;
-    if (!frame) selectElement(null, null);
-    startCardGesture(event, node);
+    handleSelectPointerDown(event, node);
   });
 
   viewport.addEventListener("pointermove", (event) => {
@@ -1853,6 +2855,7 @@ export function createSpacesView({ $, api, button, element, message }) {
     }
     pointer = toWorld(event.clientX, event.clientY);
     if (gesture) moves[gesture.kind](event);
+    else updateHoverCursor(event);
   });
 
   function endGesture(event) {
@@ -1866,12 +2869,21 @@ export function createSpacesView({ $, api, button, element, message }) {
     }
     if (gesture) ends[gesture.kind]?.();
     gesture = null;
-    viewport.classList.remove("spaces-panning", "spaces-dragging", "spaces-resizing");
+    marqueeNode.hidden = true;
+    viewport.classList.remove(
+      "spaces-panning",
+      "spaces-dragging",
+      "spaces-resizing",
+      ...CURSOR_CLASSES,
+    );
   }
   viewport.addEventListener("pointerup", endGesture);
   viewport.addEventListener("pointercancel", endGesture);
   viewport.addEventListener("pointerleave", () => {
-    if (!gesture) pointer = null;
+    if (!gesture) {
+      pointer = null;
+      clearHoverCursor();
+    }
   });
   // The click that ends a drag must not open the card.
   world.addEventListener(
@@ -1899,7 +2911,7 @@ export function createSpacesView({ $, api, button, element, message }) {
     }
     const frame = frames.get(node);
     if (!frame) return;
-    const hit = hitElement(frame.elements, localPoint(frame, event), 6 / view.z);
+    const hit = hitElement(frame.elements, localPoint(frame, event), 7 / view.z);
     if (hit && hit.type !== "pen") {
       selectElement(frame, hit.id);
       editLabel(frame, hit);
@@ -1909,13 +2921,15 @@ export function createSpacesView({ $, api, button, element, message }) {
     }
   });
 
-  // Scrolling pans; pinch or Ctrl/Cmd+scroll zooms around the pointer.
+  // Scrolling pans; pinch or Ctrl/Cmd+scroll zooms smoothly around the pointer.
   viewport.addEventListener(
     "wheel",
     (event) => {
       event.preventDefault();
+      cancelViewAnimation();
       if (event.ctrlKey || event.metaKey) {
-        zoomTo(view.z * Math.exp(-event.deltaY * 0.01), event.clientX, event.clientY);
+        const dy = clamp(event.deltaY, -80, 80);
+        zoomTo(view.z * Math.exp(-dy * 0.008), event.clientX, event.clientY);
         return;
       }
       const unit = event.deltaMode === 1 ? 16 : 1;
@@ -1947,7 +2961,7 @@ export function createSpacesView({ $, api, button, element, message }) {
   // ---- Keys -----------------------------------------------------------------------------
 
   function removeSelected() {
-    if (selectedFrame?.selected) {
+    if (selectedFrame?.selectedSet.size) {
       deleteElement();
       return;
     }
@@ -1979,12 +2993,13 @@ export function createSpacesView({ $, api, button, element, message }) {
     l: () => setTool("line"),
     t: () => setTool("text"),
     n: () => setTool("sticky"),
+    u: unlinkSelected,
     i: () => $("spaces-image-file").click(),
-    0: () => zoomTo(1),
-    1: fit,
-    "=": () => zoomTo(view.z * 1.25),
-    "+": () => zoomTo(view.z * 1.25),
-    "-": () => zoomTo(view.z / 1.25),
+    0: () => zoomTo(1, undefined, undefined, true),
+    1: () => fit(true),
+    "=": () => zoomTo(view.z * 1.25, undefined, undefined, true),
+    "+": () => zoomTo(view.z * 1.25, undefined, undefined, true),
+    "-": () => zoomTo(view.z / 1.25, undefined, undefined, true),
   };
   function canvasKeys(event) {
     return (
@@ -2004,22 +3019,50 @@ export function createSpacesView({ $, api, button, element, message }) {
       selectElement(null, null);
     },
   };
-  document.addEventListener("keydown", (event) => {
-    if (!canvasKeys(event) || gesture) return;
-    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") {
+  function handleModifierKey(event, key) {
+    if (key === "z") {
       event.preventDefault();
       if (event.shiftKey) redo();
       else undo();
+      return true;
+    }
+    if (key === "d") {
+      event.preventDefault();
+      duplicateSelected();
+      return true;
+    }
+    if (event.shiftKey && key === "g") {
+      event.preventDefault();
+      detachSelected();
+      return true;
+    }
+    if (key === "a" && selectedFrame?.elements.length) {
+      event.preventDefault();
+      selectElements(
+        selectedFrame,
+        selectedFrame.elements.map((entry) => entry.id),
+      );
+      return true;
+    }
+    return false;
+  }
+
+  document.addEventListener("keydown", (event) => {
+    if (!canvasKeys(event) || gesture) return;
+    const mod = event.metaKey || event.ctrlKey;
+    const key = event.key.toLowerCase();
+    if (mod) {
+      handleModifierKey(event, key);
       return;
     }
-    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.altKey) return;
     if (event.key === " " && !event.target.closest?.("button")) {
       event.preventDefault();
       spaceHeld = true;
       viewport.classList.add("spaces-space-held");
       return;
     }
-    const action = keyActions[event.key] ?? shortcuts[event.key.toLowerCase()];
+    const action = keyActions[event.key] ?? shortcuts[key];
     if (!action || event.repeat || mutating) return;
     event.preventDefault();
     action(event);
@@ -2029,7 +3072,7 @@ export function createSpacesView({ $, api, button, element, message }) {
     spaceHeld = false;
     viewport.classList.remove("spaces-space-held");
   });
-  applyView();
+  applyViewImmediate();
   updateColors();
 
   return {
@@ -2037,6 +3080,8 @@ export function createSpacesView({ $, api, button, element, message }) {
     resume,
     suspend() {
       active = false;
+      stopBackgroundSync();
+      cancelViewAnimation();
       clearTimeout(searchTimer);
       searchGeneration++;
       searchPending = false;

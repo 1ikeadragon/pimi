@@ -5,8 +5,6 @@ const PADDING_X_PX = 3;
 const PADDING_Y_PX = 1;
 const LINE_JOIN_TOLERANCE_PX = 2;
 
-export const ANNOTATION_OVERLAY_TOTAL_MS = FADE_MS;
-
 interface Box {
   left: number;
   top: number;

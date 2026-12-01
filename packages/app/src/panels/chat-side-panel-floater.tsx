@@ -1,5 +1,5 @@
 import { FileDiff } from "lucide-react-native";
-import { memo, useCallback, useRef, type ReactElement } from "react";
+import { memo, useCallback, useEffect, useRef, type ReactElement } from "react";
 import { Text, View, type PressableStateCallbackType } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import type { ActionItem } from "@pimi/protocol/action-items/types";
@@ -15,7 +15,10 @@ import { PressHighlight } from "@/components/ui/press-highlight";
 import { useRetainedPanelActive } from "@/components/retained-panel";
 import { useDaemonConfig } from "@/hooks/use-daemon-config";
 import { useIsCompactFormFactor } from "@/constants/layout";
+import { isWeb } from "@/constants/platform";
 import { useTranslation } from "@/i18n/use-translation";
+import { useOverlayRegistration, type KeyboardInputEvent } from "@/keyboard";
+import { useGlobalOverlayLayer } from "@/lib/overlay-root";
 import { findPaneById } from "@/stores/workspace-layout-actions";
 import {
   selectExplorerSidebarPaneId,
@@ -34,6 +37,7 @@ const CHANGES_TAB_ID = buildDeterministicWorkspaceTabId({ kind: "changes_tree" }
 const EXPANDED = { expanded: true };
 const COLLAPSED = { expanded: false };
 const NO_ITEMS: readonly ActionItem[] = [];
+const ESCAPE_KEY = ["Escape"] as const;
 
 /** True while the Explorer is on screen with Changes in front. */
 function useChangesShown(workspaceKey: string): boolean {
@@ -178,6 +182,7 @@ function ActionItemsNote({
   iconOnly: boolean;
 }) {
   const { t } = useTranslation();
+  const noteRef = useRef<View>(null);
   const paneActive = useRetainedPanelActive();
   const open = useActionItemsNote((state) => state.openFor === workspaceKey);
   const model = useActionItems({ serverId, agentId, active: paneActive });
@@ -187,10 +192,48 @@ function ActionItemsNote({
     () => useActionItemsNote.getState().toggle(workspaceKey),
     [workspaceKey],
   );
+  const close = useCallback(
+    () => useActionItemsNote.getState().close(workspaceKey),
+    [workspaceKey],
+  );
+  const layer = useGlobalOverlayLayer("floating", open);
+  const handleEscape = useCallback(
+    (event: KeyboardInputEvent) => {
+      if (event.key !== "Escape") return false;
+      event.preventDefault();
+      close();
+      return true;
+    },
+    [close],
+  );
+  useOverlayRegistration({
+    active: open,
+    layer,
+    keys: ESCAPE_KEY,
+    onKeyDown: handleEscape,
+    manageFocus: false,
+  });
+  useEffect(() => {
+    if (!isWeb || !open) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      const host = noteRef.current as unknown;
+      if (host instanceof HTMLElement && host.contains(target)) return;
+      const overlayRoot = document.getElementById("overlay-root");
+      if (overlayRoot?.contains(target)) return;
+      close();
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
+    };
+  }, [close, open]);
   const openCount = (items ?? NO_ITEMS).filter((item) => !item.done).length;
   const compact = iconOnly && !open;
   return (
     <View
+      ref={noteRef}
       style={[styles.note, open && styles.noteOpen, updated && styles.noteUpdated]}
       testID="action-items-note"
     >

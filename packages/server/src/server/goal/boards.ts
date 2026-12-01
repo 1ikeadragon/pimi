@@ -61,8 +61,4 @@ export class GoalBoard {
   discardVerifier(agentId: string): void {
     this.verifierSlots.delete(agentId);
   }
-
-  isGoalAgent(agentId: string): boolean {
-    return this.workerSlots.has(agentId) || this.verifierSlots.has(agentId);
-  }
 }

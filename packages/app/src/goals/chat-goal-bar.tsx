@@ -1,14 +1,15 @@
 import { Compass, ExternalLink, Pause, Play, Target } from "lucide-react-native";
-import { useCallback, useMemo, useState, type ReactElement } from "react";
+import { useCallback, useState, type ReactElement } from "react";
 import { Text, View } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
+import { PressHighlight } from "@/components/ui/press-highlight";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { EditingTextInput } from "@/components/ui/text-input";
 import { useToast } from "@/contexts/toast-context";
-import { goalStatusLabel, goalStatusVariant, isActiveGoalStatus } from "@/goals/goal-status";
-import { useGoalMutations, useGoals } from "@/goals/use-goals";
+import { goalStatusLabel, goalStatusVariant } from "@/goals/goal-status";
+import { useGoalMutations, useWorkspaceActiveGoal } from "@/goals/use-goals";
 import { pushPimiGoal } from "@/navigation/pimi-goals";
 import type { Theme } from "@/styles/theme";
 import { toErrorMessage } from "@/utils/error-messages";
@@ -16,35 +17,23 @@ import { toErrorMessage } from "@/utils/error-messages";
 const ThemedTarget = withUnistyles(Target);
 const mutedIconMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
 
+function backdropDismissStyle() {
+  return styles.backdropDismiss;
+}
+
 export interface ChatGoalBarProps {
   serverId: string;
   cwd: string | undefined;
 }
 
-function normalizePath(value: string | undefined): string {
-  return (value ?? "").replace(/\/+$/, "");
-}
-
 export function ChatGoalBar({ serverId, cwd }: ChatGoalBarProps): ReactElement | null {
   const toast = useToast();
-  const { goals } = useGoals();
+  const activeGoal = useWorkspaceActiveGoal(serverId, cwd);
   const { pauseGoal, resumeGoal, steerGoal } = useGoalMutations();
 
   const [steerOpen, setSteerOpen] = useState(false);
   const [steerText, setSteerText] = useState("");
   const [busy, setBusy] = useState(false);
-
-  const activeGoal = useMemo(() => {
-    const normalizedCwd = normalizePath(cwd);
-    if (!normalizedCwd) return null;
-    const matching = goals.filter(
-      (goal) =>
-        goal.serverId === serverId &&
-        (normalizePath(goal.cwd) === normalizedCwd ||
-          normalizePath(goal.workDir) === normalizedCwd),
-    );
-    return matching.find((goal) => isActiveGoalStatus(goal.status)) ?? null;
-  }, [cwd, goals, serverId]);
 
   const handleOpenDetail = useCallback(() => {
     if (!activeGoal) return;
@@ -157,6 +146,11 @@ export function ChatGoalBar({ serverId, cwd }: ChatGoalBarProps): ReactElement |
 
       <Modal visible={steerOpen} transparent animationType="fade" onRequestClose={handleCloseSteer}>
         <View style={styles.backdrop}>
+          <PressHighlight
+            style={backdropDismissStyle}
+            onPress={handleCloseSteer}
+            accessibilityLabel="Close dialog"
+          />
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>Steer Goal</Text>
             <Text style={styles.modalSubtitle}>
@@ -239,6 +233,13 @@ const styles = StyleSheet.create((theme) => ({
     justifyContent: "center",
     alignItems: "center",
     padding: theme.spacing[4],
+  },
+  backdropDismiss: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
   },
   modalCard: {
     width: "100%",

@@ -119,10 +119,6 @@ export function formatTime(at: number): string {
   return new Date(at).toLocaleTimeString();
 }
 
-export function formatScalar(value: string | number | boolean | undefined): string {
-  return value === undefined ? DASH : String(value);
-}
-
 /** Warning from 80% of a limit, negative at the limit. */
 export function limitTone(used: number, limit: number): Tone {
   if (used >= limit) return "negative";
