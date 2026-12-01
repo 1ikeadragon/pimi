@@ -237,8 +237,9 @@ function formatValue(value: unknown): string {
 export function tooltipRows(value: unknown): TooltipRow[] {
   if (value === null || value === undefined || value === "") return [];
   if (!isRecord(value)) return [{ label: "", value: formatValue(value) }];
+  // Vega formats a field missing from the hovered datum, such as an unpivoted series, as "NaN".
   return Object.entries(value)
-    .filter(([, field]) => field !== null && field !== undefined && field !== "")
+    .filter(([, field]) => field !== null && field !== undefined && field !== "" && field !== "NaN")
     .map(([label, field]) => ({ label, value: formatValue(field) }));
 }
 
