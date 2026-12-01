@@ -203,6 +203,8 @@ export interface FlowGraphProps {
   edges: readonly { from: string; to: string; label?: string }[];
   selectedId?: string;
   onSelect?(id: string): void;
+  /** Shows an open button in each box's top-right corner. */
+  onOpen?(id: string): void;
 }
 /** Keep `nodes` and `edges` referentially stable (useMemo): layout reruns when they change. */
 export declare const FlowGraph: ComponentType<FlowGraphProps>;

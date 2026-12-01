@@ -1,11 +1,11 @@
 import { useRpc } from "@pimi/plugin/client";
-import { Badge } from "@pimi/plugin/client/ui";
 import { useCallback } from "react";
 import { Text, View } from "react-native";
 import { BASELINE_ID, pauseRun, resumeRun, stopRun, type RunState } from "../shared/contracts.js";
 import { ActionButton } from "./action-button.js";
-import { formatNumber, formatPercent, STATUS_TONE } from "./format.js";
+import { formatNumber, formatPercent, RUN_DOT } from "./format.js";
 import { gainOf } from "./lab.js";
+import { Status } from "./parts.js";
 import type { Styles } from "./styles.js";
 
 function RunActionButton(props: {
@@ -96,7 +96,7 @@ export function RunHeader(props: {
     <View style={styles.runHeader}>
       <View style={styles.spread}>
         <ActionButton label="Back" styles={styles} onPress={props.onBack} />
-        <Badge label={state.status} tone={STATUS_TONE[state.status]} />
+        <Status label={state.status} dot={RUN_DOT[state.status]} styles={styles} />
       </View>
       <Text style={styles.title}>{state.config.name}</Text>
       <Text style={styles.muted} numberOfLines={2}>

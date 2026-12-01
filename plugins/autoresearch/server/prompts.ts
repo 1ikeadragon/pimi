@@ -1,3 +1,4 @@
+import { displayNumber } from "../shared/number.js";
 export interface ArchiveRow {
   id: string;
   parentId: string | null;
@@ -16,6 +17,7 @@ export interface ArchiveRow {
 export interface PromptContext {
   goal: string;
   evaluatorCommand: string;
+  repeats: number;
   direction: "maximize" | "minimize";
   protectedPaths: string[];
   archive: ArchiveRow[];
@@ -23,16 +25,22 @@ export interface PromptContext {
 }
 
 function shortNumber(value: number): string {
-  return String(Number(value.toPrecision(4)));
+  return displayNumber(value, 4);
+}
+
+function timesOf(repeats: number): string {
+  return repeats === 1
+    ? "once and uses the objective it reports"
+    : `${repeats} times and averages the objective it reports`;
 }
 
 function formatRow(row: ArchiveRow): string {
   const score =
     row.mean === null
       ? "no score"
-      : `${row.mean}${row.stdev ? ` +/- ${row.stdev.toFixed(4)}` : ""}`;
+      : `${row.mean}${row.stdev ? ` +/- ${displayNumber(row.stdev, 4)}` : ""}`;
   const parts = [
-    `${row.id}${row.incumbent ? " (incumbent)" : ""}`,
+    `${row.id}${row.incumbent ? " (current best)" : ""}`,
     `parent ${row.parentId ?? "-"}`,
   ];
   parts.push(`${row.status}`, score);
@@ -60,6 +68,7 @@ export interface ResearcherPromptInput {
   goal: string;
   direction: "maximize" | "minimize";
   evaluatorCommand: string;
+  repeats: number;
   protectedPaths: string[];
   generation: number;
   generations: number;
@@ -74,6 +83,7 @@ export interface ExecutorPromptInput {
   goal: string;
   direction: "maximize" | "minimize";
   evaluatorCommand: string;
+  repeats: number;
   protectedPaths: string[];
   checks: string[];
   hypothesis: { title: string; rationale: string; instructions: string };
@@ -108,7 +118,7 @@ Goal:
 ${input.goal}
 
 How results are scored:
-The controller runs this command on each candidate, several times, and averages the objective it reports. ${scoreRule(input.direction)}
+The controller runs this command on each candidate ${timesOf(input.repeats)}. ${scoreRule(input.direction)}
 ${input.evaluatorCommand}
 The scoring files are frozen copies kept outside the repo. You can read the versions in this repo to learn what is measured, but nobody in the run can change them, and you should not try to run the scoring yourself.
 
@@ -131,7 +141,7 @@ What to do:
 Each hypothesis needs:
 - title: a few words.
 - rationale: why this should move the objective, in one or two sentences.
-- parent: the commit the executor starts from. Use "incumbent" for the current best, "baseline" for the original, or a candidate id from the table that has a score. Starting from a candidate that is not the current best is worth it when it tried something promising that scored a little short or was not followed up.
+- parent: the commit the executor starts from. Use "best" for the current best, "baseline" for the original, or a candidate id from the table that has a score. Starting from a candidate that is not the current best is worth it when it tried something promising that scored a little short or was not followed up.
 - instructions: what the executor should change. The executor sees only this hypothesis, not the table or the notes, so name the files and say exactly what to change and what to leave alone.
 - evidence: at least one item showing what the hypothesis is based on. Each item is { kind, ref, why }:
   - kind "path": ref is a repo-relative file path that exists in the parent commit you chose.
@@ -146,7 +156,7 @@ Example of one hypothesis (the shape only; yours must come from this repository)
 {
   "title": "Cache parsed config between requests",
   "rationale": "c1-2 showed config parsing is about 30% of request time, and it is repeated on every request.",
-  "parent": "incumbent",
+  "parent": "best",
   "instructions": "In src/config/load.ts, keep the parsed config in a module-level variable keyed by the file's mtime and return it when the mtime has not changed. Do not change the config file format or anything under bench/.",
   "evidence": [
     { "kind": "path", "ref": "src/config/load.ts", "why": "parses the file on every call" },
@@ -179,7 +189,7 @@ What to do:
 ${input.hypothesis.instructions}
 
 How it is scored:
-The controller runs this command on your checkout, several times, and averages the objective it reports. ${scoreRule(input.direction)}
+The controller runs this command on your checkout ${timesOf(input.repeats)}. ${scoreRule(input.direction)}
 ${input.evaluatorCommand}
 The checkout you started from scored ${input.parentScore}. Your change needs to beat that.
 

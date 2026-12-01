@@ -8,7 +8,7 @@ import {
   type Scalar,
 } from "../shared/contracts.js";
 import { ActionButton } from "./action-button.js";
-import { cellNumber, formatCost, formatDuration, formatPercent, formatSigned } from "./format.js";
+import { cellNumber, formatSpread } from "./format.js";
 import { useLab } from "./lab-context.js";
 import { gainOf, nodeTitle, orderedNodes } from "./lab.js";
 
@@ -23,13 +23,13 @@ const FIXED: readonly Column[] = [
   { key: "status", label: "Status" },
   { key: "objective", label: "Objective", align: "end" },
   { key: "stdev", label: "±", align: "end" },
-  { key: "vsBaseline", label: "vs baseline", align: "end" },
+  { key: "vsBaseline", label: "vs baseline %", align: "end" },
 ];
 const OPTIONAL_FIXED: readonly Column[] = [
   { key: "vsParent", label: "vs parent", align: "end" },
   { key: "parent", label: "Parent" },
-  { key: "time", label: "Time", align: "end" },
-  { key: "cost", label: "Cost", align: "end" },
+  { key: "time", label: "Time (min)", align: "end" },
+  { key: "cost", label: "Cost ($)", align: "end" },
 ];
 const DESKTOP_MAX_EACH = 6;
 
@@ -80,16 +80,16 @@ function gainCell(
   baselineMean: number | null,
   node: CandidateNode,
   key: string,
-): string {
+): string | number {
+  // Numbers, so the table sorts these columns by value.
   const mean = node.score?.mean ?? null;
   if (mean === null) return "-";
   if (key === "vsBaseline") {
-    return baselineMean === null
-      ? "-"
-      : formatPercent(gainOf(state, mean, baselineMean), baselineMean);
+    if (baselineMean === null || baselineMean === 0) return "-";
+    return Math.round((gainOf(state, mean, baselineMean) / Math.abs(baselineMean)) * 1000) / 10;
   }
   const parent = node.parentId ? state.nodes[node.parentId]?.score : undefined;
-  return parent ? formatSigned(gainOf(state, mean, parent.mean)) : "-";
+  return parent ? cellNumber(gainOf(state, mean, parent.mean)) : "-";
 }
 
 function fixedCell(
@@ -107,7 +107,7 @@ function fixedCell(
     case "objective":
       return cellNumber(mean);
     case "stdev":
-      return cellNumber(node.score?.stdev);
+      return node.score ? Number(formatSpread(node.score.stdev)) : "-";
     case "vsBaseline":
     case "vsParent":
       return gainCell(state, baselineMean, node, key);
@@ -115,10 +115,10 @@ function fixedCell(
       return node.parentId ?? "-";
     case "time":
       return node.startedAt !== null && node.finishedAt !== null
-        ? formatDuration(node.finishedAt - node.startedAt)
+        ? Math.round((node.finishedAt - node.startedAt) / 6000) / 10
         : "-";
     case "cost":
-      return formatCost(node.spent);
+      return node.spent.usd > 0 ? Math.round(node.spent.usd * 100) / 100 : "-";
     default:
       return "-";
   }

@@ -10,11 +10,11 @@ const MAX_CANDIDATES = 40;
 
 function roleOf(node: CandidateNode, incumbentId: string): string {
   if (node.id === BASELINE_ID) return "baseline";
-  if (node.id === incumbentId) return "incumbent";
+  if (node.id === incumbentId) return "current best";
   return node.status === "promoted" ? "promoted" : "other";
 }
 
-export function ObjectiveCard() {
+export function ObjectiveCard(props: { height?: number }) {
   const { state, styles } = useLab();
   const baseline = state.nodes[BASELINE_ID]?.score?.mean;
   const incumbent = state.nodes[state.incumbentId];
@@ -26,11 +26,12 @@ export function ObjectiveCard() {
       .filter((generation) => generation.bestMean !== null)
       .map((generation) => ({ x: generation.n, y: generation.bestMean! }));
     return [
+      // Drawn last so it stays visible where the two lines meet.
+      { name: "Best of generation", points: best },
       {
-        name: "Incumbent",
+        name: "Current best",
         points: baseline === undefined ? kept : [{ x: 0, y: baseline }, ...kept],
       },
-      { name: "Best of generation", points: best },
     ];
   }, [state.generations, baseline]);
   if (series.every((line) => line.points.length === 0)) return null;
@@ -41,14 +42,20 @@ export function ObjectiveCard() {
         incumbent?.score?.mean ?? null,
       )}, confidence ${formatConfidence(incumbent?.confidence ?? null)}`}
     >
-      <LineChart series={series} x="count" xTitle="Generation" yTitle="Objective" height={220} />
+      <LineChart
+        series={series}
+        x="count"
+        xTitle="Generation"
+        yTitle="Objective"
+        height={props.height ?? 220}
+      />
       <Text style={styles.muted}>Baseline is generation 0.</Text>
     </Card>
   );
 }
 
 /** Every repeat value as a dot, the mean as a tick and min to max as a rule, per scored candidate. */
-export function CandidatesChart() {
+export function CandidatesChart(props: { height?: number }) {
   const { structure, styles } = useLab();
   const { values, total } = useMemo(() => {
     const scored = orderedNodes(structure).filter((node) => node.score !== null);
@@ -75,7 +82,7 @@ export function CandidatesChart() {
   }, [structure]);
   const spec = useMemo(
     () => ({
-      height: 220,
+      height: props.height ?? 220,
       data: { values },
       encoding: {
         x: {
@@ -107,7 +114,7 @@ export function CandidatesChart() {
         },
       ],
     }),
-    [values],
+    [values, props.height],
   );
   if (values.length === 0) return null;
   return (

@@ -27,10 +27,12 @@ import {
   User,
   Wrench,
   type LucideIcon,
+  ArrowUpRight,
 } from "lucide-react-native";
 import type { FlowKind, FlowNode, ViewTone } from "@pimi/protocol/chat-view";
 import { useTranslation } from "@/i18n/use-translation";
 import { ScrollView } from "@/components/ui/scroll-view";
+import { PressHighlight } from "@/components/ui/press-highlight";
 import { identityForeground, type IdentityColorName } from "@/styles/identity-colors";
 import { MIN_CONTENT_FONT_SIZE } from "@/hooks/use-settings/storage";
 import { inlineUnistylesStyle } from "@/styles/unistyles-inline-style";
@@ -421,6 +423,84 @@ function FlowIcons({
   });
 }
 
+function FlowOpenButton({
+  id,
+  label,
+  left,
+  top,
+  size,
+  color,
+  onOpen,
+}: {
+  id: string;
+  label: string;
+  left: number;
+  top: number;
+  size: number;
+  color?: string;
+  onOpen: (id: string) => void;
+}) {
+  const press = useCallback(() => onOpen(id), [id, onOpen]);
+  const position = useMemo(
+    () => inlineUnistylesStyle({ left, top, width: size, height: size }),
+    [left, top, size],
+  );
+  return (
+    <PressHighlight
+      accessibilityRole="button"
+      accessibilityLabel={`Open ${label}`}
+      testID={`chat-view-flow-open-${id}`}
+      onPress={press}
+      style={[styles.open, position]}
+      highlightStyle={styles.openPressed}
+    >
+      <ArrowUpRight size={Math.round(size * 0.6)} color={color} strokeWidth={2.5} />
+    </PressHighlight>
+  );
+}
+
+/**
+ * An arrow in the right end of each box's tile strip, for owners that open a box in full; the rest
+ * of the box selects it.
+ */
+function FlowOpenButtons({
+  scene,
+  tileColor,
+  mutedColor,
+  onOpen,
+}: {
+  scene: FlowScene;
+  tileColor?: string;
+  mutedColor?: string;
+  onOpen: (id: string) => void;
+}) {
+  const { scale } = scene;
+  return scene.boxes.map((item) => {
+    const { box } = item;
+    const side = item.tile === "side";
+    // A top tile is a strip across the box; a side tile leaves the box's top-right corner free.
+    const size = (side ? TOP_ICON + 8 : FLOW_TILE_STRIP) * scale;
+    return (
+      <FlowOpenButton
+        key={item.key}
+        id={item.key}
+        label={item.label}
+        left={(box.x + box.width) * scale - size}
+        top={box.y * scale}
+        size={size}
+        color={side ? mutedColor : tileColor}
+        onOpen={onOpen}
+      />
+    );
+  });
+}
+
+const ThemedFlowOpenButtons = withUnistyles(FlowOpenButtons);
+const mapOpenColors = (theme: Theme) => ({
+  tileColor: theme.colors.surface1,
+  mutedColor: theme.colors.foregroundMuted,
+});
+
 const ThemedFlowIcons = withUnistyles(FlowIcons);
 // The card colour on the tile: every tile colour clears 3:1 against it.
 const mapIconColor = (theme: Theme) => ({ color: theme.colors.surface1 });
@@ -438,12 +518,15 @@ export function FlowView({
   node,
   selectedId,
   onSelectNode,
+  onOpenNode,
 }: {
   node: FlowNode;
   /** A box kept highlighted by the owner of the view, such as a plugin screen. Chat passes none. */
   selectedId?: string;
   /** Called with the id of the box a reader presses. */
   onSelectNode?: (id: string) => void;
+  /** Shows an open button in each box's corner, called with that box's id. */
+  onOpenNode?: (id: string) => void;
 }) {
   const { t } = useTranslation();
   const minFontSize = useContext(FlowRealSizeContext) ? 0 : MIN_CONTENT_FONT_SIZE;
@@ -480,13 +563,17 @@ export function FlowView({
     [scale, scene],
   );
   const select = useCallback(
+    (index: number) => inspect(targets[index]?.key ?? null, true),
+    [inspect, targets],
+  );
+  // Hover only previews a box; the owner hears about a box when it is pressed.
+  const activate = useCallback(
     (index: number) => {
-      const key = targets[index]?.key ?? null;
-      inspect(key, true);
+      const key = targets[index]?.key;
       // Past the boxes, the targets are edge labels, which are not nodes.
-      if (key !== null && index < scene.boxes.length) onSelectNode?.(key);
+      if (key !== undefined && index < scene.boxes.length) onSelectNode?.(key);
     },
-    [inspect, onSelectNode, scene.boxes.length, targets],
+    [onSelectNode, scene.boxes.length, targets],
   );
   const renderPopover = useCallback(
     (index: number) => {
@@ -500,7 +587,8 @@ export function FlowView({
           </View>
         ) : null;
       }
-      if (!box.detail && !box.truncated) return null;
+      // An owner that handles presses shows the box itself, so hover adds no popover.
+      if (onSelectNode || (!box.detail && !box.truncated)) return null;
       return (
         <View style={styles.popover}>
           <Text style={styles.title}>{box.label}</Text>
@@ -508,7 +596,7 @@ export function FlowView({
         </View>
       );
     },
-    [scene.boxes, scene.targets],
+    [onSelectNode, scene.boxes, scene.targets],
   );
   const selected = useMemo(
     () => (selectedId === undefined ? -1 : scene.boxes.findIndex((box) => box.key === selectedId)),
@@ -540,10 +628,14 @@ export function FlowView({
         inspected={inspected}
         onSelect={select}
         onInspect={inspect}
+        onActivate={activate}
         renderPopover={renderPopover}
         clearBox
         testIDPrefix="chat-view-flow-node"
       />
+      {onOpenNode ? (
+        <ThemedFlowOpenButtons scene={scene} onOpen={onOpenNode} uniProps={mapOpenColors} />
+      ) : null}
     </View>
   );
   let body: ReactNode = null;
@@ -583,6 +675,12 @@ const styles = StyleSheet.create((theme) => ({
     paddingTop: theme.spacing[1],
   },
   icon: { position: "absolute", pointerEvents: "none" },
+  open: {
+    position: "absolute",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  openPressed: { opacity: 0.6 },
   popover: { gap: theme.spacing[1], maxWidth: 260, paddingVertical: theme.spacing[1] },
   title: {
     color: theme.colors.foreground,

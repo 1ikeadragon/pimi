@@ -9,11 +9,13 @@ For how built-ins load, see [plugins.md](plugins.md#built-in-plugins).
 A run is a tree of candidates grown in generations.
 
 1. The baseline commit is evaluated first. It is the root node (`baseline`).
-2. Each generation, a researcher agent reads the archive and notes and calls `autoresearch_submit_plan` with up to `candidatesPerGeneration` hypotheses. Each names a parent: `baseline`, `incumbent`, or any evaluated candidate.
+2. Each generation, a researcher agent reads the archive and notes and calls `autoresearch_submit_plan` with up to `candidatesPerGeneration` hypotheses. Each names a parent: `baseline`, `best` (the current best), or any evaluated candidate.
 3. One executor agent per hypothesis works in its own worktree cut from the parent commit (`c<generation>-<n>`). After every attempt the plugin runs the checks, commits, verifies protected paths, and evaluates. If the gain over the parent is not positive, the executor gets the scores and output tails and tries again, up to `attemptsPerCandidate`. The best attempt's commit is the candidate.
-4. When the generation finishes, the best candidate is compared with the incumbent. At most one candidate is promoted per generation.
+4. When the generation finishes, the best candidate is compared with the current best. At most one candidate is promoted per generation.
 
 Generation state is `planning`, `executing`, `evaluated`, `committed`, saved after every transition. Run status is `running`, `paused`, `stopped`, `completed`, or `failed`.
+
+Agents in any chat can drive runs: `autoresearch_start` starts one, `autoresearch_status` lists runs or describes one with its candidates and running evaluations, and `autoresearch_control` pauses, resumes, stops, or finalizes.
 
 Plugin restart turns every `running` run into `paused`, because its agents are gone. Resume continues the current generation: candidates without a score are redone from their parent, and planning restarts if no plan was stored. One controller owns a run at a time.
 
@@ -36,7 +38,7 @@ Only `objective` decides promotion. Everything else is for you to read in the UI
 
 Write `metrics` for every number you would want to compare between candidates. Write `params` for every setting a candidate may change, so the table can show what differed. Write `samples` when the output is something a person judges by reading it. Use the same sample `name` in every candidate: samples are lined up across candidates by `name`.
 
-While the command runs, append one JSON object per line to `$PIMI_PROGRESS`. Each line may hold `step`, `totalSteps`, `metrics`, `params`, `samples`, `checkpoints`, and `message`. Write a line every few seconds, not every iteration: the plugin reads the file once a second and keeps 400 points per metric. Include `totalSteps` once and the UI shows progress and time left. Bad progress lines are skipped and counted; they never fail the evaluation.
+While the command runs, append one JSON object per line to `$PIMI_PROGRESS`. Each line may hold `step`, `totalSteps`, `metrics`, `params`, `samples`, `checkpoints`, `resources`, and `message`. `resources` is a map of names to numbers or short text for the machine doing the work, such as `{"gpu_util": 87, "vram_gb": 13.2, "gpu": "T4"}`. The run screen shows them live, numbers with sparklines, and drops them when the evaluation ends. When training runs elsewhere, such as a hosted notebook, have the evaluator poll that machine and write what it reads. Write a line every few seconds, not every iteration: the plugin reads the file once a second and keeps 400 points per metric. Include `totalSteps` once and the UI shows progress and time left. Bad progress lines are skipped and counted; they never fail the evaluation.
 
 Examples, each a complete evaluator.
 
@@ -119,7 +121,7 @@ Known limits:
 
 ## Noise rule
 
-`gain` is the candidate mean minus the incumbent mean, signed so positive is better for the chosen direction. `noise` is the larger of the baseline's and the incumbent's standard deviation.
+`gain` is the candidate mean minus the current best's mean, signed so positive is better for the chosen direction. `noise` is the larger of the baseline's and the current best's standard deviation.
 
 A candidate is promoted only if `gain > minGain` and `gain > noiseFactor * noise`. Equal never promotes. Confidence is `gain / noise`, empty when noise is 0. With `repeats: 1` the standard deviation is 0, so only `minGain` guards promotion.
 
@@ -129,7 +131,7 @@ Every agent turn counts. When `maxAgentTurns`, `maxCostUsd`, or `maxMinutes` is 
 
 ## Finalize
 
-`autoresearch.finalize.request` creates a branch (default `autoresearch/<name>-final`) holding one commit: the incumbent's tree on top of the baseline commit. It fails if the branch exists or no candidate beat the baseline. It uses `git commit-tree`, so nothing is checked out.
+`autoresearch.finalize.request` creates a branch (default `autoresearch/<name>-final`) holding one commit: the current best's tree on top of the baseline commit. It fails if the branch exists or no candidate beat the baseline. It uses `git commit-tree`, so nothing is checked out.
 
 ## Storage
 

@@ -53,15 +53,20 @@ function FocusTarget({
   testID,
   onSelect,
   onInspect,
+  onActivate,
 }: {
   target: InteractionTarget;
   index: number;
   testID: string;
   onSelect: (index: number) => void;
   onInspect: (key: string, open: boolean) => void;
+  onActivate?: (index: number) => void;
 }) {
   const [focused, setFocused] = useState(false);
-  const select = useCallback(() => onSelect(index), [index, onSelect]);
+  const select = useCallback(() => {
+    onSelect(index);
+    onActivate?.(index);
+  }, [index, onActivate, onSelect]);
   const focus = useCallback(() => {
     setFocused(true);
     onSelect(index);
@@ -157,6 +162,7 @@ export function SceneInteraction({
   inspected,
   onSelect,
   onInspect,
+  onActivate,
   renderPopover,
   clearBox = false,
   testIDPrefix = "chat-visualization-point",
@@ -167,6 +173,8 @@ export function SceneInteraction({
   inspected: number;
   onSelect: (index: number) => void;
   onInspect: (key: string | null, open: boolean) => void;
+  /** Called only when a target is pressed, never on hover or focus. */
+  onActivate?: (index: number) => void;
   /** The popover's content for a target, or null when that target has nothing to show. */
   renderPopover: (index: number) => ReactNode;
   clearBox?: boolean;
@@ -217,8 +225,9 @@ export function SceneInteraction({
       }
       onSelect(index);
       onInspect(targets[index].key, true);
+      onActivate?.(index);
     },
-    [hitTest, onInspect, onSelect, targets],
+    [hitTest, onActivate, onInspect, onSelect, targets],
   );
   const target = targets[inspected];
   const content = target ? renderPopover(inspected) : null;
@@ -243,6 +252,7 @@ export function SceneInteraction({
           testID={`${testIDPrefix}-${index}`}
           onSelect={onSelect}
           onInspect={onInspect}
+          onActivate={onActivate}
         />
       ))}
       {target && content ? (

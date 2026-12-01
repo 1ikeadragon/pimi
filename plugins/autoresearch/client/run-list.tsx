@@ -1,11 +1,12 @@
 import { useTopic } from "@pimi/plugin/client";
-import { Badge, Loading } from "@pimi/plugin/client/ui";
+import { Loading } from "@pimi/plugin/client/ui";
 import { useCallback } from "react";
 import { Pressable, Text, View } from "react-native";
 import type { RunSummary } from "../shared/contracts.js";
 import { liveTopic, runsTopic } from "../shared/contracts.js";
 import { ActionButton } from "./action-button.js";
-import { formatConfidence, formatNumber, formatStep, STATUS_TONE } from "./format.js";
+import { formatConfidence, formatNumber, formatStep, RUN_DOT } from "./format.js";
+import { Status } from "./parts.js";
 import type { Styles } from "./styles.js";
 
 /** The live line of a running run. The only part of the list that reads the 1 Hz topic. */
@@ -33,7 +34,7 @@ function RunRow(props: { run: RunSummary; styles: Styles; onOpen(runId: string):
     >
       <View style={styles.spread}>
         <Text style={styles.title}>{run.name}</Text>
-        <Badge label={run.status} tone={STATUS_TONE[run.status]} />
+        <Status label={run.status} dot={RUN_DOT[run.status]} styles={styles} />
       </View>
       <Text style={styles.muted}>
         Generation {run.generation}/{run.generations}. {formatNumber(run.baselineObjective)} to{" "}
