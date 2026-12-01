@@ -75,6 +75,7 @@ const GROUP_BY_TOOL: Readonly<Record<string, string>> = {
   goal_status: "goals",
   goal_steer: "goals",
   goal_control: "goals",
+  goal_configure: "goals",
   goal_checkpoint: "goals",
   goal_submit_verification: "goals",
   submit_finding: "attack",

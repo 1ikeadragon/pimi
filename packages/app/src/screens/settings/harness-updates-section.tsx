@@ -15,6 +15,7 @@ import { settingsStyles } from "@/styles/settings";
 import { SettingAnchor } from "@/settings-index/anchor";
 
 const updateGuides: Record<ProviderHarnessUpdateChannel, string> = {
+  antigravity: "https://antigravity.google/docs/getting-started",
   "claude-stable": "https://code.claude.com/docs/en/setup#update-claude-code",
   "codex-cli": "https://developers.openai.com/codex/cli",
   "codex-app": "https://developers.openai.com/codex/app",

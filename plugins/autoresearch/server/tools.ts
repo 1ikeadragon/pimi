@@ -352,13 +352,13 @@ export function statusTool(manager: RunManager, live: LiveHub, ready: Promise<vo
 }
 
 /** Steer a running, paused, or completed run: send pinned guidance, promote a candidate, or tune settings. */
-export function steerTool(manager: RunManager, ready: Promise<void>) {
+export function steerTool(manager: RunManager, ready: Promise<void>, fixedRunId?: string) {
   return defineAgentTool({
     name: "autoresearch_steer",
     description:
-      "Steer an autoresearch run without restarting it: add pinned user guidance for the researcher, override the current best candidate, or update generations, parallelism, evalParallelism, timeoutSec, noise/gain rules, or budget.",
+      "Steer an autoresearch run without restarting it: add pinned guidance, override the current best candidate, or update goal, constraints, checks, sharedPaths, protectedPaths, repeats, generations, parallelism, evalParallelism, timeoutSec, noise/gain rules, or budget.",
     input: z.object({
-      runId: z.string().min(1),
+      runId: fixedRunId ? z.string().min(1).optional() : z.string().min(1),
       guidance: z
         .string()
         .trim()
@@ -376,8 +376,12 @@ export function steerTool(manager: RunManager, ready: Promise<void>) {
     async execute({ runId, guidance, promoteCandidateId, config }) {
       try {
         await ready;
-        await manager.steer(runId, { guidance, promoteCandidateId, config });
-        return { text: `Steered run ${runId}.`, structuredContent: { ok: true } };
+        const targetId = fixedRunId ?? runId;
+        if (!targetId) {
+          return { text: "runId is required.", isError: true };
+        }
+        await manager.steer(targetId, { guidance, promoteCandidateId, config });
+        return { text: `Steered run ${targetId}.`, structuredContent: { ok: true } };
       } catch (error) {
         return { text: error instanceof Error ? error.message : String(error), isError: true };
       }

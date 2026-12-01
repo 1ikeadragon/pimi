@@ -519,7 +519,7 @@ export class GoalRunner {
       });
       iteration.workerAgentId = workerId;
       await this.persist();
-      this.deps.board.openWorker(workerId);
+      this.deps.board.openWorker(workerId, this.goal.id);
 
       const turn = await this.runAgentTurn(workerId, prompt, this.goal.config.iterationTimeoutSec);
       const checkpoint = this.deps.board.takeCheckpoint(workerId);

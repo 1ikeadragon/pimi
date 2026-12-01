@@ -16,7 +16,6 @@ import {
   History,
   StickyNote,
   SquarePen,
-  Target,
   X,
 } from "lucide-react-native";
 import { useTranslation } from "@/i18n/use-translation";
@@ -40,7 +39,6 @@ import { builtinSidebarNavLabelKey } from "@/sidebar-nav/model";
 import { closePimiAgentGrid, PIMI_AGENT_GRID_ROUTE } from "@/navigation/pimi-agent-grid";
 import { closePimiReview, openPimiReview, PIMI_REVIEW_ROUTE } from "@/navigation/pimi-review";
 import { openPimiTasks, PIMI_TASKS_ROUTE } from "@/navigation/pimi-tasks";
-import { openPimiGoals, PIMI_GOALS_ROUTE } from "@/navigation/pimi-goals";
 import { closePimiUsage, PIMI_USAGE_ROUTE } from "@/navigation/pimi-usage";
 import { closePimiLibrary, openPimiLibrary, PIMI_LIBRARY_ROUTE } from "@/navigation/pimi-library";
 import { SidebarHeaderRow, type SidebarRowIcon } from "./sidebar-header-row";
@@ -263,7 +261,6 @@ export function PimiWorkspaceNavigation({
   const inAutomations = pathname === buildAutomationsRoute();
   const inHistory = pathname === buildSessionsRoute();
   const inTasks = pathname === PIMI_TASKS_ROUTE;
-  const inGoals = pathname === PIMI_GOALS_ROUTE;
   const { t } = useTranslation();
   const newWorkspaceLabel = t("newWorkspace.title");
   const openNewWorkspace = useCallback(() => {
@@ -278,7 +275,7 @@ export function PimiWorkspaceNavigation({
     else if (inUsage) closePimiUsage();
     else if (inReview) closePimiReview();
     else if (inLibrary) closePimiLibrary();
-    else if ((inAutomations || inHistory || inTasks || inGoals) && !section) {
+    else if ((inAutomations || inHistory || inTasks) && !section) {
       if (router.canGoBack()) router.back();
       else router.replace(buildOpenProjectRoute());
     }
@@ -286,7 +283,6 @@ export function PimiWorkspaceNavigation({
     host,
     inAgentGrid,
     inAutomations,
-    inGoals,
     inHistory,
     inLibrary,
     inReview,
@@ -299,11 +295,6 @@ export function PimiWorkspaceNavigation({
     onNavigate?.();
     host?.dismissPimiWorkspace?.();
     openPimiTasks();
-  }, [host, onNavigate]);
-  const showGoals = useCallback(() => {
-    onNavigate?.();
-    host?.dismissPimiWorkspace?.();
-    openPimiGoals();
   }, [host, onNavigate]);
   const showReview = useCallback(() => {
     onNavigate?.();
@@ -330,7 +321,6 @@ export function PimiWorkspaceNavigation({
       !inUsage &&
       !inReview &&
       !inTasks &&
-      !inGoals &&
       !inAutomations &&
       !inHistory &&
       !inLibrary,
@@ -341,12 +331,6 @@ export function PimiWorkspaceNavigation({
       icon: TasksIcon,
       onPress: showTasks,
       active: !section && inTasks,
-    },
-    {
-      label: "Goals",
-      icon: Target,
-      onPress: showGoals,
-      active: !section && inGoals,
     },
     {
       label: "Review",

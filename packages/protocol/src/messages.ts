@@ -2486,6 +2486,7 @@ export const InstructionRulesetSchema = z.enum([
   "opencode_v2",
   "pi",
   "copilot",
+  "antigravity",
   "unknown",
 ]);
 export type InstructionRuleset = z.infer<typeof InstructionRulesetSchema>;

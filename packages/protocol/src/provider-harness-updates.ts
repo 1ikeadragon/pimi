@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 export const ProviderHarnessUpdateChannelSchema = z.enum([
+  "antigravity",
   "claude-stable",
   "codex-cli",
   "codex-app",

@@ -94,6 +94,22 @@ export function buildWorkerPrompt(input: {
     `## Acceptance Criteria\n${formatCriteria(goal)}`,
   ];
 
+  const needsAutoSetup = goal.criteria.length === 0 || goal.config.verifyCommands.length === 0;
+
+  if (needsAutoSetup) {
+    blocks.push(
+      [
+        "## Automatic Goal Setup (Action Required First)",
+        "The user gave a plain-English goal without manually filling out acceptance criteria or verification commands.",
+        "Inspect the repository right away (README, package.json, pyproject.toml, Cargo.toml, Makefile, tests, linters, typecheckers) and call `goal_configure` to set:",
+        "- Concrete, independently verifiable `acceptanceCriteria` derived from the user's objective and notes.",
+        "- Real `verifyCommands` (e.g. test suite, typecheck, build, or targeted benchmark scripts) that must all exit 0 before completion.",
+        "- A crisp short `title` if helpful.",
+        "Then proceed directly with implementing the work in this same iteration.",
+      ].join("\n"),
+    );
+  }
+
   if (goal.config.verifyCommands.length > 0) {
     blocks.push(
       "## Automated Verification Commands (Must All Pass)\n" +
@@ -121,8 +137,9 @@ export function buildWorkerPrompt(input: {
       "1. **Work on the real files in this working directory** and leave the repo in a clean, runnable state before ending the iteration.",
       "2. **Do not game verification.** Never weaken, skip, delete, or hardcode tests or verification commands just to make them pass.",
       "3. **Do not spin.** If an approach fails twice for the same root cause, diagnose why and try a genuinely different strategy — or mark status `blocked` with a crisp explanation of what human decision, credential, or missing dependency is needed.",
-      "4. **Verify before claiming done.** Run the relevant checks yourself before setting status `ready_for_verification`. An independent verifier will audit your diff and re-run every verification command.",
-      "5. **End this iteration by calling `goal_checkpoint` exactly once.** (If `goal_checkpoint` is not directly listed in your tool list, call it via `call_pimi_tool` or inspect the `goals` group via `pimi_tools`.)",
+      "4. **Honor plain-English steering.** If user steering asks to adjust criteria, checks, or limits, call `goal_configure` to update them cleanly.",
+      "5. **Verify before claiming done.** Run the relevant checks yourself before setting status `ready_for_verification`. An independent verifier will audit your diff and re-run every verification command.",
+      "6. **End this iteration by calling `goal_checkpoint` exactly once.** (If `goal_checkpoint` is not directly listed in your tool list, call it via `call_pimi_tool` or inspect the `goals` group via `pimi_tools`.)",
       '   - Use `status: "continue"` if you made concrete progress and want a fresh next iteration.',
       '   - Use `status: "ready_for_verification"` ONLY when every acceptance criterion is satisfied and all verification commands pass.',
       '   - Use `status: "blocked"` if human input, credentials, or an external prerequisite is required.',

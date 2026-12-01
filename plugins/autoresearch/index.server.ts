@@ -102,6 +102,7 @@ export default function contribute(server: PluginServerContext) {
           ...request.tools,
           planTool(manager, runId, generation),
           inspectCandidateTool(manager, ready, runId),
+          steerTool(manager, ready, runId),
         ],
       };
     }
@@ -122,14 +123,22 @@ export default function contribute(server: PluginServerContext) {
     defineAgentTool({
       name: "autoresearch_start",
       description:
-        "Start an autoresearch run: agents propose and test changes against a frozen evaluator command and keep what beats the baseline. Omit researcher/executor to default to your own provider/model. Use sharedPaths to symlink large datasets, model weights, or venvs without copying; use evalParallelism (default 1) + $PIMI_SLOT for GPU pinning; use constraints for hard metric guardrails. The evaluator receives $PIMI_OUTPUT, $PIMI_PROGRESS, $PIMI_ARTIFACTS, $PIMI_PARENT_ARTIFACTS, $PIMI_REPO, $PIMI_SLOT, and $PIMI_REPEAT. See docs/autoresearch.md.",
-      input: RunConfigSchema.partial({ directory: true, researcher: true, executor: true }),
+        "Start an autoresearch run: agents propose and test changes against a frozen evaluator command and keep what beats the baseline. Omit name, directory, researcher, or executor to auto-derive from the goal and your current workspace/provider. Use sharedPaths to symlink large datasets, model weights, or venvs without copying; use evalParallelism (default 1) + $PIMI_SLOT for GPU pinning; use constraints for hard metric guardrails. The evaluator receives $PIMI_OUTPUT, $PIMI_PROGRESS, $PIMI_ARTIFACTS, $PIMI_PARENT_ARTIFACTS, $PIMI_REPO, $PIMI_SLOT, and $PIMI_REPEAT. See docs/autoresearch.md.",
+      input: RunConfigSchema.partial({
+        name: true,
+        directory: true,
+        researcher: true,
+        executor: true,
+      }),
       async execute(input, { agent, pimi }) {
         try {
           await ready;
           const fallbackAgent = { provider: agent.provider };
+          const derivedName =
+            input.name?.trim() || input.goal.trim().split("\n")[0]!.slice(0, 72) || "Autoresearch";
           const runId = await manager.create(pimi, {
             ...input,
+            name: derivedName,
             directory: input.directory ?? agent.cwd,
             researcher: input.researcher ?? fallbackAgent,
             executor: input.executor ?? fallbackAgent,

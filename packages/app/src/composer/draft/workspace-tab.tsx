@@ -1,5 +1,5 @@
 import type { AgentAddress } from "@pimi/protocol/addresses";
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Keyboard, StyleSheet as RNStyleSheet, Text, View } from "react-native";
 import { useTranslation } from "@/i18n/use-translation";
 import { StyleSheet } from "react-native-unistyles";
@@ -8,7 +8,8 @@ import { invariant } from "@/utils/invariant";
 import { Composer } from "@/composer";
 import type { ClientSlashCommand } from "@/client-slash-commands";
 import { openBrowserFromSlashCommand } from "@/desktop/browser/open-url";
-import { openPimiGoals, pushNewPimiGoal } from "@/navigation/pimi-goals";
+import { ChatGoalBar } from "@/goals/chat-goal-bar";
+import { GoalQuickModal } from "@/goals/goal-quick-modal";
 import { type ComposerEditingSession, useComposerFullscreen } from "@/composer/editing-session";
 import { ComposerImportPill } from "@/composer/draft/import-pill";
 import { COMPOSER_PILL_CLEARANCE } from "@/composer/pill-styles";
@@ -604,19 +605,19 @@ export function WorkspaceDraftComposer({
     }),
     [composerState.agentControls, handleDropdownCloseFocus, isSubmitting],
   );
+  const [goalModal, setGoalModal] = useState<{
+    visible: boolean;
+    initialObjective: string;
+  }>({ visible: false, initialObjective: "" });
+
+  const handleCloseGoalModal = useCallback(() => {
+    setGoalModal((prev) => ({ ...prev, visible: false }));
+  }, []);
+
   const handleClientSlashCommand = useCallback(
     async (command: ClientSlashCommand, args: string) => {
       if (command.kind === "open-goal") {
-        const trimmed = args.trim();
-        if (trimmed) {
-          pushNewPimiGoal({
-            serverId,
-            objective: trimmed,
-            cwd: composerState.workingDir || undefined,
-          });
-        } else {
-          openPimiGoals({ serverId });
-        }
+        setGoalModal({ visible: true, initialObjective: args.trim() });
         return;
       }
       if (command.kind !== "open-browser" && command.kind !== "annotate-page") return;
@@ -628,10 +629,18 @@ export function WorkspaceDraftComposer({
         invalidUrlMessage: t("workspace.browser.errors.invalidUrl"),
       });
     },
-    [composerState.workingDir, serverId, t, tabId, workspaceId],
+    [serverId, t, tabId, workspaceId],
   );
   return (
     <View style={animatedStaticStyles.inputAreaWrapper} onLayout={onInputAreaLayout}>
+      <ChatGoalBar serverId={serverId} cwd={composerState.workingDir} />
+      <GoalQuickModal
+        visible={goalModal.visible}
+        serverId={serverId}
+        cwd={composerState.workingDir}
+        initialObjective={goalModal.initialObjective}
+        onClose={handleCloseGoalModal}
+      />
       {formErrorMessage ? (
         <View style={styles.formErrorRow}>
           <View style={styles.formError}>

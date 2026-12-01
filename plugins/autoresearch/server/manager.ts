@@ -38,7 +38,7 @@ const COMMIT_IDENTITY = [
   "user.email=autoresearch@pimi.local",
 ];
 
-function applySteerConfig(config: RunConfig, patch: SteerConfig): void {
+function applySteerLimits(config: RunConfig, patch: SteerConfig): void {
   if (patch.generations !== undefined) config.generations = patch.generations;
   if (patch.candidatesPerGeneration !== undefined) {
     config.candidatesPerGeneration = patch.candidatesPerGeneration;
@@ -51,7 +51,17 @@ function applySteerConfig(config: RunConfig, patch: SteerConfig): void {
   if (patch.retryScored !== undefined) config.retryScored = patch.retryScored;
   if (patch.minGain !== undefined) config.minGain = patch.minGain;
   if (patch.noiseFactor !== undefined) config.noiseFactor = patch.noiseFactor;
+}
+
+function applySteerConfig(config: RunConfig, patch: SteerConfig): void {
+  applySteerLimits(config, patch);
+  if (patch.goal !== undefined) config.goal = patch.goal;
+  if (patch.repeats !== undefined) config.evaluator.repeats = patch.repeats;
   if (patch.timeoutSec !== undefined) config.evaluator.timeoutSec = patch.timeoutSec;
+  if (patch.constraints !== undefined) config.constraints = patch.constraints;
+  if (patch.checks !== undefined) config.checks = patch.checks;
+  if (patch.sharedPaths !== undefined) config.sharedPaths = patch.sharedPaths;
+  if (patch.protectedPaths !== undefined) config.protectedPaths = patch.protectedPaths;
   if (patch.budget) applyBudgetPatch(config.budget, patch.budget);
 }
 

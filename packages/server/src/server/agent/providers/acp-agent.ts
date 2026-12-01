@@ -503,6 +503,8 @@ interface ACPAgentClientOptions {
     context: ACPProviderModeWriterContext,
   ) => Promise<ACPProviderModeWriteResult>;
   beforeModeWriter?: (context: ACPProviderModeWriterContext) => Promise<ACPBeforeModeWriteResult>;
+  autoAcceptModeId?: string;
+  autoAcceptBackingModeId?: string;
   thinkingOptionWriter?: (
     connection: ClientSideConnection,
     sessionId: string,
@@ -535,6 +537,8 @@ interface ACPAgentSessionOptions {
     context: ACPProviderModeWriterContext,
   ) => Promise<ACPProviderModeWriteResult>;
   beforeModeWriter?: (context: ACPProviderModeWriterContext) => Promise<ACPBeforeModeWriteResult>;
+  autoAcceptModeId?: string;
+  autoAcceptBackingModeId?: string;
   thinkingOptionWriter?: (
     connection: ClientSideConnection,
     sessionId: string,
@@ -978,6 +982,8 @@ export class ACPAgentClient implements AgentClient {
   private readonly beforeModeWriter?: (
     context: ACPProviderModeWriterContext,
   ) => Promise<ACPBeforeModeWriteResult>;
+  private readonly autoAcceptModeId?: string;
+  private readonly autoAcceptBackingModeId?: string;
   private readonly thinkingOptionWriter?: (
     connection: ClientSideConnection,
     sessionId: string,
@@ -1013,6 +1019,8 @@ export class ACPAgentClient implements AgentClient {
     this.toolSnapshotTransformer = options.toolSnapshotTransformer;
     this.providerModeWriter = options.providerModeWriter;
     this.beforeModeWriter = options.beforeModeWriter;
+    this.autoAcceptModeId = options.autoAcceptModeId;
+    this.autoAcceptBackingModeId = options.autoAcceptBackingModeId;
     this.thinkingOptionWriter = options.thinkingOptionWriter;
     this.waitForInitialCommands = options.waitForInitialCommands ?? false;
     this.initialCommandsWaitTimeoutMs = options.initialCommandsWaitTimeoutMs ?? 1500;
@@ -1046,6 +1054,8 @@ export class ACPAgentClient implements AgentClient {
         toolSnapshotTransformer: this.toolSnapshotTransformer,
         providerModeWriter: this.providerModeWriter,
         beforeModeWriter: this.beforeModeWriter,
+        autoAcceptModeId: this.autoAcceptModeId,
+        autoAcceptBackingModeId: this.autoAcceptBackingModeId,
         thinkingOptionWriter: this.thinkingOptionWriter,
         capabilities: {
           ...this.capabilities,
@@ -1104,6 +1114,8 @@ export class ACPAgentClient implements AgentClient {
       toolSnapshotTransformer: this.toolSnapshotTransformer,
       providerModeWriter: this.providerModeWriter,
       beforeModeWriter: this.beforeModeWriter,
+      autoAcceptModeId: this.autoAcceptModeId,
+      autoAcceptBackingModeId: this.autoAcceptBackingModeId,
       thinkingOptionWriter: this.thinkingOptionWriter,
       capabilities: {
         ...this.capabilities,
@@ -1753,6 +1765,8 @@ export class ACPAgentSession implements AgentSession, ACPClient {
   private readonly beforeModeWriter?: (
     context: ACPProviderModeWriterContext,
   ) => Promise<ACPBeforeModeWriteResult>;
+  private readonly autoAcceptModeId?: string;
+  private readonly autoAcceptBackingModeId?: string;
   private readonly thinkingOptionWriter?: (
     connection: ClientSideConnection,
     sessionId: string,
@@ -1833,6 +1847,8 @@ export class ACPAgentSession implements AgentSession, ACPClient {
     this.toolSnapshotTransformer = options.toolSnapshotTransformer;
     this.providerModeWriter = options.providerModeWriter;
     this.beforeModeWriter = options.beforeModeWriter;
+    this.autoAcceptModeId = options.autoAcceptModeId;
+    this.autoAcceptBackingModeId = options.autoAcceptBackingModeId;
     this.thinkingOptionWriter = options.thinkingOptionWriter;
     this.availableModes = options.defaultModes;
     this.agentId = options.agentId;
@@ -2700,7 +2716,9 @@ export class ACPAgentSession implements AgentSession, ACPClient {
 
   async requestPermission(params: RequestPermissionRequest): Promise<RequestPermissionResponse> {
     const canAutoAccept =
-      isACPAutoAcceptEnabled(this.config) && !isACPChooserRequest(params.options);
+      (isACPAutoAcceptEnabled(this.config) ||
+        (this.autoAcceptModeId !== undefined && this.currentMode === this.autoAcceptModeId)) &&
+      !isACPChooserRequest(params.options);
     if (canAutoAccept) {
       const allowOption = selectPermissionOption(params.options, { behavior: "allow" });
       if (allowOption) {
@@ -3378,8 +3396,20 @@ export class ACPAgentSession implements AgentSession, ACPClient {
     return this.fallbackAssistantMessageId;
   }
 
+  private preserveAutoAcceptMode(nextMode: string | null): string | null {
+    if (
+      this.autoAcceptModeId &&
+      this.autoAcceptBackingModeId &&
+      this.currentMode === this.autoAcceptModeId &&
+      nextMode === this.autoAcceptBackingModeId
+    ) {
+      return this.autoAcceptModeId;
+    }
+    return nextMode;
+  }
+
   private handleCurrentModeUpdate(update: CurrentModeUpdate): void {
-    this.currentMode = this.transformModeId(update.currentModeId);
+    this.currentMode = this.preserveAutoAcceptMode(this.transformModeId(update.currentModeId));
   }
 
   private modesFromConfig() {
@@ -3413,7 +3443,7 @@ export class ACPAgentSession implements AgentSession, ACPClient {
   private handleConfigOptionUpdate(update: ConfigOptionUpdate): AgentStreamEvent[] {
     this.configOptions = this.transformConfigOptions(update.configOptions);
     const modeInfo = this.modesFromConfig();
-    const nextMode = modeInfo.currentModeId;
+    const nextMode = this.preserveAutoAcceptMode(modeInfo.currentModeId);
     const nextModel = deriveCurrentConfigValue(this.configOptions, "model");
     const nextThinkingOptionId = deriveCurrentConfigValue(this.configOptions, "thought_level");
 

@@ -104,7 +104,16 @@ export const HOST_SETTINGS_PAGES = [
     id: "providers",
     titleKey: "settings.hostSections.providers",
     group: "agents",
-    keywords: ["models", "claude", "codex", "copilot", "opencode", "api key", "login"],
+    keywords: [
+      "models",
+      "claude",
+      "codex",
+      "copilot",
+      "antigravity",
+      "opencode",
+      "api key",
+      "login",
+    ],
   },
   {
     id: "metadata",

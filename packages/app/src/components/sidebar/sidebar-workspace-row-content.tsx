@@ -2,7 +2,7 @@ import { memo, useMemo, useCallback, useState, type ReactNode } from "react";
 import { overridable } from "@/extension-points";
 import { Text, View, type ViewStyle } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
-import { Folder, FolderGit2, Monitor } from "lucide-react-native";
+import { Folder, FolderGit2, Monitor, Target } from "lucide-react-native";
 import { ProjectStatusIndicator } from "@/components/sidebar/project-leading-visual";
 import type { SidebarSurfaceBackdrop } from "@/styles/surface-backdrop";
 import {
@@ -32,6 +32,7 @@ import {
   SidebarWorkspaceArchiveButton,
 } from "@/components/sidebar/sidebar-workspace-menu";
 import { useWorkspaceRowLabels } from "@/labels/workspace-chat";
+import { useWorkspaceActiveGoal } from "@/goals/use-goals";
 import { getDesktopHost } from "@/desktop/host";
 import { openPimiReview, pullRequestUrlToSource } from "@/navigation/pimi-review";
 import { navigateToWorkspace } from "@/stores/navigation-active-workspace-store";
@@ -140,6 +141,7 @@ const SidebarWorkspaceRowContentBase = memo(function SidebarWorkspaceRowContent(
   const workspaceLabel = useSidebarChatTitle(workspace);
   // Labels belong to chats; the row shows its chat's.
   const labels = useWorkspaceRowLabels(workspace.serverId, workspace.workspaceId);
+  const activeGoal = useWorkspaceActiveGoal(workspace.serverId, workspace.workspaceDirectory);
   const workspaceBranchTextStyle = useMemo(
     () => [
       styles.workspaceBranchText,
@@ -171,6 +173,14 @@ const SidebarWorkspaceRowContentBase = memo(function SidebarWorkspaceRowContent(
             reserveIdleSpace={reserveIdleStatusIndicatorSpace}
           />
         )}
+        {activeGoal ? (
+          <View
+            style={styles.goalModeIcon}
+            testID={`sidebar-workspace-goal-icon-${workspace.workspaceKey}`}
+          >
+            <DensityIcon icon={Target} size="xs" color="foreground" />
+          </View>
+        ) : null}
         <Text
           style={workspaceBranchTextStyle}
           numberOfLines={1}
@@ -586,6 +596,11 @@ const styles = StyleSheet.create((theme) => ({
     width: 14,
     height: TITLE_LINE_HEIGHT,
     borderRadius: theme.borderRadius.full,
+    flexShrink: 0,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  goalModeIcon: {
     flexShrink: 0,
     alignItems: "center",
     justifyContent: "center",

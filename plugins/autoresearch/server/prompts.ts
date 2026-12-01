@@ -204,6 +204,7 @@ ${input.notes.trim() || "(none yet)"}
 
 Tools available to you:
 - autoresearch_inspect_candidate(candidateId): inspect any candidate's full metrics, params, step-by-step metric curves (start/min/max/end trajectory to spot divergence, overfitting, or undertraining), model/output samples, checkpoints, git diff, and evaluator stdout/stderr. Use this before guessing why a candidate won, stalled, or failed.
+- autoresearch_steer(config?, promoteCandidateId?): adjust run criteria and guardrails live (constraints, checks, sharedPaths, protectedPaths, repeats, timeoutSec, evalParallelism, generations, budget) when user guidance asks for it or when you discover missing shared paths/constraints.
 - autoresearch_submit_plan: submit 1 to ${max} hypotheses and your reasoning. This tool call is the only output that counts; a plan written in your reply is ignored.
 
 What to do:
