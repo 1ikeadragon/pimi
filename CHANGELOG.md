@@ -2,6 +2,13 @@
 
 [Upstream release history and contributor credits](https://github.com/1ikeadragon/pimi/blob/9eb9f9e9fe879845e4c398b066ef03a60ecc74d9/CHANGELOG.md#0153---2026-11-06)
 
+## 0.17.90 - 2026-12-02
+
+- Upgrade Spaces canvas coupling, decoupling, and interaction smoothness: add draggable connector endpoint handles (filled = coupled, hollow = free) with live magnetic shape snapping and seamless cross-frame coupling, one-click Unlink (`U`) and Detach (`⇧⌘G`) controls, 4-corner shape resize handles, Shift-constrained drawing/resizing, alignment snap guides, marquee box + Shift multi-select, `⌘D` / `Alt+drag` duplication, GPU `translate3d` pan/zoom/drag with `requestAnimationFrame` batching, and live background sync.
+- Give agents full MCP tools in the new `spaces` lazy tool group to draw and edit Spaces diagrams (`create_pimi_space_diagram`, `edit_pimi_space_diagram` with layered `LR`/`TB` auto-layout, surgical add/update/couple/decouple patching, and pure-Node PNG rendering), manage sticky notes/links/images (`create_pimi_space_note`, `edit_pimi_space_note`, `add_pimi_space_image`), arrange the canvas (`arrange_pimi_spaces`), list, search, read, and delete cards.
+- Fix Markdown preview annotations (selecting rendered Markdown text now maps back to source spans so annotations work in preview mode as well as read-only source views), and fix Action Items floater and Goal Mode modals to dismiss cleanly on click-outside and `Escape`.
+- Speed up app rendering and daemon I/O: replace per-sidebar-row Goal Mode WebSocket subscriptions with a single shared host sync controller and O(1) directory index, add in-memory caching for `GoalService.list()` and `PimiSpaces` (with `sinceRevision` short-circuiting on polls and cached font/text-wrap in `spaces-drawing.js`), cache SQLite prepared statements in `SqlRecordStore`, eliminate idle `AttackStore` re-render/persist storms and redundant `useFaviconStatus`/`useFileAnnotationTarget` stream-tick allocations, fix quadratic shell buffer slicing in Goal verification, parallelize Autoresearch `series()`/`samples()` reads, and remove dead legacy code across Goal Mode, Autoresearch, Spaces, and provider helpers.
+
 ## 0.17.89 - 2026-12-02
 
 - Harden Pimi MCP tool reliability and agent prompts to eliminate common tool-call failures: make `pimi_tools` accept already-listed tools and singular/plural group names with clear unavailable-group errors, and make `call_pimi_tool` strip provider prefixes (`mcp__pimi__`, `pimi:`), parse stringified JSON `arguments`, and accept `args` or top-level forwarded parameters.
