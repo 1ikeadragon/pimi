@@ -126,6 +126,8 @@ export class GoalService {
   private readonly store: GoalStore;
   private readonly board = new GoalBoard();
   private readonly runners = new Map<string, GoalRunner>();
+  private readonly summaryCache = new Map<string, GoalSummary>();
+  private summaryCacheLoaded = false;
   private readonly agentManager: GoalAgentManager;
   private readonly createAgent: BoundCreateAgentCommand;
   private readonly createDirectoryWorkspace: GoalServiceOptions["createDirectoryWorkspace"];
@@ -146,6 +148,7 @@ export class GoalService {
 
   async start(): Promise<void> {
     const goals = await this.store.list();
+    this.summaryCache.clear();
     for (const goal of goals) {
       if (goal.status === "running" || goal.status === "verifying") {
         goal.status = "paused";
@@ -153,16 +156,14 @@ export class GoalService {
         goal.updatedAt = new Date().toISOString();
         await this.store.save(goal);
       }
+      this.summaryCache.set(goal.id, toGoalSummary(goal));
     }
+    this.summaryCacheLoaded = true;
   }
 
   async stop(): Promise<void> {
     await Promise.all([...this.runners.values()].map((runner) => runner.requestStop()));
     this.runners.clear();
-  }
-
-  isGoalAgent(agentId: string): boolean {
-    return this.board.isGoalAgent(agentId);
   }
 
   submitCheckpoint(agentId: string, checkpoint: GoalCheckpoint): GoalSlotOutcome {
@@ -222,8 +223,15 @@ export class GoalService {
   }
 
   async list(): Promise<GoalSummary[]> {
-    const goals = await this.store.list();
-    return goals.map(toGoalSummary);
+    if (!this.summaryCacheLoaded) {
+      const goals = await this.store.list();
+      this.summaryCache.clear();
+      for (const goal of goals) {
+        this.summaryCache.set(goal.id, toGoalSummary(goal));
+      }
+      this.summaryCacheLoaded = true;
+    }
+    return [...this.summaryCache.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   }
 
   async get(goalId: string): Promise<GoalState> {
@@ -236,7 +244,9 @@ export class GoalService {
 
   private async saveAndEmit(goal: GoalState): Promise<void> {
     await this.store.save(goal);
-    this.emitChanged?.({ goalId: goal.id, summary: toGoalSummary(goal) });
+    const summary = toGoalSummary(goal);
+    if (this.summaryCacheLoaded) this.summaryCache.set(goal.id, summary);
+    this.emitChanged?.({ goalId: goal.id, summary });
   }
 
   private launchRunner(goal: GoalState): void {
@@ -481,6 +491,7 @@ export class GoalService {
       await removeGoalWorktree(goal.config.cwd, goal.workDir);
     }
     await this.store.remove(goalId);
+    this.summaryCache.delete(goalId);
     this.emitChanged?.({ goalId, deleted: true });
   }
 }

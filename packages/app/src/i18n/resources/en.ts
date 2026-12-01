@@ -1970,7 +1970,6 @@ export const en = {
       sessions: "History",
       search: "Search",
       automations: "Automations",
-      goals: "Goals",
     },
     worktreeSetup: {
       title: "Set up worktree scripts",

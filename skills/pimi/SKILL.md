@@ -28,7 +28,15 @@ pimi --host localhost:6768 host ls --json
 
 ## Spaces
 
-Call `search_pimi_spaces` with a few keywords when asked to find a note or link in Spaces. Use `read_pimi_space_item` with a matching `space:` reference or one the user gives you.
+Load the `spaces` group with `pimi_tools({ group: "spaces" })` and invoke via `call_pimi_tool`:
+
+- **`list_pimi_spaces`** / **`search_pimi_spaces`** — list or search notes, links, diagrams, and images on the Spaces infinite canvas.
+- **`read_pimi_space_item`** — read a card by `space:<id>` or UUID. Drawings return their outline, structured `elements` JSON (with element ids and connector `start`/`end` couplings), and a PNG.
+- **`create_pimi_space_diagram`** — draw a new interactive diagram card on Spaces. Prefer passing high-level `nodes` (`id`, `label`, `type?: rect|ellipse|diamond`, `color?`) and `edges` (`from`, `to`, `label?`, `type?: arrow|line`) with `direction: "LR" | "TB"` and optional `title` — Pimi auto-lays out boxes and couples every arrow cleanly. You can also pass raw `elements` for custom geometry.
+- **`edit_pimi_space_diagram`** — surgically patch an existing diagram (`addElements`, `updateElements`, `removeElementIds` — pass `start: null` or `end: null` to decouple an arrow end, or a shape id to couple it) OR replace it with new `nodes`/`edges` or `elements`.
+- **`create_pimi_space_note`** / **`edit_pimi_space_note`** — add or edit sticky notes (or save a URL card).
+- **`add_pimi_space_image`** — place a PNG/JPEG/WebP image onto Spaces from a local `filePath` (e.g. a chart or screenshot) or base64 `data`.
+- **`arrange_pimi_spaces`** / **`delete_pimi_space_item`** — move/resize cards on the canvas or delete a card.
 
 ## Projects
 

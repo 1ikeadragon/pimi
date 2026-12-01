@@ -294,6 +294,7 @@
           data-tool="select"
         >
           <div id="spaces-items" class="spaces-world"></div>
+          <div id="spaces-marquee" class="spaces-marquee" hidden aria-hidden="true"></div>
         </div>
         <div class="spaces-overlay spaces-overlay-start">
           <h1>Spaces</h1>
@@ -473,6 +474,39 @@
             title="Pink"
             aria-pressed="false"
           ></button>
+          <span
+            id="spaces-context-divider"
+            class="spaces-tools-divider"
+            hidden
+            aria-hidden="true"
+          ></span>
+          <button
+            id="spaces-action-unlink"
+            class="spaces-context-btn"
+            type="button"
+            title="Decouple connector from shapes · U"
+            hidden
+          >
+            Unlink
+          </button>
+          <button
+            id="spaces-action-detach"
+            class="spaces-context-btn"
+            type="button"
+            title="Detach selection into its own card · ⇧⌘G"
+            hidden
+          >
+            Detach
+          </button>
+          <button
+            id="spaces-action-duplicate"
+            class="spaces-context-btn"
+            type="button"
+            title="Duplicate · ⌘D"
+            hidden
+          >
+            Duplicate
+          </button>
         </div>
         <div class="spaces-overlay spaces-overlay-end">
           <label class="task-search-box">

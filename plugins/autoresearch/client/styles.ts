@@ -36,7 +36,6 @@ export function makeStyles(theme: PluginHostProps["theme"], compact: boolean) {
     body: { color: theme.colors.foreground, fontSize: 14 },
     bodyShrink: { color: theme.colors.foreground, fontSize: 14, flexShrink: 1 },
     muted: { color: theme.colors.foregroundMuted, fontSize: 13 },
-    mutedShrink: { color: theme.colors.foregroundMuted, fontSize: 13, flexShrink: 1 },
     mono: { color: theme.colors.foregroundMuted, fontSize: 12, fontFamily: "monospace" },
     monoLine: {
       color: theme.colors.foregroundMuted,
@@ -66,7 +65,6 @@ export function makeStyles(theme: PluginHostProps["theme"], compact: boolean) {
     },
     danger: { color: theme.colors.statusDanger, fontSize: 13 },
     success: { color: theme.colors.statusSuccess, fontSize: 13 },
-    warning: { color: theme.colors.statusWarning, fontSize: 13 },
     link: { color: theme.colors.accent, fontSize: 13 },
     item: {
       backgroundColor: theme.colors.surface1,
@@ -76,7 +74,6 @@ export function makeStyles(theme: PluginHostProps["theme"], compact: boolean) {
       padding: 12,
       gap: 6,
     },
-    detail: { gap: 8, paddingTop: 8 },
     button,
     buttonDisabled: { ...button, opacity: 0.5 },
     buttonText: { color: theme.colors.foreground, fontSize: 13 },
@@ -143,7 +140,6 @@ export function makeStyles(theme: PluginHostProps["theme"], compact: boolean) {
     metricCards: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
     metricCardBox: { minWidth: 150, flexGrow: 1, flexBasis: 150 },
     // Content blocks
-    monoBlock: { backgroundColor: theme.colors.surface2, borderRadius: 6, padding: 8, gap: 2 },
     cell: {
       flex: 1,
       minWidth: 0,

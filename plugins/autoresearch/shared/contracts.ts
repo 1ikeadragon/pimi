@@ -75,7 +75,6 @@ export const RunConfigSchema = z.object({
     .default({}),
 });
 export type RunConfig = z.output<typeof RunConfigSchema>;
-export type RunConfigInput = z.input<typeof RunConfigSchema>;
 
 export const ScalarSchema = z.union([z.string(), z.number(), z.boolean()]);
 export type Scalar = z.infer<typeof ScalarSchema>;

@@ -20,6 +20,10 @@ function closeButtonStyle() {
   return styles.closeButton;
 }
 
+function backdropDismissStyle() {
+  return styles.backdropDismiss;
+}
+
 function basenameOf(cwd: string): string {
   const parts = cwd.replace(/\/+$/, "").split(/[/\\]/);
   return parts[parts.length - 1] || cwd;
@@ -107,6 +111,11 @@ export function GoalQuickModal({
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.backdrop}>
+        <PressHighlight
+          style={backdropDismissStyle}
+          onPress={onClose}
+          accessibilityLabel="Close dialog"
+        />
         <View style={styles.card} testID="goal-quick-modal">
           <View style={styles.header}>
             <View style={styles.titleRow}>
@@ -192,6 +201,13 @@ const styles = StyleSheet.create((theme) => ({
     justifyContent: "center",
     alignItems: "center",
     padding: theme.spacing[4],
+  },
+  backdropDismiss: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
   },
   card: {
     width: "100%",

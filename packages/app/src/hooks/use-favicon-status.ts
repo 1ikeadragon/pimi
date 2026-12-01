@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { getIsElectronRuntimeMac } from "@/constants/layout";
-import { useAggregatedAgents } from "./use-aggregated-agents";
-import { getDesktopHost } from "@/desktop/host";
-import { useWorkspaceStatusesForBadges } from "@/stores/session-store-hooks";
-import { deriveMacDockBadgeCountFromWorkspaceStatuses } from "@/utils/desktop-badge-state";
 import { isNative } from "@/constants/platform";
+import { getDesktopHost } from "@/desktop/host";
+import { getHostRuntimeStore, useHosts } from "@/runtime/host-runtime";
+import { useSessionStore } from "@/stores/session-store";
+import { isWorkspaceActionableForDesktopBadge } from "@/utils/desktop-badge-state";
 
+type SessionStoreState = ReturnType<typeof useSessionStore.getState>;
 type FaviconStatus = "none" | "running" | "attention";
 type ColorScheme = "dark" | "light";
 
@@ -24,19 +25,30 @@ const FAVICON_IMAGES: Record<ColorScheme, Record<FaviconStatus, { uri: string } 
 };
 /* eslint-enable @typescript-eslint/no-require-imports */
 
-function deriveFaviconStatus(
-  agents: ReturnType<typeof useAggregatedAgents>["agents"],
-): FaviconStatus {
-  const hasRunning = agents.some((agent) => agent.status === "running");
-  if (hasRunning) {
-    return "running";
+function selectFaviconStatus(state: SessionStoreState): FaviconStatus {
+  let hasAttention = false;
+  for (const session of Object.values(state.sessions)) {
+    for (const agent of session.agents.values()) {
+      if (agent.background || agent.archivedAt) continue;
+      if (agent.status === "running") return "running";
+      if (!hasAttention && (agent.requiresAttention || agent.pendingPermissions.length > 0)) {
+        hasAttention = true;
+      }
+    }
   }
-  const hasAttention = agents.some((agent) => agent.requiresAttention);
-  const hasNeedsInput = agents.some((agent) => (agent.pendingPermissionCount ?? 0) > 0);
-  if (hasAttention || hasNeedsInput) {
-    return "attention";
+  return hasAttention ? "attention" : "none";
+}
+
+function selectDockBadgeCount(state: SessionStoreState): number | undefined {
+  let actionableCount = 0;
+  for (const session of Object.values(state.sessions)) {
+    for (const workspace of session.workspaces.values()) {
+      if (isWorkspaceActionableForDesktopBadge(workspace.status)) {
+        actionableCount += 1;
+      }
+    }
   }
-  return "none";
+  return actionableCount > 0 ? actionableCount : undefined;
 }
 
 function getFaviconUri(status: FaviconStatus, colorScheme: ColorScheme): string {
@@ -99,8 +111,19 @@ async function updateMacDockBadge(count?: number) {
 }
 
 export function useFaviconStatus() {
-  const { agents } = useAggregatedAgents({ demand: !isNative });
-  const workspaceStatuses = useWorkspaceStatusesForBadges();
+  const hosts = useHosts();
+  const runtime = getHostRuntimeStore();
+  const serverIds = useMemo(() => hosts.map((host) => host.serverId), [hosts]);
+  useEffect(() => {
+    if (isNative) return;
+    const releases = serverIds.map((serverId) => runtime.acquireDirectoryDemand(serverId));
+    return () => {
+      for (const release of releases) release();
+    };
+  }, [runtime, serverIds]);
+
+  const status = useSessionStore(selectFaviconStatus);
+  const dockBadgeCount = useSessionStore(selectDockBadgeCount);
   const [colorScheme, setColorScheme] = useState<ColorScheme>(getSystemColorScheme);
   const lastDockBadgeCountRef = useRef<number | undefined>(undefined);
   // undefined so the first value is always sent, clearing a stale report after a reload.
@@ -119,11 +142,10 @@ export function useFaviconStatus() {
     return () => mediaQuery.removeEventListener("change", handler);
   }, []);
 
-  // Update favicon when agents or color scheme changes
+  // Update favicon, keep-awake state, and dock badge only when the derived primitives change.
   useEffect(() => {
     if (isNative) return;
 
-    const status = deriveFaviconStatus(agents);
     updateFavicon(status, colorScheme);
 
     const agentsRunning = status === "running";
@@ -137,10 +159,9 @@ export function useFaviconStatus() {
         });
     }
 
-    const dockBadgeCount = deriveMacDockBadgeCountFromWorkspaceStatuses(workspaceStatuses);
     if (dockBadgeCount !== lastDockBadgeCountRef.current) {
       lastDockBadgeCountRef.current = dockBadgeCount;
       void updateMacDockBadge(dockBadgeCount);
     }
-  }, [agents, colorScheme, workspaceStatuses]);
+  }, [colorScheme, dockBadgeCount, status]);
 }

@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  EditorAnnotationSelection,
+  annotationEditorExtension,
+} from "@/annotations/editor-selection.web";
+import { useFileAnnotationTarget } from "@/annotations/target";
+import { usePaneContext } from "@/panels/pane-context";
 import { FileFind, FileFindModel } from "../find/index.web";
 import { CodeNavigation } from "../navigation/code-navigation.web";
 import { Compartment, EditorState } from "@codemirror/state";
@@ -31,6 +37,14 @@ export function FileSourceView({
   presentation,
   theme,
 }: FileSourceViewProps) {
+  const { serverId, workspaceId } = usePaneContext();
+  const annotationTarget = useFileAnnotationTarget(serverId, workspaceId);
+  const [viewEpoch, setViewEpoch] = useState(0);
+  const annotatedFile = useMemo(
+    () => ({ serverId, workspaceId, path: filename }),
+    [serverId, workspaceId, filename],
+  );
+  const getLineSeparator = useCallback(() => undefined, []);
   const [find] = useState(() => new FileFindModel());
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -46,6 +60,7 @@ export function FileSourceView({
         doc: values.content,
         extensions: [
           find.extension,
+          annotationEditorExtension,
           EditorState.readOnly.of(true),
           EditorView.contentAttributes.of({
             tabindex: "0",
@@ -60,8 +75,10 @@ export function FileSourceView({
       }),
     });
     viewRef.current = view;
+    setViewEpoch((epoch) => epoch + 1);
     setReady(true);
     return () => {
+      setViewEpoch((epoch) => epoch + 1);
       view.destroy();
       viewRef.current = null;
     };
@@ -96,6 +113,13 @@ export function FileSourceView({
         <div ref={hostRef} data-testid="file-source-editor" style={HOST_STYLE} />
       </CodeNavigation>
       <FileFind model={find} editor={viewRef} />
+      <EditorAnnotationSelection
+        editor={viewRef}
+        epoch={viewEpoch}
+        file={annotatedFile}
+        target={annotationTarget}
+        getLineSeparator={getLineSeparator}
+      />
       {ready ? null : <FilePanelLoading />}
     </div>
   );

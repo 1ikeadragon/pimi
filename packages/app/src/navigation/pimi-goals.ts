@@ -26,10 +26,6 @@ export function buildPimiGoalsHref(options: PimiGoalsRouteOptions = {}): Href {
   return (query ? `${PIMI_GOALS_ROUTE}?${query}` : PIMI_GOALS_ROUTE) as Href;
 }
 
-export function openPimiGoals(options: PimiGoalsRouteOptions = {}): void {
-  router.navigate(buildPimiGoalsHref(options));
-}
-
 export function pushPimiGoal(serverId: string, goalId: string): void {
   router.push(buildPimiGoalsHref({ serverId, goalId }));
 }

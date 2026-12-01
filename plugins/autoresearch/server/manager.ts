@@ -11,7 +11,6 @@ import {
   type Note,
   type RunConfig,
   type SeriesFile,
-  type Sample,
   type RunState,
   type RunSummary,
   type SteerConfig,
@@ -150,10 +149,6 @@ export class RunManager {
 
   controllerOf(runId: string): RunController | undefined {
     return this.controllers.get(runId);
-  }
-
-  activeCount(): number {
-    return this.controllers.size;
   }
 
   summaries(): RunSummary[] {
@@ -490,51 +485,49 @@ export class RunManager {
     const wanted = metrics ? new Set(metrics) : null;
     const pick = (all: SeriesFile["metrics"]) =>
       wanted ? Object.fromEntries(Object.entries(all).filter(([name]) => wanted.has(name))) : all;
-    const series = [];
-    for (const candidateId of candidateIds) {
-      const node = this.nodeOf(state, candidateId);
-      const running = this.live.running(runId, candidateId);
-      if (running) {
-        series.push({
-          candidateId,
-          attempt: running.meta.attempt,
-          repeat: running.meta.repeat,
-          live: true,
-          metrics: pick(running.tailer.series()),
-        });
-        continue;
-      }
-      const attempt = this.keptAttempt(node);
-      const file =
-        attempt === null ? null : await this.store.readSeries(runId, candidateId, attempt, 1);
-      if (attempt !== null && file) {
-        series.push({ candidateId, attempt, repeat: 1, live: false, metrics: pick(file.metrics) });
-      }
-    }
-    return { series };
+    const results = await Promise.all(
+      candidateIds.map(async (candidateId) => {
+        const node = this.nodeOf(state, candidateId);
+        const running = this.live.running(runId, candidateId);
+        if (running) {
+          return {
+            candidateId,
+            attempt: running.meta.attempt,
+            repeat: running.meta.repeat,
+            live: true,
+            metrics: pick(running.tailer.series()),
+          };
+        }
+        const attempt = this.keptAttempt(node);
+        const file =
+          attempt === null ? null : await this.store.readSeries(runId, candidateId, attempt, 1);
+        if (attempt !== null && file) {
+          return { candidateId, attempt, repeat: 1, live: false, metrics: pick(file.metrics) };
+        }
+        return null;
+      }),
+    );
+    return { series: results.filter((entry) => entry !== null) };
   }
 
   /** Samples of the latest step of each candidate's kept attempt, first repeat. */
   async samples(runId: string, candidateIds: string[]) {
     const state = this.stateOf(runId);
-    const columns: { candidateId: string; step: number | null; samples: Sample[] }[] = [];
-    for (const candidateId of candidateIds) {
-      const attempt = this.keptAttempt(this.nodeOf(state, candidateId));
-      const record =
-        attempt === null
-          ? undefined
-          : (await this.store.readEvals(runId, candidateId)).find(
-              (entry) => entry.attempt === attempt && entry.repeat === 1,
-            );
-      const all = record?.samples ?? [];
-      const steps = all.flatMap((sample) => (sample.step === undefined ? [] : [sample.step]));
-      const step = steps.length > 0 ? Math.max(...steps) : null;
-      columns.push({
-        candidateId,
-        step,
-        samples: step === null ? all : all.filter((sample) => sample.step === step),
-      });
-    }
+    const columns = await Promise.all(
+      candidateIds.map(async (candidateId) => {
+        const attempt = this.keptAttempt(this.nodeOf(state, candidateId));
+        const record =
+          attempt === null ? null : await this.store.readEval(runId, candidateId, attempt, 1);
+        const all = record?.samples ?? [];
+        const steps = all.flatMap((sample) => (sample.step === undefined ? [] : [sample.step]));
+        const step = steps.length > 0 ? Math.max(...steps) : null;
+        return {
+          candidateId,
+          step,
+          samples: step === null ? all : all.filter((sample) => sample.step === step),
+        };
+      }),
+    );
     return { columns };
   }
 

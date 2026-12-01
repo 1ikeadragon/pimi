@@ -9,6 +9,7 @@ import { writePrivateFileAtomic } from "./private-files.js";
 import { SpacesSearch } from "./pimi-spaces-search.js";
 import { fetchSpaceLinkPreview, SpaceLinkPreview } from "./pimi-space-link-preview.js";
 import { type DrawingElement, drawingOutline, parseDrawing } from "./pimi-space-drawing.js";
+import { renderDrawingPng } from "./pimi-space-drawing-render.js";
 
 const MAX_CARDS = 200;
 const PREVIEW_TIMEOUT_MS = 4_000;
@@ -82,9 +83,22 @@ export class PimiSpaces {
   private readonly previews = new Map<string, Promise<SpaceLinkPreview | null>>();
   private readonly previewRetries = new Map<string, number>();
   private readonly searchIndex = new SpacesSearch();
+  private readonly cardCache = new Map<string, { mtimeMs: number; card: SpaceCard }>();
+  private listCache: { revision: number; items: PlacedSpaceCard[] } | null = null;
+  private revision = 1;
 
   constructor(pimiHome: string) {
     this.root = path.join(pimiHome, "spaces");
+  }
+
+  get currentRevision(): number {
+    return this.revision;
+  }
+
+  private bumpRevision(invalidateId?: string): void {
+    this.revision++;
+    this.listCache = null;
+    if (invalidateId) this.cardCache.delete(invalidateId);
   }
 
   private async files(): Promise<ItemFile[]> {
@@ -109,17 +123,26 @@ export class PimiSpaces {
 
   async list(): Promise<PlacedSpaceCard[]> {
     return this.serialize(async () => {
+      if (this.listCache && this.listCache.revision === this.revision) {
+        return this.listCache.items;
+      }
       const files = await this.files();
+      const activeIds = new Set(files.map((file) => file.id));
+      for (const cachedId of this.cardCache.keys()) {
+        if (!activeIds.has(cachedId)) this.cardCache.delete(cachedId);
+      }
       const [items, layout] = await Promise.all([
         Promise.all(files.map((file) => this.listIO(() => this.card(file)))),
         this.readLayout(),
       ]);
-      return items
-        .map(
-          (item): PlacedSpaceCard =>
-            Object.assign(item, layout[item.id] && { at: layout[item.id] }),
-        )
-        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
+      const placed: PlacedSpaceCard[] = [];
+      for (const item of items) {
+        const at = layout[item.id];
+        placed.push(at ? { ...item, at } : { ...item });
+      }
+      placed.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
+      this.listCache = { revision: this.revision, items: placed };
+      return placed;
     });
   }
 
@@ -150,9 +173,10 @@ export class PimiSpaces {
 
   /** Moves or resizes cards. Unknown ids are ignored; the card may have just been removed. */
   place(positions: { id: string; at: SpacePlacement }[]) {
-    return this.serialize(() =>
-      this.writeLayout(Object.fromEntries(positions.map(({ id, at }) => [id, at]))),
-    );
+    return this.serialize(async () => {
+      await this.writeLayout(Object.fromEntries(positions.map(({ id, at }) => [id, at])));
+      this.bumpRevision();
+    });
   }
 
   async search(query: string, limit = MAX_CARDS) {
@@ -171,33 +195,46 @@ export class PimiSpaces {
   }
 
   private async card(file: ItemFile): Promise<SpaceCard> {
-    const updatedAt = (await stat(file.path)).mtime.toISOString();
-    if (file.kind === "image") return { id: file.id, updatedAt, kind: "image", mime: file.mime };
-    const text = await readFile(file.path, "utf8");
-    if (file.kind === "note") return { id: file.id, updatedAt, kind: "note", text };
-    if (file.kind === "drawing") {
-      const drawing = parseDrawing(text);
-      if ("error" in drawing) throw new SpaceInputError("This card contains an invalid drawing.");
-      const { elements } = drawing;
-      return {
-        id: file.id,
-        updatedAt,
-        kind: "drawing",
-        elements,
-        outline: drawingOutline(elements),
-      };
+    const fileStat = await stat(file.path);
+    const cached = this.cardCache.get(file.id);
+    if (cached && cached.mtimeMs === fileStat.mtimeMs) {
+      return cached.card;
     }
-    const url = parsePimiSpaceUrl(text);
-    if (!url) throw new SpaceInputError("This card contains an invalid link.");
-    const preview = await this.readPreview(file.id);
-    return {
-      id: file.id,
-      updatedAt,
-      kind: "link",
-      url: url.href,
-      embedUrl: pimiSpaceEmbed(url),
-      ...(preview && { preview }),
-    };
+    const updatedAt = fileStat.mtime.toISOString();
+    let built: SpaceCard;
+    if (file.kind === "image") {
+      built = { id: file.id, updatedAt, kind: "image", mime: file.mime };
+    } else {
+      const text = await readFile(file.path, "utf8");
+      if (file.kind === "note") {
+        built = { id: file.id, updatedAt, kind: "note", text };
+      } else if (file.kind === "drawing") {
+        const drawing = parseDrawing(text);
+        if ("error" in drawing) throw new SpaceInputError("This card contains an invalid drawing.");
+        const { elements } = drawing;
+        built = {
+          id: file.id,
+          updatedAt,
+          kind: "drawing",
+          elements,
+          outline: drawingOutline(elements),
+        };
+      } else {
+        const url = parsePimiSpaceUrl(text);
+        if (!url) throw new SpaceInputError("This card contains an invalid link.");
+        const preview = await this.readPreview(file.id);
+        built = {
+          id: file.id,
+          updatedAt,
+          kind: "link",
+          url: url.href,
+          embedUrl: pimiSpaceEmbed(url),
+          ...(preview && { preview }),
+        };
+      }
+    }
+    this.cardCache.set(file.id, { mtimeMs: fileStat.mtimeMs, card: built });
+    return built;
   }
 
   private previewPath(id: string): string {
@@ -242,9 +279,10 @@ export class PimiSpaces {
             },
           );
           if (savedUrl !== card.url) return null;
-          if (preview)
+          if (preview) {
             await writePrivateFileAtomic(this.previewPath(card.id), JSON.stringify(preview));
-          else this.previewRetries.set(card.id, Date.now() + PREVIEW_RETRY_MS);
+            this.bumpRevision(card.id);
+          } else this.previewRetries.set(card.id, Date.now() + PREVIEW_RETRY_MS);
           return preview;
         });
       })
@@ -266,7 +304,14 @@ export class PimiSpaces {
       if (item.kind === "image")
         return { ...item, data: (await readFile(file.path)).toString("base64") };
       if (item.kind === "drawing") {
-        const image = await readFile(this.drawingImagePath(id));
+        let image: Buffer;
+        try {
+          image = await readFile(this.drawingImagePath(id));
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+          image = renderDrawingPng(item.elements);
+          await writePrivateFileAtomic(this.drawingImagePath(id), image).catch(() => {});
+        }
         return { ...item, mime: "image/png" as const, data: image.toString("base64") };
       }
       return item.kind === "link" ? await this.previewLink(item) : item;
@@ -320,6 +365,7 @@ export class PimiSpaces {
       if (drawingImage) await writePrivateFileAtomic(this.drawingImagePath(id), drawingImage);
       await writePrivateFileAtomic(file.path, data);
       if (at) await this.writeLayout({ [id]: at });
+      this.bumpRevision(id);
       const card = await this.card(file);
       return at ? { ...card, at } : card;
     });
@@ -330,6 +376,7 @@ export class PimiSpaces {
       const file = (await this.files()).find((entry) => entry.id === id && entry.kind === "note");
       if (!file) throw new SpaceInputError("This note no longer exists.", 404);
       await writePrivateFileAtomic(file.path, text);
+      this.bumpRevision(id);
       return this.card(file);
     });
   }
@@ -357,6 +404,7 @@ export class PimiSpaces {
       await writePrivateFileAtomic(this.drawingImagePath(id), image);
       await writePrivateFileAtomic(file.path, JSON.stringify({ elements }));
       if (at) await this.writeLayout({ [id]: at });
+      this.bumpRevision(id);
       const card = await this.card(file);
       return at ? { ...card, at } : card;
     });
@@ -373,6 +421,7 @@ export class PimiSpaces {
         await rm(this.previewPath(id), { force: true });
         this.previewRetries.delete(id);
       }
+      this.bumpRevision(id);
     });
   }
 }

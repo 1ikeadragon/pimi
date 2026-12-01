@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { create } from "zustand";
 import type {
   GoalCreateInput,
   GoalState,
@@ -17,6 +18,7 @@ export interface AggregatedGoal extends GoalSummary {
 }
 
 export const goalsQueryBaseKey = ["pimi", "goals"] as const;
+const EMPTY_GOALS: AggregatedGoal[] = [];
 
 export function goalDetailQueryKey(serverId: string, goalId: string) {
   return [...goalsQueryBaseKey, "detail", serverId, goalId] as const;
@@ -26,39 +28,198 @@ function getClient(serverId: string) {
   return useSessionStore.getState().sessions[serverId]?.client ?? null;
 }
 
-function useGoalSync(onlineKey: string): void {
-  const queryClient = useQueryClient();
-  useEffect(() => {
-    const releases: Array<() => void> = [];
-    for (const serverId of onlineKey ? onlineKey.split("|") : []) {
-      const client = getClient(serverId);
-      if (!client) continue;
-      const observation = client.observeEvents(["goal.changed"]);
-      const invalidate = (goalId?: string) => {
-        void queryClient.invalidateQueries({ queryKey: goalsQueryBaseKey });
-        if (goalId) {
-          void queryClient.invalidateQueries({ queryKey: goalDetailQueryKey(serverId, goalId) });
-        }
-      };
-      observation.subscribe({
-        snapshot: () => invalidate(),
-        update: (message) => {
-          if (message.type === "goal.changed") {
-            invalidate(message.payload.goalId);
-          }
-        },
-      });
-      releases.push(() => {
-        void observation.release().catch(() => undefined);
-      });
-    }
-    return () => {
-      for (const release of releases) release();
-    };
-  }, [onlineKey, queryClient]);
+function normalizeGoalPath(value: string | null | undefined): string {
+  return (value ?? "").replace(/\/+$/, "");
 }
 
-export function useGoals() {
+function dirKey(serverId: string, directory: string): string {
+  return `${serverId}\0${directory}`;
+}
+
+function buildGoalIndex(byServer: Record<string, AggregatedGoal[]>): {
+  allGoals: AggregatedGoal[];
+  activeByDirKey: Record<string, AggregatedGoal>;
+} {
+  const allGoals: AggregatedGoal[] = [];
+  for (const list of Object.values(byServer)) {
+    for (const goal of list) allGoals.push(goal);
+  }
+  allGoals.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+
+  const activeByDirKey: Record<string, AggregatedGoal> = {};
+  for (const goal of allGoals) {
+    if (!isActiveGoalStatus(goal.status)) continue;
+    const cwd = normalizeGoalPath(goal.cwd);
+    if (cwd) {
+      const k = dirKey(goal.serverId, cwd);
+      if (!activeByDirKey[k]) activeByDirKey[k] = goal;
+    }
+    const workDir = normalizeGoalPath(goal.workDir);
+    if (workDir) {
+      const k = dirKey(goal.serverId, workDir);
+      if (!activeByDirKey[k]) activeByDirKey[k] = goal;
+    }
+  }
+  return { allGoals, activeByDirKey };
+}
+
+interface GoalStoreState {
+  byServer: Record<string, AggregatedGoal[]>;
+  allGoals: AggregatedGoal[];
+  activeByDirKey: Record<string, AggregatedGoal>;
+  loadingServers: Record<string, boolean>;
+  setServerGoals: (serverId: string, goals: AggregatedGoal[]) => void;
+  setServerLoading: (serverId: string, loading: boolean) => void;
+  upsertGoal: (serverId: string, serverName: string, summary: GoalSummary) => void;
+  removeGoal: (serverId: string, goalId: string) => void;
+  dropOfflineServers: (onlineIds: Set<string>) => void;
+}
+
+const useGoalStore = create<GoalStoreState>((set) => ({
+  byServer: {},
+  allGoals: EMPTY_GOALS,
+  activeByDirKey: {},
+  loadingServers: {},
+  setServerGoals: (serverId, goals) =>
+    set((state) => {
+      const byServer = { ...state.byServer, [serverId]: goals };
+      const { allGoals, activeByDirKey } = buildGoalIndex(byServer);
+      const loadingServers = { ...state.loadingServers, [serverId]: false };
+      return { byServer, allGoals, activeByDirKey, loadingServers };
+    }),
+  setServerLoading: (serverId, loading) =>
+    set((state) => {
+      if (state.loadingServers[serverId] === loading) return state;
+      return { loadingServers: { ...state.loadingServers, [serverId]: loading } };
+    }),
+  upsertGoal: (serverId, serverName, summary) =>
+    set((state) => {
+      const existing = state.byServer[serverId] ?? EMPTY_GOALS;
+      const entry: AggregatedGoal = { ...summary, serverId, serverName };
+      const idx = existing.findIndex((g) => g.id === summary.id);
+      const nextList =
+        idx >= 0 ? existing.map((g, i) => (i === idx ? entry : g)) : [entry, ...existing];
+      const byServer = { ...state.byServer, [serverId]: nextList };
+      const { allGoals, activeByDirKey } = buildGoalIndex(byServer);
+      return { byServer, allGoals, activeByDirKey };
+    }),
+  removeGoal: (serverId, goalId) =>
+    set((state) => {
+      const existing = state.byServer[serverId];
+      if (!existing || !existing.some((g) => g.id === goalId)) return state;
+      const byServer = {
+        ...state.byServer,
+        [serverId]: existing.filter((g) => g.id !== goalId),
+      };
+      const { allGoals, activeByDirKey } = buildGoalIndex(byServer);
+      return { byServer, allGoals, activeByDirKey };
+    }),
+  dropOfflineServers: (onlineIds) =>
+    set((state) => {
+      let changed = false;
+      const byServer: Record<string, AggregatedGoal[]> = {};
+      for (const [id, list] of Object.entries(state.byServer)) {
+        if (onlineIds.has(id)) byServer[id] = list;
+        else changed = true;
+      }
+      if (!changed) return state;
+      const { allGoals, activeByDirKey } = buildGoalIndex(byServer);
+      return { byServer, allGoals, activeByDirKey };
+    }),
+}));
+
+async function fetchServerGoals(serverId: string, serverName: string): Promise<void> {
+  const client = getClient(serverId);
+  if (!client) return;
+  try {
+    const response = await client.goalList();
+    const list: AggregatedGoal[] = [];
+    for (const goal of response.goals) {
+      list.push({ ...goal, serverId, serverName });
+    }
+    useGoalStore.getState().setServerGoals(serverId, list);
+  } catch {
+    useGoalStore.getState().setServerLoading(serverId, false);
+  }
+}
+
+interface HostSyncEntry {
+  refs: number;
+  serverName: string;
+  release: () => void;
+}
+
+const activeHostSyncs = new Map<string, HostSyncEntry>();
+
+function acquireHostGoalSync(
+  serverId: string,
+  serverName: string,
+  queryClient: QueryClient,
+): () => void {
+  const existing = activeHostSyncs.get(serverId);
+  if (existing) {
+    existing.refs += 1;
+    existing.serverName = serverName;
+    return () => releaseHostGoalSync(serverId);
+  }
+
+  const client = getClient(serverId);
+  if (!client) {
+    return () => undefined;
+  }
+
+  let disposed = false;
+  const entry: HostSyncEntry = {
+    refs: 1,
+    serverName,
+    release: () => undefined,
+  };
+  activeHostSyncs.set(serverId, entry);
+
+  useGoalStore.getState().setServerLoading(serverId, true);
+  void fetchServerGoals(serverId, serverName);
+
+  const observation = client.observeEvents(["goal.changed"]);
+  const unsub = observation.subscribe({
+    snapshot: () => {
+      if (!disposed) void fetchServerGoals(serverId, entry.serverName);
+    },
+    update: (message) => {
+      if (disposed || message.type !== "goal.changed") return;
+      const { goalId, deleted, summary } = message.payload;
+      if (deleted) {
+        useGoalStore.getState().removeGoal(serverId, goalId);
+      } else if (summary) {
+        useGoalStore.getState().upsertGoal(serverId, entry.serverName, summary);
+      } else {
+        void fetchServerGoals(serverId, entry.serverName);
+      }
+      void queryClient.invalidateQueries({ queryKey: goalDetailQueryKey(serverId, goalId) });
+    },
+  });
+
+  entry.release = () => {
+    disposed = true;
+    unsub();
+    void observation.release().catch(() => undefined);
+  };
+
+  return () => releaseHostGoalSync(serverId);
+}
+
+function releaseHostGoalSync(serverId: string): void {
+  const entry = activeHostSyncs.get(serverId);
+  if (!entry) return;
+  entry.refs -= 1;
+  if (entry.refs <= 0) {
+    activeHostSyncs.delete(serverId);
+    entry.release();
+  }
+}
+
+/** Mounted once at the app root to keep one `goal.changed` subscription per online host. */
+export function useGoalsSyncController(): void {
+  const queryClient = useQueryClient();
   const hosts = useHosts();
   const serverIds = useMemo(() => hosts.map((h) => h.serverId), [hosts]);
   const statuses = useHostRuntimeConnectionStatuses(serverIds);
@@ -69,74 +230,58 @@ export function useGoals() {
   const onlineKey = useMemo(
     () =>
       onlineHosts
-        .map((h) => h.serverId)
+        .map((h) => `${h.serverId}:${h.label}`)
         .sort()
         .join("|"),
     [onlineHosts],
   );
 
-  useGoalSync(onlineKey);
+  useEffect(() => {
+    const onlineIds = new Set(onlineHosts.map((h) => h.serverId));
+    useGoalStore.getState().dropOfflineServers(onlineIds);
+    const releases = onlineHosts.map((host) =>
+      acquireHostGoalSync(host.serverId, host.label, queryClient),
+    );
+    return () => {
+      for (const release of releases) release();
+    };
+  }, [onlineHosts, onlineKey, queryClient]);
+}
 
-  const query = useFetchQuery({
-    queryKey: [...goalsQueryBaseKey, "list", onlineKey],
-    dataShape: "list",
-    staleTimeMs: 5_000,
-    enabled: onlineHosts.length > 0,
-    queryFn: async (): Promise<AggregatedGoal[]> => {
-      const results = await Promise.all(
-        onlineHosts.map(async (host) => {
-          const client = getClient(host.serverId);
-          if (!client) return [];
-          try {
-            const response = await client.goalList();
-            const list: AggregatedGoal[] = [];
-            for (const goal of response.goals) {
-              list.push({
-                ...goal,
-                serverId: host.serverId,
-                serverName: host.label,
-              });
-            }
-            return list;
-          } catch {
-            return [];
-          }
-        }),
-      );
-      return results.flat().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-    },
-  });
+export function useGoals() {
+  const hosts = useHosts();
+  const serverIds = useMemo(() => hosts.map((h) => h.serverId), [hosts]);
+  const statuses = useHostRuntimeConnectionStatuses(serverIds);
+  const onlineHosts = useMemo(
+    () => hosts.filter((h) => statuses.get(h.serverId) === "online"),
+    [hosts, statuses],
+  );
+  const goals = useGoalStore((state) => state.allGoals);
+  const isLoading = useGoalStore((state) =>
+    onlineHosts.some((host) => state.loadingServers[host.serverId] === true),
+  );
+
+  const refetch = useCallback(async () => {
+    await Promise.all(onlineHosts.map((host) => fetchServerGoals(host.serverId, host.label)));
+  }, [onlineHosts]);
 
   return {
-    goals: query.data ?? [],
-    isLoading: onlineHosts.length > 0 && query.isLoading,
-    isError: query.isError,
+    goals,
+    isLoading,
+    isError: false,
     onlineHosts,
-    refetch: query.refetch,
+    refetch,
   };
 }
 
-function normalizeGoalPath(value: string | null | undefined): string {
-  return (value ?? "").replace(/\/+$/, "");
-}
-
-/** Returns the active Goal Mode run for a workspace directory on a host, if any. */
+/** O(1) keyed lookup for the active Goal Mode run of a workspace directory on a host. */
 export function useWorkspaceActiveGoal(
   serverId: string | null | undefined,
   directory: string | null | undefined,
 ): AggregatedGoal | null {
-  const { goals } = useGoals();
-  return useMemo(() => {
-    const dir = normalizeGoalPath(directory);
-    if (!serverId || !dir) return null;
-    for (const goal of goals) {
-      if (goal.serverId !== serverId || !isActiveGoalStatus(goal.status)) continue;
-      if (normalizeGoalPath(goal.cwd) === dir || normalizeGoalPath(goal.workDir) === dir) {
-        return goal;
-      }
-    }
-    return null;
-  }, [directory, goals, serverId]);
+  const normalized = normalizeGoalPath(directory);
+  const key = serverId && normalized ? dirKey(serverId, normalized) : null;
+  return useGoalStore((state) => (key ? (state.activeByDirKey[key] ?? null) : null));
 }
 
 export function useGoalDetail(serverId: string | undefined, goalId: string | undefined) {
@@ -170,7 +315,8 @@ export function useGoalMutations() {
 
   const invalidate = useCallback(
     (serverId: string, goalId?: string) => {
-      void queryClient.invalidateQueries({ queryKey: goalsQueryBaseKey });
+      const entry = activeHostSyncs.get(serverId);
+      void fetchServerGoals(serverId, entry?.serverName ?? serverId);
       if (goalId) {
         void queryClient.invalidateQueries({ queryKey: goalDetailQueryKey(serverId, goalId) });
       }
@@ -241,6 +387,7 @@ export function useGoalMutations() {
   const deleteGoal = useCallback(
     async (serverId: string, goalId: string): Promise<void> => {
       await requireClient(serverId).goalDelete({ goalId });
+      useGoalStore.getState().removeGoal(serverId, goalId);
       invalidate(serverId, goalId);
     },
     [invalidate, requireClient],

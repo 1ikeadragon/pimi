@@ -240,32 +240,3 @@ export function truncateDiffText(
   const truncatedCount = text.length - maxChars;
   return `${text.slice(0, maxChars)}\n...[truncated ${truncatedCount} chars]`;
 }
-
-function hashText(value: string): string {
-  let hash = 0;
-  for (let i = 0; i < value.length; i += 1) {
-    hash = (hash << 5) - hash + value.charCodeAt(i);
-    hash |= 0;
-  }
-  return Math.abs(hash).toString(36);
-}
-
-export function coerceToolCallId(params: {
-  providerPrefix: string;
-  rawCallId: string | null | undefined;
-  toolName: string;
-  input: unknown;
-}): string {
-  if (typeof params.rawCallId === "string" && params.rawCallId.trim().length > 0) {
-    return params.rawCallId;
-  }
-
-  let serialized = "";
-  try {
-    serialized = JSON.stringify(params.input) ?? "";
-  } catch {
-    serialized = String(params.input);
-  }
-
-  return `${params.providerPrefix}-${hashText(`${params.toolName}:${serialized}`)}`;
-}
