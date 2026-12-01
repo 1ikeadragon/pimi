@@ -2,6 +2,12 @@
 
 [Upstream release history and contributor credits](https://github.com/1ikeadragon/pimi/blob/9eb9f9e9fe879845e4c398b066ef03a60ecc74d9/CHANGELOG.md#0153---2026-11-06)
 
+## 0.17.89 - 2026-12-02
+
+- Harden Pimi MCP tool reliability and agent prompts to eliminate common tool-call failures: make `pimi_tools` accept already-listed tools and singular/plural group names with clear unavailable-group errors, and make `call_pimi_tool` strip provider prefixes (`mcp__pimi__`, `pimi:`), parse stringified JSON `arguments`, and accept `args` or top-level forwarded parameters.
+- Fix `create_agent` and `create_chat` schema/description traps: remove the phantom `cwd` claim from `create_agent`, fold top-level `model` into `provider/model`, accept `inheritContext: false`, clamp long titles cleanly, and auto-derive `title` from `initialPrompt` on `create_chat`.
+- Wire `pullRequestUrl` on both `create_pimi_task` and `update_pimi_task`, stop global memory tools from requiring an active project, add explicit format descriptions to memory key and browser ref/wait schemas, format Zod validation errors into concise one-line fix hints, scope `suggest_pimi_review` prompting to Git repositories, and align system instructions and Pimi skills (`pimi`, `pimi-advisor`, `pimi-committee`, `pimi-handoff`, `pimi-memory`, `pimi-tasks`, `pimi-flow`) with lazy tool loading.
+
 ## 0.17.88 - 2026-12-01
 
 - Promote Antigravity to a first-class native ACP provider (`agy acp --stdio`) with clean base models, dynamic per-model `thought_level` options, all 5 modes (`plan`, `default`, `accept-edits`, `auto`, and unattended `full-access`), live slash commands, native session listing/resuming, MCP server injection, and `agy update` harness diagnostics; retire the legacy `plugins/antigravity-provider/` print-mode wrapper.
