@@ -157,25 +157,65 @@ export function LineChart({
     const values = series.flatMap((line) =>
       line.points.map((point) => ({ series: line.name, x: point.x, y: point.y })),
     );
+    const xType = x === "time" ? "temporal" : "quantitative";
+    const y = { field: "y", type: "quantitative", ...(yTitle ? { title: yTitle } : null) };
+    const color = {
+      field: "series",
+      type: "nominal",
+      ...(series.length > 1 ? { legend: { title: null } } : { legend: null }),
+    };
+    // A line is a thin hover target, so a rule snaps to the nearest x and lists every series there.
+    const hover = { param: "hover", empty: false };
     return {
       height,
       data: { values },
-      // A line mark draws nothing for a lone point, so mark points until every line has two.
-      mark: { type: "line", point: series.some((line) => line.points.length < 2) },
       encoding: {
         x: {
           field: "x",
-          type: x === "time" ? "temporal" : "quantitative",
+          type: xType,
           ...(x === "count" ? { axis: { tickMinStep: 1, format: "d" } } : null),
           ...(xTitle ? { title: xTitle } : null),
         },
-        y: { field: "y", type: "quantitative", ...(yTitle ? { title: yTitle } : null) },
-        color: {
-          field: "series",
-          type: "nominal",
-          ...(series.length > 1 ? { legend: { title: null } } : { legend: null }),
-        },
       },
+      layer: [
+        // A line mark draws nothing for a lone point, so mark points until every line has two.
+        {
+          mark: { type: "line", point: series.some((line) => line.points.length < 2) },
+          encoding: { y, color },
+        },
+        {
+          transform: [{ filter: hover }],
+          mark: { type: "point", filled: true, size: 48 },
+          encoding: { y, color },
+        },
+        {
+          transform: [{ pivot: "series", value: "y", groupby: ["x"] }],
+          mark: { type: "rule" },
+          encoding: {
+            opacity: { condition: { ...hover, value: 0.4 }, value: 0 },
+            tooltip: [
+              { field: "x", type: xType, title: xTitle ?? "x" },
+              ...series.map((line) => ({
+                field: line.name.replace(/[.[\]\\]/g, "\\$&"),
+                type: "quantitative",
+                title: line.name,
+              })),
+            ],
+          },
+          params: [
+            {
+              name: "hover",
+              select: {
+                type: "point",
+                fields: ["x"],
+                nearest: true,
+                on: "pointerover",
+                clear: "pointerout",
+              },
+            },
+          ],
+        },
+      ],
     };
   }, [series, x, xTitle, yTitle, height]);
   return <Chart spec={spec} />;
@@ -188,6 +228,7 @@ export function FlowGraph({
   edges,
   selectedId,
   onSelect,
+  onOpen,
 }: FlowGraphProps) {
   const node = useMemo<FlowNode>(
     () => ({
@@ -199,7 +240,9 @@ export function FlowGraph({
     }),
     [direction, lanes, nodes, edges],
   );
-  return <FlowView node={node} selectedId={selectedId} onSelectNode={onSelect} />;
+  return (
+    <FlowView node={node} selectedId={selectedId} onSelectNode={onSelect} onOpenNode={onOpen} />
+  );
 }
 
 export function DataTable({ columns, rows, selectedKey, onRowPress }: DataTableProps) {
