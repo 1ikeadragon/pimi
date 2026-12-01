@@ -1,6 +1,6 @@
 import { SettingsCard, SettingsRow, SettingsSection } from "@pimi/plugin/client/ui";
 import { Text, View } from "react-native";
-import { BASELINE_ID, type RunState } from "../shared/contracts.js";
+import type { RunState } from "../shared/contracts.js";
 import { ActionButton } from "./action-button.js";
 import { formatNumber } from "./format.js";
 import { useLab } from "./lab-context.js";
@@ -23,20 +23,23 @@ function agent(selection: { provider: string; modeId?: string }): string {
   return selection.modeId ? `${selection.provider}, ${selection.modeId}` : selection.provider;
 }
 
-/** "A candidate must gain more than 2 x 0.012 = 0.024", from the run's own numbers. */
+/** "A candidate must gain more than 2 x max(0.012, candidate stdev)", from the run's own numbers. */
 function noiseSentence(state: RunState): string {
   const { noiseFactor, minGain } = state.config;
-  // Same rule as the server's compare(): the larger stdev of the baseline and the incumbent.
-  const baseline = state.nodes[BASELINE_ID]?.score;
   const incumbent = state.nodes[state.incumbentId]?.score;
-  const noise = baseline && incumbent ? Math.max(baseline.stdev, incumbent.stdev) : null;
-  const floor = minGain > 0 ? `, and at least ${minGain}` : "";
-  if (noise === null || noise === 0) {
-    return `A candidate must gain more than ${noiseFactor} x the noise of its repeats${floor}. No noise is measured yet.`;
+  const noise = incumbent?.stdev ?? null;
+  const floor = minGain > 0 ? `, and more than ${minGain}` : "";
+  if (state.config.evaluator.repeats === 1) {
+    return minGain > 0
+      ? `Single repeat per candidate. A candidate must gain more than ${minGain}.`
+      : "Single repeat per candidate. Any strict improvement promotes.";
   }
-  return `A candidate must gain more than ${noiseFactor} x ${formatNumber(
+  if (noise === null || noise === 0) {
+    return `A candidate must gain more than ${noiseFactor} x max(current best stdev, candidate stdev)${floor}.`;
+  }
+  return `A candidate must gain more than ${noiseFactor} x max(${formatNumber(
     noise,
-  )} = ${formatNumber(noiseFactor * noise)}${floor}.`;
+  )}, candidate stdev) (at least ${formatNumber(noiseFactor * noise)})${floor}.`;
 }
 
 /** The run's settings, read only. */
@@ -87,8 +90,18 @@ export function ConfigView(props: { onCopy(): void }) {
           <SettingsRow label="Protected paths">
             <Value text={list(config.protectedPaths)} styles={styles} mono />
           </SettingsRow>
+          <SettingsRow label="Shared paths">
+            <Value text={list(config.sharedPaths)} styles={styles} mono />
+          </SettingsRow>
           <SettingsRow label="Inputs">
             <Value text={list(config.inputs)} styles={styles} mono />
+          </SettingsRow>
+          <SettingsRow label="Constraints">
+            <Value
+              text={list(config.constraints.map((c) => `${c.metric} ${c.op} ${c.value}`))}
+              styles={styles}
+              mono
+            />
           </SettingsRow>
           <SettingsRow label="Checks">
             <Value text={list(config.checks.map((check) => check.command))} styles={styles} mono />
@@ -105,7 +118,7 @@ export function ConfigView(props: { onCopy(): void }) {
           </SettingsRow>
           <SettingsRow label="Search">
             <Value
-              text={`${config.generations} generations, ${config.candidatesPerGeneration} candidates each, ${config.parallelism} at a time, ${config.attemptsPerCandidate} attempts each`}
+              text={`${config.generations} generations, ${config.candidatesPerGeneration} candidates each, ${config.parallelism} parallel agents, ${config.evalParallelism} parallel evals, ${config.attemptsPerCandidate} attempts each${config.retryScored ? " (retries valid misses)" : ""}`}
               styles={styles}
             />
           </SettingsRow>

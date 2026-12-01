@@ -1,4 +1,4 @@
-import { cp, mkdir, rm } from "node:fs/promises";
+import { cp, lstat, mkdir, rm, symlink } from "node:fs/promises";
 import path from "node:path";
 import type { PimiApi } from "@pimi/client";
 import {
@@ -23,7 +23,14 @@ import {
   type TurnOutcome,
 } from "./agents.js";
 import { assertEvaluatorIntact, evaluateOnce, EvaluatorDriftError } from "./evaluator.js";
-import { changedPaths, firstUnderPrefix, git, gitSucceeds, headOf } from "./git.js";
+import {
+  changedPaths,
+  firstUnderPrefix,
+  git,
+  gitSucceeds,
+  headOf,
+  normalizeRepoPath,
+} from "./git.js";
 import {
   executorFeedback,
   executorPrompt,
@@ -32,16 +39,23 @@ import {
   researcherReminder,
   type PromptContext,
 } from "./prompts.js";
-import type { LiveHub } from "./progress.js";
+import { summarizeCurves, type LiveHub } from "./progress.js";
 import { runShell } from "./shell.js";
-import { compare, scoreOf, signedGain, type Comparison } from "./stats.js";
+import {
+  compare,
+  firstConstraintViolation,
+  scoreOf,
+  signedGain,
+  type Comparison,
+} from "./stats.js";
 import type { RunStore } from "./store.js";
 import { confidenceText, displayNumber } from "../shared/number.js";
 
 /** One agent turn may run this long, or less when the minutes budget is nearly spent. */
 const TURN_TIMEOUT_MS = 30 * 60_000;
-const NOTE_PROMPT_LIMIT = 30;
+const NOTE_PROMPT_LIMIT = 40;
 const PLAN_RETRIES = 1;
+const MAX_CONSECUTIVE_FAILED_GENERATIONS = 2;
 
 class BudgetStop extends Error {}
 class RunStopped extends Error {
@@ -65,8 +79,13 @@ export interface PlanInput {
     rationale: string;
     parent: string;
     instructions: string;
-    evidence: { kind: "path" | "candidate" | "note"; ref: string; why: string }[];
+    evidence?: { kind: "path" | "candidate" | "note"; ref: string; why: string }[];
   }[];
+}
+
+function normalizeEvidencePath(ref: string): string {
+  const withoutLine = ref.trim().replace(/:\d+(?:-\d+)?$/, "");
+  return normalizeRepoPath(withoutLine);
 }
 
 export type PlanResult = { ok: true } | { ok: false; problems: string[] };
@@ -120,7 +139,16 @@ interface AttemptOutcome {
   repeatMs: number | null;
   /** Text fed back to the executor when the attempt did not win. */
   tail: string;
+  tailKind: "check" | "evaluator";
+  curveSummary: string;
+  protectedPathHit?: { path: string; parentSha: string };
+  abandoned: boolean;
   gain: number | null;
+}
+
+interface ExecutorReport {
+  summary: string;
+  abandon: boolean;
 }
 
 type Evaluation =
@@ -137,7 +165,9 @@ export class RunController {
   readonly abort = new AbortController();
   readonly done: Promise<void>;
   private readonly meter = new UsageMeter();
-  private readonly reports = new Map<string, string>();
+  private readonly reports = new Map<string, ExecutorReport>();
+  private readonly activeSlots = new Set<number>();
+  private readonly slotWaiters: (() => void)[] = [];
   private interruptTo: "paused" | "stopped" | null = null;
   private resolveDone: () => void = () => {};
   private segmentStart = Date.now();
@@ -173,7 +203,46 @@ export class RunController {
   interrupt(to: "paused" | "stopped"): Promise<void> {
     this.interruptTo = to;
     this.abort.abort();
+    this.wakeSlotWaiters();
     return this.done;
+  }
+
+  /** Called after live config steering (for example, raising evalParallelism). */
+  onSteered(): void {
+    this.wakeSlotWaiters();
+  }
+
+  private wakeSlotWaiters(): void {
+    while (this.slotWaiters.length > 0) {
+      this.slotWaiters.shift()!();
+    }
+  }
+
+  /** Acquires a 0-based evaluation slot under `config.evalParallelism` for GPU/resource isolation. */
+  private async acquireEvalSlot(): Promise<number> {
+    for (;;) {
+      this.throwIfStopped();
+      const limit = Math.max(1, this.config.evalParallelism);
+      for (let slot = 0; slot < limit; slot++) {
+        if (!this.activeSlots.has(slot)) {
+          this.activeSlots.add(slot);
+          return slot;
+        }
+      }
+      await new Promise<void>((resolve) => {
+        const wake = () => {
+          this.abort.signal.removeEventListener("abort", wake);
+          resolve();
+        };
+        this.slotWaiters.push(wake);
+        this.abort.signal.addEventListener("abort", wake, { once: true });
+      });
+    }
+  }
+
+  private releaseEvalSlot(slot: number): void {
+    this.activeSlots.delete(slot);
+    this.wakeSlotWaiters();
   }
 
   // ---- state helpers ----
@@ -451,11 +520,16 @@ export class RunController {
           direction: context.direction,
           evaluatorCommand: context.evaluatorCommand,
           repeats: context.repeats,
+          minGain: this.config.minGain,
+          noiseFactor: this.config.noiseFactor,
           protectedPaths: context.protectedPaths,
+          constraints: context.constraints,
           generation: generation.n,
           generations: this.config.generations,
           candidatesPerGeneration: this.config.candidatesPerGeneration,
           archive: formatArchive(context.archive),
+          history: context.history,
+          guidance: context.guidance,
           notes: context.notes.map((note) => `- ${note}`).join("\n"),
           incumbentId: this.state.incumbentId,
         });
@@ -510,34 +584,24 @@ export class RunController {
     const resolved: Hypothesis[] = [];
     for (const [index, hypothesis] of input.hypotheses.entries()) {
       const label = `Hypothesis ${index + 1} ("${hypothesis.title}")`;
-      const parentId = hypothesis.parent === "best" ? this.state.incumbentId : hypothesis.parent;
+      const parentId =
+        hypothesis.parent === "best" || hypothesis.parent === "incumbent"
+          ? this.state.incumbentId
+          : hypothesis.parent;
       const parent = this.state.nodes[parentId];
-      const usable = parent && parent.score !== null && parent.sha !== null;
+      const usable = Boolean(parent && parent.score !== null && parent.sha !== null);
       if (!usable) {
         problems.push(
           `${label}: parent "${hypothesis.parent}" is not "baseline", "best", or an evaluated candidate.`,
         );
       }
-      if (hypothesis.evidence.length === 0)
-        problems.push(`${label}: give at least one evidence item.`);
-      for (const item of hypothesis.evidence) {
-        if (item.kind === "path") {
-          if (!usable) continue;
-          const exists = await gitSucceeds(this.state.repoRoot, [
-            "cat-file",
-            "-e",
-            `${parent.sha}:${item.ref}`,
-          ]);
-          if (!exists)
-            problems.push(`${label}: path "${item.ref}" does not exist in parent ${parent.id}.`);
-        } else if (item.kind === "candidate") {
-          if (!this.state.nodes[item.ref])
-            problems.push(`${label}: candidate "${item.ref}" does not exist.`);
-        } else if (item.ref.trim() === "") {
-          problems.push(`${label}: a note needs text in "ref".`);
-        }
-      }
-      resolved.push({ ...hypothesis, parent: parentId });
+      const evidence = await this.validateEvidence(
+        label,
+        usable ? parent! : null,
+        hypothesis.evidence ?? [],
+        problems,
+      );
+      resolved.push({ ...hypothesis, parent: parentId, evidence });
     }
     if (problems.length > 0) return { ok: false, problems };
     generation.plan = resolved;
@@ -553,6 +617,49 @@ export class RunController {
       generation.n,
     );
     return { ok: true };
+  }
+
+  private async validateEvidence(
+    label: string,
+    parent: CandidateNode | null,
+    items: Hypothesis["evidence"],
+    problems: string[],
+  ): Promise<Hypothesis["evidence"]> {
+    const validated: Hypothesis["evidence"] = [];
+    for (const item of items) {
+      if (item.kind === "path") {
+        const normalized = normalizeEvidencePath(item.ref);
+        if (!normalized) {
+          problems.push(`${label}: path evidence needs a repo-relative path in "ref".`);
+          continue;
+        }
+        const missing =
+          parent?.sha &&
+          !(await gitSucceeds(this.state.repoRoot, [
+            "cat-file",
+            "-e",
+            `${parent.sha}:${normalized}`,
+          ]));
+        if (missing) {
+          problems.push(`${label}: path "${item.ref}" does not exist in parent ${parent.id}.`);
+          continue;
+        }
+        validated.push({ ...item, ref: normalized });
+      } else if (item.kind === "candidate") {
+        const refId =
+          item.ref === "best" || item.ref === "incumbent" ? this.state.incumbentId : item.ref;
+        if (!this.state.nodes[refId]) {
+          problems.push(`${label}: candidate "${item.ref}" does not exist.`);
+          continue;
+        }
+        validated.push({ ...item, ref: refId });
+      } else if (item.ref.trim() === "") {
+        problems.push(`${label}: a note needs text in "ref".`);
+      } else {
+        validated.push(item);
+      }
+    }
+    return validated;
   }
 
   // ---- executing ----
@@ -583,11 +690,35 @@ export class RunController {
       // Candidates skipped for budget end the run as completed, not failed.
       const budget = this.budgetReason();
       if (budget) throw new BudgetStop(budget);
+      const consecutive = this.consecutiveAllFailedGenerations(generation);
       const reason = candidates[0]?.failure ?? "unknown";
-      throw new Error(`Every candidate of generation ${generation.n} failed. First: ${reason}`);
+      if (consecutive >= MAX_CONSECUTIVE_FAILED_GENERATIONS || this.config.generations === 1) {
+        throw new Error(
+          `Every candidate failed in ${consecutive} consecutive generation(s) (latest gen ${generation.n}). First: ${reason}`,
+        );
+      }
+      await this.note(
+        "system",
+        `Every candidate of generation ${generation.n} failed (first: ${reason}). Continuing so the next generation can recover.`,
+        null,
+        generation.n,
+      );
     }
     generation.status = "evaluated";
     await this.persist();
+  }
+
+  private consecutiveAllFailedGenerations(current: Generation): number {
+    let count = 0;
+    for (let i = this.state.generations.length - 1; i >= 0; i--) {
+      const gen = this.state.generations[i]!;
+      if (gen.n > current.n) continue;
+      if (gen.candidateIds.length === 0) break;
+      const allFailed = gen.candidateIds.every((id) => this.state.nodes[id]?.status === "failed");
+      if (!allFailed) break;
+      count += 1;
+    }
+    return count;
   }
 
   private async runCandidate(id: string): Promise<void> {
@@ -687,22 +818,31 @@ export class RunController {
     const max = this.config.attemptsPerCandidate;
     const outcomes: AttemptOutcome[] = [];
     let previousSha = node.parentSha;
-    const context = await this.promptContext();
     const parentScore = parent.score!;
     const start = parentScore.metrics;
+    const parentMetricsText =
+      Object.keys(start).length > 0
+        ? Object.entries(start)
+            .slice(0, 12)
+            .map(([name, value]) => `${name} ${num(value)}`)
+            .join(", ")
+        : "";
     let prompt = executorPrompt({
-      goal: context.goal,
-      direction: context.direction,
-      evaluatorCommand: context.evaluatorCommand,
-      repeats: context.repeats,
-      protectedPaths: context.protectedPaths,
+      goal: this.config.goal,
+      direction: this.config.evaluator.direction,
+      evaluatorCommand: this.config.evaluator.command,
+      repeats: this.config.evaluator.repeats,
+      protectedPaths: [...this.config.protectedPaths, ...this.config.evaluator.files],
+      constraints: this.config.constraints,
       checks: this.config.checks.map((check) => check.command),
       hypothesis: {
         title: hypothesis.title,
         rationale: hypothesis.rationale,
         instructions: hypothesis.instructions,
       },
+      parentId: parent.id,
       parentScore: formatScore(parentScore.mean, parentScore.stdev),
+      parentMetrics: parentMetricsText,
     });
     for (let n = 1; n <= max; n++) {
       const stopped = n > 1 ? this.budgetReason() : null;
@@ -721,24 +861,8 @@ export class RunController {
       await this.note("evaluation", attemptNote(node.id, outcome), node.id, node.generation);
       if (outcome.attempt.sha) previousSha = outcome.attempt.sha;
       await this.persist();
-      if (outcome.gain !== null && outcome.gain > 0) break;
-      const score = outcome.attempt.score;
-      prompt = executorFeedback({
-        attempt: n,
-        attemptsLeft: max - n,
-        outcome: score
-          ? `Scored ${formatScore(
-              score.mean,
-              score.stdev,
-            )}; the starting point scored ${formatScore(parentScore.mean, parentScore.stdev)}.${
-              Object.keys(score.metrics).length > 0
-                ? `\nMetrics: ${metricsLine(score.metrics, start)}`
-                : ""
-            }`
-          : `Not scored: ${outcome.attempt.reason ?? "unknown failure"}.`,
-        checkOutput: outcome.tail,
-        evaluatorSummary: outcome.attempt.summary ?? undefined,
-      });
+      if (this.shouldStopAttempts(outcome)) break;
+      prompt = buildAttemptFeedback(n, max - n, outcome, parentScore);
     }
     const evaluated = outcomes.filter((entry) => entry.attempt.outcome === "evaluated");
     if (evaluated.length > 0) {
@@ -758,6 +882,12 @@ export class RunController {
     return null;
   }
 
+  private shouldStopAttempts(outcome: AttemptOutcome): boolean {
+    if (outcome.abandoned) return true;
+    if (outcome.attempt.outcome !== "evaluated") return false;
+    return !this.config.retryScored || (outcome.gain !== null && outcome.gain > 0);
+  }
+
   private async attempt(
     node: CandidateNode,
     spawned: SpawnedAgent,
@@ -773,10 +903,16 @@ export class RunController {
       outcome: Attempt["outcome"],
       reason: string | null,
       extra: Partial<Attempt> = {},
-      tail = "",
-      repeatMs: number | null = null,
+      options: {
+        tail?: string;
+        tailKind?: "check" | "evaluator";
+        repeatMs?: number | null;
+        curveSummary?: string;
+        protectedPathHit?: { path: string; parentSha: string };
+      } = {},
     ): AttemptOutcome => {
       const finishedAt = Date.now();
+      const report = this.reports.get(node.id);
       const attempt: Attempt = {
         n,
         sha: null,
@@ -784,7 +920,7 @@ export class RunController {
         reason,
         score: null,
         summary: null,
-        report: this.reports.get(node.id) ?? null,
+        report: report?.summary ?? null,
         startedAt,
         finishedAt,
         agentMs: (agentEnd ?? finishedAt) - startedAt,
@@ -797,13 +933,25 @@ export class RunController {
       const gain = attempt.score
         ? signedGain(this.config.evaluator.direction, attempt.score, parent.score!)
         : null;
-      return { attempt, tail, gain, repeatMs };
+      return {
+        attempt,
+        tail: options.tail ?? "",
+        tailKind: options.tailKind ?? "evaluator",
+        curveSummary: options.curveSummary ?? "",
+        protectedPathHit: options.protectedPathHit,
+        abandoned: report?.abandon ?? false,
+        gain,
+        repeatMs: options.repeatMs ?? null,
+      };
     };
 
     await this.setPhase(node, "implementing", n);
     const turn = await this.turn(spawned.agent!, prompt, node.spent, turnSpent);
     agentEnd = Date.now();
     if (!turn.ok) return record("failed", turn.reason);
+    if (this.reports.get(node.id)?.abandon) {
+      return record("invalid", this.reports.get(node.id)!.summary);
+    }
 
     const worktree = spawned.directory;
     if (this.config.checks.length > 0) await this.setPhase(node, "checking", n);
@@ -811,7 +959,7 @@ export class RunController {
       const result = await runShell({
         command: check.command,
         cwd: worktree,
-        env: { PIMI_CANDIDATE: worktree },
+        env: { PIMI_REPO: this.state.repoRoot, PIMI_CANDIDATE: worktree },
         timeoutMs: this.config.evaluator.timeoutSec * 1000,
         signal: this.abort.signal,
       });
@@ -822,7 +970,7 @@ export class RunController {
           "failed",
           `Check "${check.name}" ${how}`,
           {},
-          `${result.stdoutTail}\n${result.stderrTail}`.trim(),
+          { tail: `${result.stdoutTail}\n${result.stderrTail}`.trim(), tailKind: "check" },
         );
       }
     }
@@ -838,12 +986,13 @@ export class RunController {
           "-c",
           "commit.gpgsign=false",
           "commit",
+          "--no-verify",
           "-m",
           `autoresearch ${node.id} attempt ${n}`,
         ]);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        return record("failed", "The commit failed; a git hook may have rejected it", {}, message);
+        return record("failed", "The commit failed", {}, { tail: message, tailKind: "check" });
       }
     }
     const sha = await headOf(worktree);
@@ -853,21 +1002,63 @@ export class RunController {
       ...this.config.protectedPaths,
       ...this.config.evaluator.files,
     ]);
-    if (touched) return record("invalid", `Changed protected path ${touched}`, { sha });
+    if (touched) {
+      return record(
+        "invalid",
+        `Changed protected path ${touched}`,
+        { sha },
+        { protectedPathHit: { path: touched, parentSha: node.parentSha } },
+      );
+    }
 
     await this.copyInputs(worktree);
+    await this.linkSharedPaths(worktree);
     const evaluation = await this.evaluate(node, worktree, n);
     this.throwIfStopped();
+    const series = await this.deps.store.readSeries(this.state.id, node.id, n, 1);
+    const curveSummary = series ? summarizeCurves(series.metrics) : "";
     if (!evaluation.ok) {
-      return record("invalid", evaluation.reason, { sha }, evaluation.tail);
+      return record(
+        "invalid",
+        evaluation.reason,
+        { sha },
+        { tail: evaluation.tail, tailKind: "evaluator", curveSummary },
+      );
+    }
+    const violation = firstConstraintViolation(this.config.constraints, evaluation.score.metrics);
+    if (violation) {
+      const start = parent.score!.metrics;
+      const metricSummary =
+        Object.keys(evaluation.score.metrics).length > 0
+          ? `Objective ${formatScore(evaluation.score.mean, evaluation.score.stdev)}. Metrics: ${metricsLine(evaluation.score.metrics, start)}`
+          : "";
+      return record(
+        "invalid",
+        violation,
+        { sha, summary: evaluation.summary, params: evaluation.params },
+        { tail: metricSummary, tailKind: "evaluator", repeatMs: evaluation.repeatMs, curveSummary },
+      );
     }
     return record(
       "evaluated",
       null,
       { sha, score: evaluation.score, summary: evaluation.summary, params: evaluation.params },
-      "",
-      evaluation.repeatMs,
+      { repeatMs: evaluation.repeatMs, curveSummary },
     );
+  }
+
+  private parentArtifactsDir(node: CandidateNode): string | null {
+    if (!node.parentId) return null;
+    const parent = this.state.nodes[node.parentId];
+    if (!parent) return null;
+    let attempt: number | null = null;
+    if (parent.id === BASELINE_ID) {
+      attempt = parent.score ? 1 : null;
+    } else {
+      attempt = parent.attempts.find((entry) => entry.sha === parent.sha && entry.score)?.n ?? null;
+    }
+    if (attempt === null) return null;
+    return this.deps.store.evalPaths(this.state.id, parent.id, attempt, 1).artifacts;
   }
 
   /** Evaluates the checked-out commit `repeats` times. The first invalid repeat ends it. */
@@ -876,63 +1067,75 @@ export class RunController {
     worktree: string,
     attempt: number,
   ): Promise<Evaluation> {
-    await this.setPhase(node, "evaluating", attempt);
-    const { repeats } = this.config.evaluator;
-    const parentEvalMs = node.parentId ? (this.state.nodes[node.parentId]?.evalMs ?? null) : null;
-    const values: number[] = [];
-    const metrics: Record<string, number>[] = [];
-    let repeatTotal = 0;
-    let summary: string | null = null;
-    let params: Record<string, Scalar> = {};
-    for (let repeat = 1; repeat <= repeats; repeat++) {
-      const record = await evaluateOnce({
-        command: this.config.evaluator.command,
-        timeoutSec: this.config.evaluator.timeoutSec,
-        worktree,
-        evaluatorDirectory: this.deps.store.evaluatorDir(this.state.id),
-        fingerprint: this.state.evaluatorFingerprint,
-        scratchDirectory: this.deps.store.scratchDir(this.state.id),
-        runId: this.state.id,
-        candidateId: node.id,
-        attempt,
-        repeat,
-        repeats,
-        parentEvalMs,
-        paths: this.deps.store.evalPaths(this.state.id, node.id, attempt, repeat),
-        live: this.deps.live,
-        signal: this.abort.signal,
-      });
-      await this.deps.store.writeEval(this.state.id, node.id, record);
-      this.throwIfStopped();
-      if (!record.valid || record.objective === null) {
-        return {
-          ok: false,
-          reason: record.reason ?? "Evaluation was invalid",
-          tail: `${record.stdoutTail}\n${record.stderrTail}`.trim(),
-        };
+    const slot = await this.acquireEvalSlot();
+    try {
+      await this.setPhase(node, "evaluating", attempt);
+      const { repeats } = this.config.evaluator;
+      const parentEvalMs = node.parentId ? (this.state.nodes[node.parentId]?.evalMs ?? null) : null;
+      const parentArtifactsDir = this.parentArtifactsDir(node);
+      const values: number[] = [];
+      const metrics: Record<string, number>[] = [];
+      let repeatTotal = 0;
+      let summary: string | null = null;
+      let params: Record<string, Scalar> = {};
+      for (let repeat = 1; repeat <= repeats; repeat++) {
+        const record = await evaluateOnce({
+          command: this.config.evaluator.command,
+          timeoutSec: this.config.evaluator.timeoutSec,
+          repoRoot: this.state.repoRoot,
+          worktree,
+          evaluatorDirectory: this.deps.store.evaluatorDir(this.state.id),
+          fingerprint: this.state.evaluatorFingerprint,
+          scratchDirectory: this.deps.store.scratchDir(this.state.id),
+          runId: this.state.id,
+          candidateId: node.id,
+          parentId: node.parentId,
+          generation: node.generation,
+          attempt,
+          repeat,
+          repeats,
+          slot,
+          parentArtifactsDir,
+          parentEvalMs,
+          paths: this.deps.store.evalPaths(this.state.id, node.id, attempt, repeat),
+          live: this.deps.live,
+          signal: this.abort.signal,
+        });
+        await this.deps.store.writeEval(this.state.id, node.id, record);
+        this.throwIfStopped();
+        if (!record.valid || record.objective === null) {
+          return {
+            ok: false,
+            reason: record.reason ?? "Evaluation was invalid",
+            tail: `${record.stdoutTail}\n${record.stderrTail}`.trim(),
+          };
+        }
+        values.push(record.objective);
+        metrics.push(record.metrics);
+        repeatTotal += record.finishedAt - record.startedAt;
+        summary = record.summary;
+        params = record.params;
       }
-      values.push(record.objective);
-      metrics.push(record.metrics);
-      repeatTotal += record.finishedAt - record.startedAt;
-      summary = record.summary;
-      params = record.params;
+      return {
+        ok: true,
+        score: scoreOf(values, metrics),
+        summary,
+        params,
+        repeatMs: repeatTotal / repeats,
+      };
+    } finally {
+      this.releaseEvalSlot(slot);
     }
-    return {
-      ok: true,
-      score: scoreOf(values, metrics),
-      summary,
-      params,
-      repeatMs: repeatTotal / repeats,
-    };
   }
 
-  /** Copies declared inputs into the worktree. `commitPathspec` keeps them out of every commit. */
+  /** Copies declared inputs and symlinks shared paths into the worktree. `commitPathspec` keeps both out of commits. */
   private async prepareWorktree(worktree: string): Promise<void> {
     await assertEvaluatorIntact(
       this.deps.store.evaluatorDir(this.state.id),
       this.state.evaluatorFingerprint,
     );
     await this.copyInputs(worktree);
+    await this.linkSharedPaths(worktree);
   }
 
   /** Replaces the worktree's inputs with fresh copies, so agent edits to them never reach a score. */
@@ -945,14 +1148,28 @@ export class RunController {
     }
   }
 
+  /** Symlinks large untracked paths (datasets, weights, venvs) without copying bytes. */
+  private async linkSharedPaths(worktree: string): Promise<void> {
+    for (const shared of this.config.sharedPaths) {
+      const source = path.join(this.state.repoRoot, shared);
+      const target = path.join(worktree, shared);
+      await rm(target, { recursive: true, force: true });
+      await mkdir(path.dirname(target), { recursive: true });
+      const info = await lstat(source);
+      const type = process.platform === "win32" && info.isDirectory() ? "junction" : undefined;
+      await symlink(source, target, type);
+    }
+  }
+
   // Excluding by pathspec instead of info/exclude: a linked worktree shares info/exclude with
   // the user's main checkout.
   private commitPathspec(): string[] {
+    const excluded = [...this.config.inputs, ...this.config.sharedPaths];
     return [
       "--",
       ".",
-      ...this.config.inputs.map(
-        (input) => `:(exclude,top)${input.replaceAll("\\", "/").replace(/\/+$/, "")}`,
+      ...excluded.map(
+        (entry) => `:(exclude,top)${entry.replaceAll("\\", "/").replace(/\/+$/, "")}`,
       ),
     ];
   }
@@ -1002,23 +1219,25 @@ export class RunController {
     }
   }
 
-  recordReport(candidateId: string, summary: string): void {
-    this.reports.set(candidateId, summary);
+  recordReport(candidateId: string, summary: string, abandon = false): void {
+    this.reports.set(candidateId, { summary, abandon });
     const node = this.state.nodes[candidateId];
-    void this.note("executor", summary, candidateId, node?.generation ?? null);
+    const text = abandon ? `[abandoned] ${summary}` : summary;
+    void this.note("executor", text, candidateId, node?.generation ?? null);
   }
 
   // ---- committing ----
 
   private async commit(generation: Generation): Promise<void> {
-    const baseline = this.state.nodes[BASELINE_ID]!.score!;
     const incumbent = this.state.nodes[this.state.incumbentId]!;
     const evaluated = generation.candidateIds
       .map((id) => this.state.nodes[id]!)
       .filter((node) => node.status === "evaluated" && node.score);
     let best: { node: CandidateNode; promote: boolean } | null = null;
+    const comparisons = new Map<CandidateNode, Comparison>();
     for (const node of evaluated) {
-      const comparison = compare(this.config, baseline, incumbent.score!, node.score!);
+      const comparison = compare(this.config, incumbent.score!, node.score!);
+      comparisons.set(node, comparison);
       node.gain = comparison.gain;
       node.confidence = comparison.confidence;
       node.noise = comparison.noise;
@@ -1028,8 +1247,9 @@ export class RunController {
       }
     }
     for (const node of evaluated) {
-      if (node !== best?.node)
+      if (node !== best?.node && comparisons.get(node)?.promote) {
         node.verdict = `Not promoted: ${best!.node.id} gained more this generation.`;
+      }
     }
     generation.bestMean = best?.node.score!.mean ?? null;
     if (best?.promote) {
@@ -1080,20 +1300,65 @@ export class RunController {
   // ---- prompts ----
 
   private async promptContext(): Promise<PromptContext> {
-    const notes = await this.deps.store.readNotes(this.state.id, NOTE_PROMPT_LIMIT);
+    const [notes, humanNotes] = await Promise.all([
+      this.deps.store.readNotes(this.state.id, NOTE_PROMPT_LIMIT),
+      this.deps.store.readNotesByKind(this.state.id, "human"),
+    ]);
+    const history = this.state.generations
+      .filter((gen) => gen.status === "committed")
+      .map((gen) => ({
+        n: gen.n,
+        promotedId: gen.promotedId,
+        bestMean: gen.bestMean,
+        incumbentMean: gen.incumbentMean,
+        reasoning: gen.reasoning,
+      }));
     return {
       goal: this.config.goal,
       evaluatorCommand: this.config.evaluator.command,
       repeats: this.config.evaluator.repeats,
       direction: this.config.evaluator.direction,
       protectedPaths: [...this.config.protectedPaths, ...this.config.evaluator.files],
+      constraints: this.config.constraints,
       archive: archiveSummary(this.state),
-      notes: notes.map(
-        (entry) =>
-          `${entry.kind}${entry.candidateId ? ` ${entry.candidateId}` : ""}: ${entry.text}`,
-      ),
+      history,
+      guidance: humanNotes.map((entry) => entry.text),
+      notes: notes
+        .filter((entry) => entry.kind !== "human")
+        .map(
+          (entry) =>
+            `${entry.kind}${entry.candidateId ? ` ${entry.candidateId}` : ""}: ${entry.text}`,
+        ),
     };
   }
+}
+
+function buildAttemptFeedback(
+  attempt: number,
+  attemptsLeft: number,
+  outcome: AttemptOutcome,
+  parentScore: Score,
+): string {
+  const score = outcome.attempt.score;
+  let summary = `Not scored: ${outcome.attempt.reason ?? "unknown failure"}.`;
+  if (score) {
+    const base = `Scored ${formatScore(score.mean, score.stdev)}; the starting point scored ${formatScore(parentScore.mean, parentScore.stdev)}.`;
+    const metrics =
+      Object.keys(score.metrics).length > 0
+        ? `\nMetrics: ${metricsLine(score.metrics, parentScore.metrics)}`
+        : "";
+    summary = `${base}${metrics}`;
+  }
+  return executorFeedback({
+    attempt,
+    attemptsLeft,
+    outcome: summary,
+    checkOutput: outcome.tailKind === "check" ? outcome.tail : undefined,
+    evaluatorOutput: outcome.tailKind === "evaluator" ? outcome.tail : undefined,
+    evaluatorSummary: outcome.attempt.summary ?? undefined,
+    curveSummary: outcome.curveSummary || undefined,
+    protectedPathHit: outcome.protectedPathHit,
+  });
 }
 
 function attemptNote(id: string, outcome: AttemptOutcome): string {

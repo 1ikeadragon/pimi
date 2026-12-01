@@ -13,12 +13,20 @@ import {
   pauseRun,
   resumeRun,
   runsTopic,
+  steerRun,
   stopRun,
 } from "./shared/contracts.js";
 import { LiveHub } from "./server/progress.js";
 import { RunManager } from "./server/manager.js";
 import { RunStore } from "./server/store.js";
-import { controlTool, planTool, reportTool, statusTool } from "./server/tools.js";
+import {
+  controlTool,
+  inspectCandidateTool,
+  planTool,
+  reportTool,
+  statusTool,
+  steerTool,
+} from "./server/tools.js";
 
 export default function contribute(server: PluginServerContext) {
   const live = new LiveHub((evals) => server.publish(liveTopic, { evals }));
@@ -47,14 +55,19 @@ export default function contribute(server: PluginServerContext) {
     await manager.stop(runId);
     return { ok: true as const };
   });
+  server.handle(steerRun, async ({ runId, guidance, promoteCandidateId, config }) => {
+    await ready;
+    await manager.steer(runId, { guidance, promoteCandidateId, config });
+    return { ok: true as const };
+  });
   server.handle(deleteRun, async ({ runId }) => {
     await ready;
     await manager.remove(runId);
     return { ok: true as const };
   });
-  server.handle(finalizeRun, async ({ runId, branchName }) => {
+  server.handle(finalizeRun, async ({ runId, branchName, candidateId }) => {
     await ready;
-    return manager.finalize(runId, branchName);
+    return manager.finalize(runId, branchName, candidateId);
   });
   server.handle(getRun, async ({ runId }) => {
     await ready;
@@ -83,11 +96,25 @@ export default function contribute(server: PluginServerContext) {
     const role = request.labels["autoresearch/role"];
     if (role === "researcher") {
       const generation = Number(request.labels["autoresearch/generation"]);
-      return { ...request, tools: [...request.tools, planTool(manager, runId, generation)] };
+      return {
+        ...request,
+        tools: [
+          ...request.tools,
+          planTool(manager, runId, generation),
+          inspectCandidateTool(manager, ready, runId),
+        ],
+      };
     }
     const candidateId = request.labels["autoresearch/candidate"];
     if (role === "executor" && candidateId) {
-      return { ...request, tools: [...request.tools, reportTool(manager, runId, candidateId)] };
+      return {
+        ...request,
+        tools: [
+          ...request.tools,
+          reportTool(manager, runId, candidateId),
+          inspectCandidateTool(manager, ready, runId),
+        ],
+      };
     }
   });
 
@@ -95,14 +122,17 @@ export default function contribute(server: PluginServerContext) {
     defineAgentTool({
       name: "autoresearch_start",
       description:
-        "Start an autoresearch run: agents propose and test changes against an evaluator command and keep what beats the baseline. The evaluator command should write metrics, and progress lines for anything that runs longer than a minute: step, metrics, samples, checkpoints, and resources such as GPU use or a remote runtime's quota. See docs/autoresearch.md. Returns the run id. Follow it with autoresearch_status; the person follows it on the Autoresearch screen.",
-      input: RunConfigSchema.partial({ directory: true }),
+        "Start an autoresearch run: agents propose and test changes against a frozen evaluator command and keep what beats the baseline. Omit researcher/executor to default to your own provider/model. Use sharedPaths to symlink large datasets, model weights, or venvs without copying; use evalParallelism (default 1) + $PIMI_SLOT for GPU pinning; use constraints for hard metric guardrails. The evaluator receives $PIMI_OUTPUT, $PIMI_PROGRESS, $PIMI_ARTIFACTS, $PIMI_PARENT_ARTIFACTS, $PIMI_REPO, $PIMI_SLOT, and $PIMI_REPEAT. See docs/autoresearch.md.",
+      input: RunConfigSchema.partial({ directory: true, researcher: true, executor: true }),
       async execute(input, { agent, pimi }) {
         try {
           await ready;
+          const fallbackAgent = { provider: agent.provider };
           const runId = await manager.create(pimi, {
             ...input,
             directory: input.directory ?? agent.cwd,
+            researcher: input.researcher ?? fallbackAgent,
+            executor: input.executor ?? fallbackAgent,
           });
           return {
             text: `Started run ${runId}. Tell the person to open the Autoresearch screen (or type /autoresearch) to follow it.`,
@@ -116,6 +146,8 @@ export default function contribute(server: PluginServerContext) {
   );
 
   server.registerAgentTool(statusTool(manager, live, ready));
+  server.registerAgentTool(inspectCandidateTool(manager, ready));
+  server.registerAgentTool(steerTool(manager, ready));
   server.registerAgentTool(controlTool(manager, ready));
 
   return async () => {

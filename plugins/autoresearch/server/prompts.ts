@@ -1,17 +1,30 @@
+import type { MetricConstraint } from "../shared/contracts.js";
 import { displayNumber } from "../shared/number.js";
+
 export interface ArchiveRow {
   id: string;
   parentId: string | null;
   status: string;
   mean: number | null;
   stdev: number | null;
+  evalSec: number | null;
   title: string | null;
+  failure: string | null;
+  verdict: string | null;
   report: string | null;
   incumbent: boolean;
   /** At most 8 reported metrics. */
   metrics: [string, number][];
-  /** At most 8 params that differ from the parent's. */
+  /** At most 8 params that differ from the parent's (or baseline's params). */
   params: [string, string | number | boolean][];
+}
+
+export interface GenerationSummary {
+  n: number;
+  promotedId: string | null;
+  bestMean: number | null;
+  incumbentMean: number | null;
+  reasoning: string | null;
 }
 
 export interface PromptContext {
@@ -20,7 +33,10 @@ export interface PromptContext {
   repeats: number;
   direction: "maximize" | "minimize";
   protectedPaths: string[];
+  constraints: MetricConstraint[];
   archive: ArchiveRow[];
+  history: GenerationSummary[];
+  guidance: string[];
   notes: string[];
 }
 
@@ -38,12 +54,14 @@ function formatRow(row: ArchiveRow): string {
   const score =
     row.mean === null
       ? "no score"
-      : `${row.mean}${row.stdev ? ` +/- ${displayNumber(row.stdev, 4)}` : ""}`;
+      : `${shortNumber(row.mean)}${row.stdev ? ` +/- ${displayNumber(row.stdev, 4)}` : ""}`;
   const parts = [
     `${row.id}${row.incumbent ? " (current best)" : ""}`,
     `parent ${row.parentId ?? "-"}`,
+    row.status,
+    score,
   ];
-  parts.push(`${row.status}`, score);
+  if (row.evalSec !== null) parts.push(`${row.evalSec}s`);
   if (row.title) parts.push(`"${row.title}"`);
   if (row.metrics.length > 0) {
     parts.push(
@@ -53,12 +71,32 @@ function formatRow(row: ArchiveRow): string {
   if (row.params.length > 0) {
     parts.push(`params: ${row.params.map(([name, value]) => `${name} ${value}`).join(", ")}`);
   }
+  if (row.failure) parts.push(`failure: ${row.failure}`);
+  else if (row.verdict && row.status !== "promoted") parts.push(`verdict: ${row.verdict}`);
   if (row.report) parts.push(`report: ${row.report}`);
   return `- ${parts.join(" | ")}`;
 }
+
 /** Renders the archive for the researcher: one line per node. */
 export function formatArchive(rows: ArchiveRow[]): string {
   return rows.map(formatRow).join("\n");
+}
+
+function formatHistory(history: GenerationSummary[]): string {
+  if (history.length === 0) return "";
+  return history
+    .map((gen) => {
+      const outcome = gen.promotedId ? `promoted ${gen.promotedId}` : "no promotion";
+      const mean = gen.incumbentMean === null ? "" : ` (best ${shortNumber(gen.incumbentMean)})`;
+      const reasoning = gen.reasoning ? ` — ${gen.reasoning}` : "";
+      return `- Gen ${gen.n}: ${outcome}${mean}${reasoning}`;
+    })
+    .join("\n");
+}
+
+function formatConstraints(constraints: MetricConstraint[]): string {
+  if (constraints.length === 0) return "";
+  return constraints.map((c) => `- ${c.metric} ${c.op} ${c.value}`).join("\n");
 }
 
 export const researcherReminder =
@@ -69,12 +107,17 @@ export interface ResearcherPromptInput {
   direction: "maximize" | "minimize";
   evaluatorCommand: string;
   repeats: number;
+  minGain: number;
+  noiseFactor: number;
   protectedPaths: string[];
+  constraints: MetricConstraint[];
   generation: number;
   generations: number;
   candidatesPerGeneration: number;
-  /** Preformatted table: id, parent, mean±stdev, status, hypothesis, report. */
+  /** Preformatted table: id, parent, mean±stdev, status, metrics, params, failure/verdict, report. */
   archive: string;
+  history: GenerationSummary[];
+  guidance: string[];
   notes: string;
   incumbentId: string;
 }
@@ -85,9 +128,12 @@ export interface ExecutorPromptInput {
   evaluatorCommand: string;
   repeats: number;
   protectedPaths: string[];
+  constraints: MetricConstraint[];
   checks: string[];
   hypothesis: { title: string; rationale: string; instructions: string };
+  parentId: string;
   parentScore: string;
+  parentMetrics: string;
 }
 
 export interface ExecutorFeedbackInput {
@@ -96,7 +142,10 @@ export interface ExecutorFeedbackInput {
   /** Scores or failure reason. */
   outcome: string;
   checkOutput?: string;
+  evaluatorOutput?: string;
   evaluatorSummary?: string;
+  curveSummary?: string;
+  protectedPathHit?: { path: string; parentSha: string };
 }
 
 function bulletList(items: string[], empty: string): string {
@@ -110,61 +159,75 @@ function scoreRule(direction: "maximize" | "minimize"): string {
   return direction === "maximize" ? "Higher is better." : "Lower is better.";
 }
 
+function promotionRuleLine(repeats: number, minGain: number, noiseFactor: number): string {
+  if (repeats === 1) {
+    return minGain > 0
+      ? `Each candidate is scored once. A candidate replaces the current best only when its gain exceeds ${minGain}.`
+      : "Each candidate is scored once. A candidate replaces the current best when it strictly beats the current best.";
+  }
+  const floor = minGain > 0 ? ` and exceeds minGain ${minGain}` : "";
+  return `Scores have variance across repeats. A candidate replaces the current best only when its gain exceeds ${noiseFactor} x max(current best stdev, candidate stdev)${floor}. High-variance unstable candidates will not be promoted.`;
+}
+
 export function researcherPrompt(input: ResearcherPromptInput): string {
   const max = input.candidatesPerGeneration;
-  return `This is generation ${input.generation} of ${input.generations} of an automated improvement run on this repository. Your job in this turn is to plan the next experiments. Other agents will implement them, each in its own checkout, and a controller will score the results.
+  const guidanceSection =
+    input.guidance.length > 0
+      ? `\nGuidance from the user (highest priority — follow these directions):\n${bulletList(input.guidance, "")}\n`
+      : "";
+  const constraintsText = formatConstraints(input.constraints);
+  const constraintsSection = constraintsText
+    ? `\nHard metric constraints (a candidate violating any of these is marked invalid regardless of objective):\n${constraintsText}\n`
+    : "";
+  const historyText = formatHistory(input.history);
+  const historySection = historyText ? `\nGeneration history:\n${historyText}\n` : "";
+
+  return `This is generation ${input.generation} of ${input.generations} of an automated research run on this repository. Your job in this turn is to analyze results so far and plan the next experiments. Other agents will implement each hypothesis in its own git worktree, and a controller will score them.
 
 Goal:
 ${input.goal}
-
+${guidanceSection}
 How results are scored:
 The controller runs this command on each candidate ${timesOf(input.repeats)}. ${scoreRule(input.direction)}
 ${input.evaluatorCommand}
-The scoring files are frozen copies kept outside the repo. You can read the versions in this repo to learn what is measured, but nobody in the run can change them, and you should not try to run the scoring yourself.
-
+${promotionRuleLine(input.repeats, input.minGain, input.noiseFactor)}
+The scoring files are frozen copies kept outside the repo. You can read the versions in this repo to understand what is measured, but nobody in the run can change them, and do not run the full scoring command yourself.
+${constraintsSection}
 Protected paths (a candidate that changes any of these is thrown out without a score):
 ${bulletList(input.protectedPaths, "(none)")}
 
 Candidates so far (the current best is ${input.incumbentId}):
 ${input.archive.trim() || "(none yet, only the baseline exists)"}
-
-Scores are noisy. A candidate replaces the current best only when it wins by clearly more than the ± spread, so two means that differ by less than their spread tell you nothing about which is better.
-
-Run notes:
+${historySection}
+Recent run notes:
 ${input.notes.trim() || "(none yet)"}
 
+Tools available to you:
+- autoresearch_inspect_candidate(candidateId): inspect any candidate's full metrics, params, step-by-step metric curves (start/min/max/end trajectory to spot divergence, overfitting, or undertraining), model/output samples, checkpoints, git diff, and evaluator stdout/stderr. Use this before guessing why a candidate won, stalled, or failed.
+- autoresearch_submit_plan: submit 1 to ${max} hypotheses and your reasoning. This tool call is the only output that counts; a plan written in your reply is ignored.
+
 What to do:
-1. Read the repository. Your working directory is a throwaway checkout of ${input.incumbentId}. Do not edit, create, or delete files here; nothing you change is kept.
-2. Read the candidate table and the notes. Work out why the failed and invalid candidates failed, so you neither repeat them nor drop an idea that only failed because of a fixable mistake.
-3. Call the autoresearch_submit_plan tool with 1 to ${max} hypotheses and your reasoning. Sending more than ${max} is rejected. This tool call is the only output that counts; a plan written in your reply is ignored.
+1. Read the repository in your working directory (a throwaway checkout of ${input.incumbentId}). Do not edit, create, or delete files here; nothing you change is kept.
+2. Inspect key candidates with autoresearch_inspect_candidate — especially the current best, recent near-misses, and any failed/invalid runs. Look at metric trajectories, secondary metrics, samples, diffs, and error logs, not just the final objective.
+3. Diagnose why failed or invalid candidates failed so you neither repeat dead ends nor discard a strong idea that only failed due to a fixable bug (OOM, NaN, shape mismatch, constraint miss, bad step size).
+4. Design 1 to ${max} hypotheses and call autoresearch_submit_plan. Sending more than ${max} is rejected.
+
+How to design strong hypotheses:
+- Diversify across hypotheses in a generation: test genuinely different levers (architecture, optimization/schedule, data/regularization, algorithmic/systems changes) rather than three tiny tweaks of one knob, unless you are deliberately running a focused sweep around a clear bottleneck.
+- Keep each hypothesis mechanistically coherent: focus on one clear idea together with any coupled parameters it requires (for example, rescaling learning rate and warmup when changing batch size, or pairing an optimizer change with appropriate weight decay and schedule). Do not bundle unrelated guesses.
+- Combine orthogonal wins: when two separate candidates each improved the objective independently, combining them is encouraged. Pick one as \`parent\` and describe the exact changes to port from the other (and name that candidate id in \`instructions\` so the executor can inspect its diff directly).
+- Branch strategically: use \`parent: "best"\` for the current best, \`"baseline"\` for the original commit, or any evaluated candidate id from the table — starting from a non-best candidate is worthwhile when it showed strong secondary metrics, cleaner samples, or headroom to refine.
 
 Each hypothesis needs:
 - title: a few words.
-- rationale: why this should move the objective, in one or two sentences.
-- parent: the commit the executor starts from. Use "best" for the current best, "baseline" for the original, or a candidate id from the table that has a score. Starting from a candidate that is not the current best is worth it when it tried something promising that scored a little short or was not followed up.
-- instructions: what the executor should change. The executor sees only this hypothesis, not the table or the notes, so name the files and say exactly what to change and what to leave alone.
-- evidence: at least one item showing what the hypothesis is based on. Each item is { kind, ref, why }:
-  - kind "path": ref is a repo-relative file path that exists in the parent commit you chose.
-  - kind "candidate": ref is a candidate id from the table.
-  - kind "note": ref is a short quote from the run notes.
+- rationale: why this should move the objective (and respect any constraints), grounded in what you observed.
+- parent: "best", "baseline", or an evaluated candidate id.
+- instructions: concrete instructions for the executor. The executor does not see the archive table or notes (though it can call autoresearch_inspect_candidate on any id you name), so name exact files, parameters, and invariants to preserve.
+- evidence (optional): items { kind: "path" | "candidate" | "note", ref, why } citing files, candidates, or notes this builds on.
 
-Also give reasoning: what you learned from the candidates so far and why this plan follows from it. Name the candidates and numbers you relied on. Example: "c2-1 cut val_loss from 2.21 to 2.05 by lowering the rate, but c2-3 shows the gain disappears below 1e-4. Throughput did not change in either. So this generation keeps the c2-1 rate and tests three changes it has not been combined with."
+Also give reasoning: synthesize what previous generations established (naming candidates, metrics, and curve/sample observations) and why this batch of hypotheses follows from it.
 
-Make the hypotheses different from each other. Three variants of one idea teach less than three separate ideas, and if all of them share one flaw the whole generation is wasted. Keep each hypothesis to one change, so its score says whether that change helped.
-
-Example of one hypothesis (the shape only; yours must come from this repository):
-{
-  "title": "Cache parsed config between requests",
-  "rationale": "c1-2 showed config parsing is about 30% of request time, and it is repeated on every request.",
-  "parent": "best",
-  "instructions": "In src/config/load.ts, keep the parsed config in a module-level variable keyed by the file's mtime and return it when the mtime has not changed. Do not change the config file format or anything under bench/.",
-  "evidence": [
-    { "kind": "path", "ref": "src/config/load.ts", "why": "parses the file on every call" },
-    { "kind": "candidate", "ref": "c1-2", "why": "its report measured parsing at 30% of request time" }
-  ]
-}
-
-If the tool returns an error, it lists what is wrong. Fix those items and call it again.`;
+If autoresearch_submit_plan returns an error, fix the listed items and call it again.`;
 }
 
 export function executorPrompt(input: ExecutorPromptInput): string {
@@ -175,7 +238,16 @@ export function executorPrompt(input: ExecutorPromptInput): string {
 Checks the controller runs after your turn, before scoring. If one fails, you get its output back and the change is not scored, so run them yourself first:
 ${bulletList(input.checks, "")}
 `;
-  return `This repository is one experiment in an automated improvement run. Implement the change below in the current directory. A controller then commits your work, scores it, and sends you the result.
+  const constraintsText = formatConstraints(input.constraints);
+  const constraintsSection = constraintsText
+    ? `
+Hard metric constraints (violating any of these invalidates the attempt):
+${constraintsText}
+`
+    : "";
+  const metricsLine = input.parentMetrics ? `\nParent metrics: ${input.parentMetrics}` : "";
+
+  return `This repository is one experiment in an automated research run. Implement the change below in the current directory. A controller then commits your work, runs checks and scoring, and sends you the result.
 
 Overall goal of the run:
 ${input.goal}
@@ -191,30 +263,40 @@ ${input.hypothesis.instructions}
 How it is scored:
 The controller runs this command on your checkout ${timesOf(input.repeats)}. ${scoreRule(input.direction)}
 ${input.evaluatorCommand}
-The checkout you started from scored ${input.parentScore}. Your change needs to beat that.
-
-The scoring files are frozen copies kept outside this repository, so do not run or edit the scoring command; running it here would not give you the real score. The score comes back to you after your turn, and if it has not improved you get another try.
-
+Starting checkout (${input.parentId}) scored ${input.parentScore}.${metricsLine}
+${constraintsSection}
 Protected paths. Do not change, add, or delete anything under these; a change there discards your work without a score:
 ${bulletList(input.protectedPaths, "(none)")}
 ${checks}
 Rules:
-- Make only the change described above. Unrelated edits make the score impossible to interpret.
-- If the instructions do not fit what you find in the repository (a file is missing, the code already does this), make the closest change that serves the same idea and say so in your report.
-- If your change adds or renames a setting, make sure the scoring command can still read it. Do not edit how results are reported.
-- Do not commit, create branches, or stash. The controller commits everything in the working tree when your turn ends, so remove any scratch files you created.
-- When you are finished, call the autoresearch_report tool with a summary of two to four sentences: what you changed, in which files, and anything that turned out different from the instructions.
-
-Example summary: "Cached the parsed config in src/config/load.ts, keyed by file mtime. The instructions also named src/config/watch.ts, but it does not exist in this checkout, so nothing was changed there."`;
+- Implement the hypothesis cleanly and faithfully. Include any coupled adjustments required for the change to work properly, without making unrelated edits.
+- If the instructions reference another candidate id (for example, to port or combine a change), call autoresearch_inspect_candidate(candidateId) to inspect its exact diff and metrics.
+- If the instructions do not quite match the checkout (a file was renamed, a setting is already present), make the closest change that tests the same mechanism and explain what differed in your report. If the hypothesis is impossible or already fully implemented, call autoresearch_report with abandon: true and explain why.
+- Do not run the full scoring command or modify frozen scoring files. You SHOULD run quick local sanity checks (syntax/typecheck, unit tests, or a tiny 1-step/small-batch dry run) to catch import, shape, or memory bugs before finishing. Remove any temporary scratch files or artifacts you created during sanity checks.
+- Do not leave large checkpoints, datasets, or log directories untracked in the working tree; the controller commits all unignored changes in the working tree when your turn ends.
+- If your change adds or renames a setting, keep the scoring command compatible and keep reported params/metrics accurate. Do not alter how the objective is computed or reported.
+- Do not create branches or stash. You do not need to commit; the controller commits your working tree after your turn.
+- Before ending your turn, call autoresearch_report with a concise summary (2 to 4 sentences): what you changed, in which files, what sanity checks you ran, and anything that differed from the instructions.`;
 }
 
 export function executorFeedback(input: ExecutorFeedbackInput): string {
   const sections = [`Result of attempt ${input.attempt}:\n${input.outcome.trim()}`];
+  if (input.curveSummary?.trim()) {
+    sections.push(`Metric trajectories:\n${input.curveSummary.trim()}`);
+  }
+  if (input.evaluatorSummary?.trim()) {
+    sections.push(`Evaluator summary:\n${input.evaluatorSummary.trim()}`);
+  }
   if (input.checkOutput?.trim()) {
     sections.push(`Check output (last lines):\n${input.checkOutput.trim()}`);
   }
-  if (input.evaluatorSummary?.trim()) {
-    sections.push(`Scoring output:\n${input.evaluatorSummary.trim()}`);
+  if (input.evaluatorOutput?.trim()) {
+    sections.push(`Evaluator output (last lines):\n${input.evaluatorOutput.trim()}`);
+  }
+  if (input.protectedPathHit) {
+    sections.push(
+      `Your previous attempt modified protected path "${input.protectedPathHit.path}" and was committed. Restore it first with:\ngit checkout ${input.protectedPathHit.parentSha} -- ${input.protectedPathHit.path}`,
+    );
   }
   if (input.attemptsLeft <= 0) {
     sections.push("No attempts are left for this change. Do not edit anything further.");
@@ -224,13 +306,13 @@ export function executorFeedback(input: ExecutorFeedbackInput): string {
     input.attemptsLeft === 1
       ? "You have 1 attempt left."
       : `You have ${input.attemptsLeft} attempts left.`;
-  sections.push(`${left} Your previous work is committed and is still in the working directory, and the best-scoring attempt is the one that is kept, so a worse attempt costs nothing.
+  sections.push(`${left} Your previous work is committed in the working directory, and the best-scoring valid attempt is kept.
 
 Use the result above to decide what to do next:
-- If a check or the scoring failed, fix the cause of that failure first.
-- If it was scored but did not beat the starting score, change the approach within the same idea, or undo the part that hurt. Repeating the same edit will give the same score.
-- The same rules apply: stay out of the protected paths, do not run or edit the scoring command, and do not commit.
+- If a check failed or the evaluation crashed (syntax, shape, OOM, NaN, timeout, constraint violation), diagnose and fix the root cause first, and verify with a quick sanity check.
+- If it produced a valid score that did not beat the parent, refine the implementation within the same hypothesis (for example, fix a mistuned coupled hyperparameter or revert a sub-change that hurt). If the hypothesis is cleanly refuted and no meaningful fix remains, call autoresearch_report with abandon: true instead of wasting another evaluation.
+- Same rules apply: stay out of protected paths, do not run the full scoring command, and clean up scratch files.
 
-When you are done, call autoresearch_report again with a short summary of what you changed in this attempt.`);
+When done, call autoresearch_report with a short summary of what you changed (or set abandon: true to stop).`);
   return sections.join("\n\n");
 }

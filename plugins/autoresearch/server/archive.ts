@@ -8,20 +8,23 @@ const ROW_ITEMS = 8;
 function row(state: RunState, node: CandidateNode): ArchiveRow {
   const report = node.attempts.toReversed().find((attempt) => attempt.report)?.report ?? null;
   const parent = node.parentId ? state.nodes[node.parentId] : undefined;
+  const params = parent
+    ? Object.entries(node.params)
+        .filter(([key, value]) => parent.params[key] !== value)
+        .slice(0, ROW_ITEMS)
+    : Object.entries(node.params).slice(0, ROW_ITEMS);
   return {
     metrics: Object.entries(node.score?.metrics ?? {}).slice(0, ROW_ITEMS),
-    // Only what this candidate changed from its parent.
-    params: parent
-      ? Object.entries(node.params)
-          .filter(([key, value]) => parent.params[key] !== value)
-          .slice(0, ROW_ITEMS)
-      : [],
+    params,
     id: node.id,
     parentId: node.parentId,
     status: node.status,
     mean: node.score?.mean ?? null,
     stdev: node.score?.stdev ?? null,
+    evalSec: node.evalMs === null ? null : Math.round(node.evalMs / 1000),
     title: node.hypothesis?.title ?? null,
+    failure: node.failure,
+    verdict: node.verdict,
     report,
     incumbent: node.id === state.incumbentId,
   };

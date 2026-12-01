@@ -8,8 +8,10 @@ import {
   finalizeRun,
   getRun,
   runsTopic,
+  steerRun,
   type RunConfig,
   type RunState,
+  type SteerConfig,
 } from "../shared/contracts.js";
 import { ActionButton } from "./action-button.js";
 import { OpenFullView } from "./parts.js";
@@ -21,7 +23,7 @@ import { LabContext, type Lab } from "./lab-context.js";
 import { useStructure, useWidth } from "./lab.js";
 import { Overview } from "./overview.js";
 import { RunHeader } from "./run-header.js";
-import { DeleteModal, FinalizeModal } from "./run-modals.js";
+import { DeleteModal, FinalizeModal, SteerModal } from "./run-modals.js";
 import { defaultChoice, Samples, useSamples } from "./samples.js";
 import { WIDE_MIN_WIDTH, type Styles } from "./styles.js";
 import { Tabs, type TabItem } from "./tabs.js";
@@ -88,8 +90,10 @@ function RunBody(props: {
   const [compareId, setCompareId] = useState<string | undefined>(undefined);
   const remove = useRpc(deleteRun);
   const finalize = useRpc(finalizeRun);
+  const steer = useRpc(steerRun);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [finalizing, setFinalizing] = useState(false);
+  const [steering, setSteering] = useState(false);
   const runId = state.id;
 
   const select = useCallback((id: string) => {
@@ -168,6 +172,7 @@ function RunBody(props: {
     [toast],
   );
   const openFinalize = useCallback(() => setFinalizing(true), []);
+  const openSteer = useCallback(() => setSteering(true), []);
   const openDelete = useCallback(() => setConfirmDelete(true), []);
   const confirmDeleteRun = useCallback(
     () =>
@@ -179,13 +184,26 @@ function RunBody(props: {
     [act, remove, runId, onBack],
   );
   const confirmFinalize = useCallback(
-    (branchName: string | undefined) =>
+    (branchName: string | undefined, candidateId: string | undefined) =>
       act("Finalize", async () => {
-        const result = await finalize({ runId, branchName });
+        const result = await finalize({ runId, branchName, candidateId });
         setFinalizing(false);
         toast.show(`Created ${result.branch}`, { variant: "success" });
       }),
     [act, finalize, runId, toast],
+  );
+  const confirmSteer = useCallback(
+    (input: { guidance?: string; config?: SteerConfig }) =>
+      act("Steer", async () => {
+        if (!input.guidance && !input.config) {
+          setSteering(false);
+          return;
+        }
+        await steer({ runId, ...input });
+        setSteering(false);
+        toast.show("Run updated", { variant: "success" });
+      }),
+    [act, steer, runId, toast],
   );
 
   const pushed = selectedId !== undefined && (!wide || expanded);
@@ -210,6 +228,7 @@ function RunBody(props: {
               styles={styles}
               onBack={onBack}
               onAction={act}
+              onSteer={openSteer}
               onFinalize={openFinalize}
               onDelete={openDelete}
             />
@@ -242,6 +261,13 @@ function RunBody(props: {
           styles={styles}
           onOpenChange={setFinalizing}
           onConfirm={confirmFinalize}
+        />
+        <SteerModal
+          config={state.config}
+          open={steering}
+          styles={styles}
+          onOpenChange={setSteering}
+          onConfirm={confirmSteer}
         />
       </View>
     </LabContext.Provider>
