@@ -217,6 +217,7 @@ import { workspaceFileObserver } from "./file-explorer/observer.js";
 import { AutomationService } from "./automation/service.js";
 import { GateVerdictBoard } from "./automation/gate-verdicts.js";
 import { FlowService } from "./flow/service.js";
+import { GoalService } from "./goal/service.js";
 import { NextPromptService } from "./prompt/next-prompt.js";
 import { PromptService } from "./prompt/service.js";
 import { compileAutomation } from "./automation/compile.js";
@@ -1813,6 +1814,31 @@ export async function createPimiDaemon(
     verdicts: gateVerdicts,
   });
   await flowService.start();
+  const goalService = new GoalService({
+    rootDir: path.join(config.pimiHome, "goals"),
+    logger,
+    agentManager,
+    createAgent,
+    createDirectoryWorkspace: createAutomationDirectoryWorkspaceExternal,
+    resolveDefaultProvider: () => {
+      const clients = providerSnapshotManager.getAgentManagerProviderState().clients;
+      if ("claude" in clients) return "claude";
+      if ("codex" in clients) return "codex";
+      return Object.keys(clients)[0] ?? "claude";
+    },
+    emitChanged: (payload) => {
+      wsServer?.broadcast(
+        wrapSessionMessage({
+          type: "goal.changed",
+          payload,
+        }),
+      );
+    },
+    notifyUser: ({ title, body, goalId }) => {
+      logger.info({ goalId, title, body }, "Goal Mode notification");
+    },
+  });
+  await goalService.start();
   const promptHistory = {
     pimiDatabase,
     timelineDatabase,
@@ -2056,6 +2082,7 @@ export async function createPimiDaemon(
     getDaemonTcpPort: () => (boundListenTarget?.type === "tcp" ? boundListenTarget.port : null),
     automationService,
     flowService,
+    goalService,
     heartbeatService,
     vaultService,
     attackService,
@@ -2430,6 +2457,7 @@ export async function createPimiDaemon(
                 promptService,
                 automationService,
                 flowService,
+                goalService,
                 heartbeatService,
                 attackService,
                 attackScheduler,
@@ -2633,6 +2661,7 @@ export async function createPimiDaemon(
     reviewSuggestionService.stop();
     await automationService.stop().catch(() => undefined);
     await flowService.stop().catch(() => undefined);
+    await goalService.stop().catch(() => undefined);
     await heartbeatService.stop().catch(() => undefined);
     await attackScheduler.stop().catch(() => undefined);
     await attackService.stop().catch(() => undefined);

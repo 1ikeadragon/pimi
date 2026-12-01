@@ -287,6 +287,8 @@ import type { AutomationService } from "./automation/service.js";
 import type { FlowService } from "./flow/service.js";
 import type { PromptService } from "./prompt/service.js";
 import { FlowSession } from "./session/flow/flow-session.js";
+import { GoalSession } from "./session/goal/goal-session.js";
+import type { GoalService } from "./goal/service.js";
 import { PromptSession } from "./session/prompt/prompt-session.js";
 import type { HeartbeatService } from "./heartbeat/service.js";
 import {
@@ -521,6 +523,7 @@ export interface SessionOptions {
   filesystem?: SessionFileSystem;
   automationService: AutomationService;
   flowService: FlowService;
+  goalService?: GoalService;
   promptService: PromptService;
   heartbeatService: HeartbeatService;
   vaultService: VaultService;
@@ -838,6 +841,7 @@ export class Session {
   private readonly vaultService: VaultService;
   private unsubscribeVault: (() => void) | null = null;
   private readonly flowSession: FlowSession;
+  private readonly goalSession: GoalSession | null;
   private readonly promptSession: PromptSession;
   private readonly nextPrompts: PromptService["nextPrompt"];
   private readonly attackSession: AttackSession;
@@ -879,6 +883,7 @@ export class Session {
       filesystem,
       automationService,
       flowService,
+      goalService,
       promptService,
       heartbeatService,
       vaultService,
@@ -1064,6 +1069,7 @@ export class Session {
       flowService,
       logger: this.sessionLogger,
     });
+    this.goalSession = this.createGoalSession(goalService);
     this.promptSession = new PromptSession({
       host: { emit: (msg) => this.emit(msg) },
       promptService,
@@ -1820,6 +1826,15 @@ export class Session {
       this.unsubscribeTerminalWorkspaceContributionEvents?.();
       this.unsubscribeTerminalWorkspaceContributionEvents = null;
     }
+  }
+
+  private createGoalSession(goalService: GoalService | undefined): GoalSession | null {
+    if (!goalService) return null;
+    return new GoalSession({
+      host: { emit: (msg) => this.emit(msg) },
+      goalService,
+      logger: this.sessionLogger,
+    });
   }
 
   private createTaskSession(options: SessionOptions): TaskSession | null {
@@ -2621,6 +2636,7 @@ export class Session {
       this.automationSession.dispatch(msg) ??
       this.vaultSession.dispatch(msg, source) ??
       this.flowSession.dispatch(msg) ??
+      this.goalSession?.dispatch(msg) ??
       this.promptSession.dispatch(msg) ??
       this.taskSession?.dispatch(msg) ??
       this.actionItemsSession?.dispatch(msg) ??
@@ -9609,7 +9625,11 @@ function attackEventCategory(message: SessionOutboundMessage): SessionEventSubsc
 }
 
 function featureEventCategory(message: SessionOutboundMessage): SessionEventSubscription | null {
-  if (message.type === "agent.action_items.update" || message.type === "prompt.next.update") {
+  if (
+    message.type === "agent.action_items.update" ||
+    message.type === "prompt.next.update" ||
+    message.type === "goal.changed"
+  ) {
     return message.type;
   }
   return attackEventCategory(message);

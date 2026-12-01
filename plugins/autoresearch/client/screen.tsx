@@ -1,4 +1,9 @@
-import { useActiveContext, useWorkspaces, type PluginScreenProps } from "@pimi/plugin/client";
+import {
+  useActiveContext,
+  useAgents,
+  useWorkspaces,
+  type PluginScreenProps,
+} from "@pimi/plugin/client";
 import { useCallback, useMemo, useState } from "react";
 import { ScrollView } from "react-native";
 import type { RunConfig } from "../shared/contracts.js";
@@ -19,7 +24,13 @@ export function AutoresearchScreen({ theme, layout, params, navigation }: Plugin
   );
   const context = useActiveContext();
   const workspaces = useWorkspaces();
+  const agents = useAgents();
   const directory = workspaces.find((entry) => entry.id === context.workspaceId)?.directory ?? "";
+  const defaultProvider =
+    agents.find((entry) => entry.id === context.agentId)?.provider ??
+    agents.find((entry) => entry.workspaceId === context.workspaceId)?.provider ??
+    agents[0]?.provider ??
+    "";
   const navOpenAgent = navigation?.openAgent;
   const openAgent = useCallback((agentId: string) => navOpenAgent?.({ agentId }), [navOpenAgent]);
   const openRun = useCallback((runId: string) => setView({ kind: "run", runId }), []);
@@ -45,6 +56,7 @@ export function AutoresearchScreen({ theme, layout, params, navigation }: Plugin
         <NewRun
           styles={styles}
           defaultDirectory={directory}
+          defaultProvider={defaultProvider}
           initial={view.initial}
           onCancel={openList}
           onCreated={openRun}

@@ -613,6 +613,7 @@ export const en = {
       freshDraft: "Archive this agent and start a fresh draft",
       openBrowser: "Open a web page in the Pimi browser",
       annotatePage: "Annotate a web page in the Pimi browser",
+      openGoal: "Start or manage an autonomous Goal Mode run",
     },
     github: {
       searching: "Searching...",
@@ -1969,6 +1970,7 @@ export const en = {
       sessions: "History",
       search: "Search",
       automations: "Automations",
+      goals: "Goals",
     },
     worktreeSetup: {
       title: "Set up worktree scripts",

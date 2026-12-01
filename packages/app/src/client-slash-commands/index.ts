@@ -6,7 +6,8 @@ export type ClientSlashCommandKind =
   | "archive-agent"
   | "replace-agent-with-draft"
   | "open-browser"
-  | "annotate-page";
+  | "annotate-page"
+  | "open-goal";
 export type ClientSlashCommandExecution = "immediate" | "insert";
 
 export interface ClientSlashCommand {
@@ -17,7 +18,8 @@ export interface ClientSlashCommand {
     | "composer.clientCommands.archiveAgent"
     | "composer.clientCommands.freshDraft"
     | "composer.clientCommands.openBrowser"
-    | "composer.clientCommands.annotatePage";
+    | "composer.clientCommands.annotatePage"
+    | "composer.clientCommands.openGoal";
   argumentHint: string;
   kind: ClientSlashCommandKind;
   execution: ClientSlashCommandExecution;
@@ -82,6 +84,19 @@ const CLIENT_SLASH_COMMANDS: readonly ClientSlashCommand[] = [
     acceptsArgs: true,
     availableInDrafts: true,
     desktopOnly: true,
+    keepsAttachments: true,
+  },
+  {
+    name: "goal",
+    aliases: ["goals"],
+    description: "Start or manage an autonomous Goal Mode run",
+    descriptionKey: "composer.clientCommands.openGoal",
+    argumentHint: "[objective]",
+    kind: "open-goal",
+    execution: "immediate",
+    acceptsArgs: true,
+    availableInDrafts: true,
+    desktopOnly: false,
     keepsAttachments: true,
   },
 ];

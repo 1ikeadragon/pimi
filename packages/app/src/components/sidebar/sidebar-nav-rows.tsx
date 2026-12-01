@@ -1,5 +1,5 @@
 import { router, usePathname } from "expo-router";
-import { Zap, History, Plus, Search, SquarePen } from "lucide-react-native";
+import { Zap, History, Plus, Search, SquarePen, Target } from "lucide-react-native";
 import { memo, useCallback, useMemo, useRef, type ComponentType, type ReactNode } from "react";
 import { useTranslation } from "@/i18n/use-translation";
 import { Text, View, type StyleProp, type ViewStyle } from "react-native";
@@ -28,6 +28,7 @@ import {
   buildAutomationsRoute,
   buildSessionsRoute,
 } from "@/utils/host-routes";
+import { openPimiGoals, PIMI_GOALS_ROUTE } from "@/navigation/pimi-goals";
 
 import { SELECTED_CLASS_NAME } from "@/styles/motion";
 interface SidebarNavRowProps {
@@ -372,11 +373,32 @@ function SidebarAutomationsRow({ onBeforeNavigate }: SidebarNavRowProps) {
   );
 }
 
+function SidebarGoalsRow({ onBeforeNavigate }: SidebarNavRowProps) {
+  const { t } = useTranslation();
+  const pathname = usePathname();
+  const handlePress = useCallback(() => {
+    onBeforeNavigate?.();
+    openPimiGoals();
+  }, [onBeforeNavigate]);
+
+  return (
+    <SidebarHeaderRow
+      icon={Target}
+      label={t(builtinSidebarNavLabelKey("goals"))}
+      onPress={handlePress}
+      isActive={pathname === PIMI_GOALS_ROUTE}
+      testID="sidebar-goals"
+      variant="compact"
+    />
+  );
+}
+
 const BUILTIN_ROWS: Record<BuiltinSidebarNavId, ComponentType<SidebarNavRowProps>> = {
   "new-workspace": SidebarNewWorkspaceRow,
   history: SidebarHistoryRow,
   search: SidebarSearchRow,
   automations: SidebarAutomationsRow,
+  goals: SidebarGoalsRow,
 };
 
 const styles = StyleSheet.create((theme) => ({
