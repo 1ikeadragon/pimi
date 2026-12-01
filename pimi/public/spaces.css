@@ -1,9 +1,16 @@
 /* Spaces is an infinite canvas: the section fills the window under the toolbar, cards sit at
    stored positions on #spaces-items, and the controls float over it. */
+/* Prevent macOS trackpad horizontal two-finger drags from triggering elastic bounce or swipe-back. */
+html:has(#spaces:not([hidden])),
+body:has(#spaces:not([hidden])) {
+  overscroll-behavior: none;
+}
+
 #spaces:not([hidden]) {
   position: fixed;
   inset: var(--toolbar-height) 0 0;
   overflow: hidden;
+  overscroll-behavior: none;
 }
 
 .spaces-viewport {
@@ -11,6 +18,7 @@
   position: absolute;
   inset: 0;
   overflow: hidden;
+  overscroll-behavior: none;
   outline: none;
   touch-action: none;
   cursor: default;

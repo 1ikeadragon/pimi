@@ -786,7 +786,14 @@ export function ImportSessionSheet({
     providerLabelById,
   });
   const showFilter = filterProviders.length > 1;
-  const showLoadMore = hasMoreSessions(queries, pageLimit);
+  const activeQueries = useMemo(() => {
+    if (selectedProvider === ALL_FILTER_VALUE || !providersToFetch) return queries;
+    const providerIndex = providersToFetch.indexOf(selectedProvider);
+    if (providerIndex < 0) return [];
+    const selectedQuery = queries[providerIndex];
+    return selectedQuery ? [selectedQuery] : [];
+  }, [providersToFetch, queries, selectedProvider]);
+  const showLoadMore = hasMoreSessions(activeQueries, pageLimit);
   const showListHeader = hasListHeader({
     showFilter,
     isClientReady: Boolean(client),
