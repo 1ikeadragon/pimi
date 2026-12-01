@@ -358,6 +358,7 @@ export const resumeRun = defineRpc({ name: "autoresearch.run.resume", input: run
 export const stopRun = defineRpc({ name: "autoresearch.run.stop", input: runId, output: ok });
 export const deleteRun = defineRpc({ name: "autoresearch.run.delete", input: runId, output: ok });
 export const SteerConfigSchema = z.object({
+  goal: z.string().trim().min(1).optional(),
   generations: z.number().int().min(1).optional(),
   candidatesPerGeneration: z.number().int().min(1).optional(),
   parallelism: z.number().int().min(1).optional(),
@@ -366,7 +367,14 @@ export const SteerConfigSchema = z.object({
   retryScored: z.boolean().optional(),
   minGain: z.number().min(0).optional(),
   noiseFactor: z.number().min(0).optional(),
+  repeats: z.number().int().min(1).max(20).optional(),
   timeoutSec: z.number().int().min(1).optional(),
+  constraints: z.array(ConstraintSchema).optional(),
+  checks: z
+    .array(z.object({ name: z.string().trim().min(1), command: z.string().trim().min(1) }))
+    .optional(),
+  sharedPaths: z.array(RepoPathSchema).optional(),
+  protectedPaths: z.array(RepoPathSchema).optional(),
   budget: z
     .object({
       maxAgentTurns: z.number().int().min(1).nullable().optional(),

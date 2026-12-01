@@ -94,6 +94,7 @@ export async function resolveProviderInstructions(
         copilotHome: env.COPILOT_HOME ?? join(input.homeDir, ".copilot"),
       });
       break;
+    case "antigravity":
     case "unknown":
       break;
   }
@@ -115,6 +116,8 @@ function rulesetFor(input: ResolveProviderInstructionsInput): InstructionRuleset
       return "pi";
     case "copilot":
       return "copilot";
+    case "antigravity":
+      return "antigravity";
     case "opencode":
       if (!input.openCode) return "unknown";
       return input.openCode.major === 1 ? "opencode_v1" : "opencode_v2";

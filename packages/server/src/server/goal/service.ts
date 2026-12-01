@@ -173,6 +173,54 @@ export class GoalService {
     return this.board.submitVerification(agentId, verdict);
   }
 
+  async configureFromWorker(
+    agentId: string,
+    patch: {
+      title?: string;
+      acceptanceCriteria?: string[];
+      verifyCommands?: string[];
+      maxIterations?: number;
+    },
+  ): Promise<GoalState> {
+    const goalId = this.board.workerGoalId(agentId);
+    if (!goalId) {
+      throw new GoalStateError("Only an active Goal Mode worker agent can call goal_configure");
+    }
+    const runner = this.runners.get(goalId);
+    const goal = runner ? runner.currentGoal : await this.store.load(goalId);
+    if (!goal) throw new GoalNotFoundError(goalId);
+
+    const nextTitle = trimmedOrUndefined(patch.title);
+    if (nextTitle) {
+      goal.title = nextTitle;
+      goal.config.title = nextTitle;
+    }
+    if (patch.acceptanceCriteria && patch.acceptanceCriteria.length > 0) {
+      const cleaned = cleanStringList(patch.acceptanceCriteria);
+      const existingByKey = new Map(
+        goal.criteria.map((c) => [c.text.trim().toLowerCase(), c] as const),
+      );
+      goal.criteria = cleaned.map((text, index) => {
+        const prev = existingByKey.get(text.toLowerCase());
+        if (prev) return prev;
+        return { id: `c${index + 1}`, text, status: "pending" };
+      });
+      goal.config.acceptanceCriteria = cleaned;
+    }
+    if (patch.verifyCommands) {
+      goal.config.verifyCommands = cleanStringList(patch.verifyCommands);
+    }
+    if (patch.maxIterations !== undefined) {
+      goal.config.maxIterations = Math.min(
+        100,
+        Math.max(goal.iterations.length, patch.maxIterations),
+      );
+    }
+
+    await this.saveAndEmit(goal);
+    return structuredClone(goal);
+  }
+
   async list(): Promise<GoalSummary[]> {
     const goals = await this.store.list();
     return goals.map(toGoalSummary);

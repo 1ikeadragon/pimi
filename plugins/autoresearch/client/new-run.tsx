@@ -156,8 +156,10 @@ function buildConfig(
   constraints: MetricConstraint[],
   retryScored: boolean,
 ) {
+  const trimmedGoal = draft.goal.trim();
+  const autoName = draft.name.trim() || trimmedGoal.split("\n")[0]?.slice(0, 72) || "Autoresearch";
   return {
-    name: draft.name,
+    name: autoName,
     directory: draft.directory,
     baseRef: draft.baseRef,
     goal: draft.goal,
@@ -247,8 +249,11 @@ export function NewRun(props: {
     props.initial?.evaluator.direction ?? "maximize",
   );
   const [retryScored, setRetryScored] = useState<boolean>(props.initial?.retryScored ?? false);
+  const [showAdvanced, setShowAdvanced] = useState<boolean>(Boolean(props.initial));
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  const toggleAdvanced = useCallback(() => setShowAdvanced((prev) => !prev), []);
 
   const onDirectionChange = useCallback(
     (value: string) => setDirection(value === "minimize" ? "minimize" : "maximize"),
@@ -287,42 +292,24 @@ export function NewRun(props: {
   return (
     <View style={styles.stack16}>
       <Text style={styles.title}>New run</Text>
-      <SettingsSection title="Goal">
+      <Text style={styles.muted}>
+        Tip: You can also just describe your experiment in plain English inside any chat — your
+        agent will inspect the repo, set up the evaluator, constraints, and shared paths, and launch
+        Autoresearch automatically.
+      </Text>
+      <SettingsSection title="Essentials">
         <SettingsCard>
-          <Field draft={draft} name="name" label="Name" />
-          <Field
-            draft={draft}
-            name="directory"
-            label="Repository"
-            hint="A git repository, or any folder inside one"
-          />
-          <Field
-            draft={draft}
-            name="baseRef"
-            label="Baseline"
-            hint="Branch, tag, or commit. Uncommitted changes are not included"
-          />
           <Field
             draft={draft}
             name="goal"
             label="Goal"
-            hint="What to improve, in a sentence or two"
+            hint="What to improve, in plain English (include any guardrails or constraints)"
           />
-        </SettingsCard>
-      </SettingsSection>
-      <SettingsSection title="Evaluator">
-        <SettingsCard>
           <Field
             draft={draft}
             name="command"
-            label="Command"
-            hint="The evaluator command should write metrics, and progress lines for anything that runs longer than a minute. See docs/autoresearch.md."
-          />
-          <Field
-            draft={draft}
-            name="files"
-            label="Evaluator files"
-            hint="Comma-separated paths. Frozen from the baseline"
+            label="Evaluator command"
+            hint="Command that writes JSON metrics to $PIMI_OUTPUT (see docs/autoresearch.md)"
           />
           <SettingsSelect
             label="Direction"
@@ -332,104 +319,147 @@ export function NewRun(props: {
           />
           <Field
             draft={draft}
-            name="repeats"
-            label="Repeats"
-            hint="1 for deterministic or expensive runs; 3+ to measure variance and gate promotion by noise"
-          />
-          <Field draft={draft} name="timeoutSec" label="Timeout (seconds)" />
-        </SettingsCard>
-      </SettingsSection>
-      <SettingsSection title="Guardrails">
-        <SettingsCard>
-          <Field
-            draft={draft}
-            name="protectedPaths"
-            label="Protected paths"
-            hint="Comma-separated. Candidates may not change them"
-          />
-          <Field
-            draft={draft}
-            name="sharedPaths"
-            label="Shared paths"
-            hint="Comma-separated untracked paths symlinked without copying (datasets, weights, venvs)"
-          />
-          <Field
-            draft={draft}
-            name="inputs"
-            label="Inputs"
-            hint="Comma-separated untracked paths copied fresh into every worktree"
-          />
-          <Field
-            draft={draft}
-            name="constraints"
-            label="Metric constraints"
-            hint="Comma-separated guardrails, e.g. vram_gb <= 80, mmlu >= 0.7"
-          />
-          <Field
-            draft={draft}
-            name="checks"
-            label="Checks"
-            hint="Commands that must pass before scoring, separated by ;;"
+            name="directory"
+            label="Repository"
+            hint="Prefilled from your active workspace"
           />
         </SettingsCard>
       </SettingsSection>
-      <SettingsSection title="Agents">
-        <SettingsCard>
-          <Field
-            draft={draft}
-            name="researcher"
-            label="Researcher"
-            hint="provider/model"
-            placeholder="claude/sonnet"
-          />
-          <Field
-            draft={draft}
-            name="executor"
-            label="Executor"
-            hint="provider/model"
-            placeholder="claude/sonnet"
-          />
-          <Field draft={draft} name="generations" label="Generations" />
-          <Field draft={draft} name="candidatesPerGeneration" label="Candidates per generation" />
-          <Field draft={draft} name="parallelism" label="Parallel candidates" />
-          <Field
-            draft={draft}
-            name="evalParallelism"
-            label="Parallel evaluations"
-            hint="Concurrent evaluations (sets PIMI_SLOT=0..N-1). Use 1 for a single GPU or CPU benchmarks"
-          />
-          <Field draft={draft} name="attemptsPerCandidate" label="Attempts per candidate" />
-          <SettingsSwitch
-            label="Retry valid misses"
-            value={retryScored}
-            onValueChange={setRetryScored}
-          />
-        </SettingsCard>
-      </SettingsSection>
-      <SettingsSection title="Promotion and budget">
-        <SettingsCard>
-          <Field draft={draft} name="minGain" label="Minimum gain" />
-          <Field
-            draft={draft}
-            name="noiseFactor"
-            label="Noise factor"
-            hint="Gain must exceed this times the evaluator's stdev"
-          />
-          <Field
-            draft={draft}
-            name="maxAgentTurns"
-            label="Max agent turns"
-            hint="Empty for no limit"
-          />
-          <Field
-            draft={draft}
-            name="maxCostUsd"
-            label="Max cost (USD)"
-            hint="Counts only providers that report cost"
-          />
-          <Field draft={draft} name="maxMinutes" label="Max minutes" />
-        </SettingsCard>
-      </SettingsSection>
+      <View style={styles.row}>
+        <ActionButton
+          label={showAdvanced ? "Hide advanced settings" : "Customize guardrails, agents & budgets"}
+          styles={styles}
+          onPress={toggleAdvanced}
+        />
+      </View>
+      {showAdvanced ? (
+        <>
+          <SettingsSection title="Run & evaluator details">
+            <SettingsCard>
+              <Field
+                draft={draft}
+                name="name"
+                label="Name (optional)"
+                hint="Auto-derived from Goal if left blank"
+              />
+              <Field
+                draft={draft}
+                name="baseRef"
+                label="Baseline"
+                hint="Branch, tag, or commit. Uncommitted changes are not included"
+              />
+              <Field
+                draft={draft}
+                name="files"
+                label="Evaluator files"
+                hint="Comma-separated paths. Frozen from the baseline"
+              />
+              <Field
+                draft={draft}
+                name="repeats"
+                label="Repeats"
+                hint="1 for deterministic or expensive runs; 3+ to measure variance and gate promotion by noise"
+              />
+              <Field draft={draft} name="timeoutSec" label="Timeout (seconds)" />
+            </SettingsCard>
+          </SettingsSection>
+          <SettingsSection title="Guardrails">
+            <SettingsCard>
+              <Field
+                draft={draft}
+                name="protectedPaths"
+                label="Protected paths"
+                hint="Comma-separated. Candidates may not change them"
+              />
+              <Field
+                draft={draft}
+                name="sharedPaths"
+                label="Shared paths"
+                hint="Comma-separated untracked paths symlinked without copying (datasets, weights, venvs)"
+              />
+              <Field
+                draft={draft}
+                name="inputs"
+                label="Inputs"
+                hint="Comma-separated untracked paths copied fresh into every worktree"
+              />
+              <Field
+                draft={draft}
+                name="constraints"
+                label="Metric constraints"
+                hint="Comma-separated guardrails, e.g. vram_gb <= 80, mmlu >= 0.7"
+              />
+              <Field
+                draft={draft}
+                name="checks"
+                label="Checks"
+                hint="Commands that must pass before scoring, separated by ;;"
+              />
+            </SettingsCard>
+          </SettingsSection>
+          <SettingsSection title="Agents">
+            <SettingsCard>
+              <Field
+                draft={draft}
+                name="researcher"
+                label="Researcher"
+                hint="provider/model"
+                placeholder="claude/sonnet"
+              />
+              <Field
+                draft={draft}
+                name="executor"
+                label="Executor"
+                hint="provider/model"
+                placeholder="claude/sonnet"
+              />
+              <Field draft={draft} name="generations" label="Generations" />
+              <Field
+                draft={draft}
+                name="candidatesPerGeneration"
+                label="Candidates per generation"
+              />
+              <Field draft={draft} name="parallelism" label="Parallel candidates" />
+              <Field
+                draft={draft}
+                name="evalParallelism"
+                label="Parallel evaluations"
+                hint="Concurrent evaluations (sets PIMI_SLOT=0..N-1). Use 1 for a single GPU or CPU benchmarks"
+              />
+              <Field draft={draft} name="attemptsPerCandidate" label="Attempts per candidate" />
+              <SettingsSwitch
+                label="Retry valid misses"
+                value={retryScored}
+                onValueChange={setRetryScored}
+              />
+            </SettingsCard>
+          </SettingsSection>
+          <SettingsSection title="Promotion and budget">
+            <SettingsCard>
+              <Field draft={draft} name="minGain" label="Minimum gain" />
+              <Field
+                draft={draft}
+                name="noiseFactor"
+                label="Noise factor"
+                hint="Gain must exceed this times the evaluator's stdev"
+              />
+              <Field
+                draft={draft}
+                name="maxAgentTurns"
+                label="Max agent turns"
+                hint="Empty for no limit"
+              />
+              <Field
+                draft={draft}
+                name="maxCostUsd"
+                label="Max cost (USD)"
+                hint="Counts only providers that report cost"
+              />
+              <Field draft={draft} name="maxMinutes" label="Max minutes" />
+            </SettingsCard>
+          </SettingsSection>
+        </>
+      ) : null}
       {error ? (
         <Text accessibilityRole="alert" style={styles.danger}>
           {error}

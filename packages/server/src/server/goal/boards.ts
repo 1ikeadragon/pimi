@@ -2,29 +2,39 @@ import type { GoalCheckpoint, GoalVerificationVerdict } from "@pimi/protocol/goa
 
 export type GoalSlotOutcome = "recorded" | "not_assigned" | "already_recorded";
 
+interface WorkerSlot {
+  goalId: string;
+  checkpoint: GoalCheckpoint | null;
+}
+
 /**
  * Tracks active Goal Mode worker and verifier agents so scoped MCP tools
- * (`goal_checkpoint` and `goal_submit_verification`) can only be called by the
- * agent currently assigned to that role.
+ * (`goal_checkpoint`, `goal_configure`, and `goal_submit_verification`) can only
+ * be called by the agent currently assigned to that role.
  */
 export class GoalBoard {
-  private readonly workerSlots = new Map<string, GoalCheckpoint | null>();
+  private readonly workerSlots = new Map<string, WorkerSlot>();
   private readonly verifierSlots = new Map<string, GoalVerificationVerdict | null>();
 
-  openWorker(agentId: string): void {
-    this.workerSlots.set(agentId, null);
+  openWorker(agentId: string, goalId: string): void {
+    this.workerSlots.set(agentId, { goalId, checkpoint: null });
+  }
+
+  workerGoalId(agentId: string): string | null {
+    return this.workerSlots.get(agentId)?.goalId ?? null;
   }
 
   submitCheckpoint(agentId: string, checkpoint: GoalCheckpoint): GoalSlotOutcome {
-    if (!this.workerSlots.has(agentId)) return "not_assigned";
-    this.workerSlots.set(agentId, checkpoint);
+    const slot = this.workerSlots.get(agentId);
+    if (!slot) return "not_assigned";
+    slot.checkpoint = checkpoint;
     return "recorded";
   }
 
   takeCheckpoint(agentId: string): GoalCheckpoint | null {
-    const checkpoint = this.workerSlots.get(agentId) ?? null;
+    const slot = this.workerSlots.get(agentId);
     this.workerSlots.delete(agentId);
-    return checkpoint;
+    return slot?.checkpoint ?? null;
   }
 
   discardWorker(agentId: string): void {

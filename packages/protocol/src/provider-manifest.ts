@@ -141,6 +141,49 @@ const COPILOT_MODES: AgentProviderModeDefinition[] = [
   },
 ];
 
+const ANTIGRAVITY_MODES: AgentProviderModeDefinition[] = [
+  {
+    id: "plan",
+    label: "Plan",
+    description: "Plan carefully before executing a task.",
+    icon: "ShieldEllipsis",
+    colorTier: "planning",
+    permissionClass: "plan",
+  },
+  {
+    id: "default",
+    label: "Default",
+    description: "Ask before edits and commands, per your permission settings.",
+    icon: "Shield",
+    colorTier: "safe",
+    permissionClass: "ask",
+  },
+  {
+    id: "accept-edits",
+    label: "Accept edits",
+    description: "Approve file edits in the workspace without asking.",
+    icon: "ShieldPlus",
+    colorTier: "moderate",
+    permissionClass: "edits",
+  },
+  {
+    id: "auto",
+    label: "Auto",
+    description: "Approve edits and safe commands; ask before irreversible actions.",
+    icon: "ShieldCheck",
+    colorTier: "moderate",
+    permissionClass: "review",
+  },
+  {
+    id: "full-access",
+    label: "Full access",
+    description: "Automatically approves all Antigravity tool and command permission requests.",
+    icon: "ShieldOff",
+    colorTier: "dangerous",
+    isUnattended: true,
+  },
+];
+
 const OPENCODE_MODES: AgentProviderModeDefinition[] = [
   {
     id: "build",
@@ -276,6 +319,14 @@ export const AGENT_PROVIDER_DEFINITIONS: AgentProviderDefinition[] = [
     enabledByDefault: false,
     defaultModeId: "https://agentclientprotocol.com/protocol/session-modes#agent",
     modes: COPILOT_MODES,
+  },
+  {
+    id: "antigravity",
+    label: "Antigravity",
+    description:
+      "Google Antigravity via Agent Client Protocol with dynamic modes, per-model thinking levels, slash commands, and MCP support",
+    defaultModeId: "auto",
+    modes: ANTIGRAVITY_MODES,
   },
   {
     id: "opencode",

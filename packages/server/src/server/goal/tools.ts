@@ -199,6 +199,38 @@ export function registerGoalTools(options: {
   );
 
   registerTool(
+    "goal_configure",
+    {
+      title: "Configure Goal Mode criteria and verification commands",
+      description:
+        "Only for the active worker agent of a Goal Mode iteration. Automatically populate or refine acceptanceCriteria, verifyCommands, title, or maxIterations after inspecting the repository or receiving plain-English user steering.",
+      ...(callerGoalRole === "worker" ? { listed: true as const } : {}),
+      inputSchema: {
+        title: z.string().trim().min(1).max(100).optional(),
+        acceptanceCriteria: z.array(z.string().trim().min(1)).optional(),
+        verifyCommands: z.array(z.string().trim().min(1)).optional(),
+        maxIterations: z.number().int().min(1).max(100).optional(),
+      },
+    },
+    async (input) => {
+      if (!callerAgentId) {
+        throw new PimiToolInputError(
+          "Only an active Goal Mode worker agent can call goal_configure",
+        );
+      }
+      const goal = await wrapGoalError(
+        requireGoalService().configureFromWorker(callerAgentId, input),
+      );
+      return jsonResult({
+        configured: true,
+        title: goal.title,
+        criteriaCount: goal.criteria.length,
+        verifyCommands: goal.config.verifyCommands,
+      });
+    },
+  );
+
+  registerTool(
     "goal_checkpoint",
     {
       title: "Report Goal Mode worker checkpoint",

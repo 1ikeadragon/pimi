@@ -22,6 +22,7 @@ import {
   SquarePen,
   Globe,
   SquareSlash,
+  Target,
 } from "lucide-react-native";
 import type { MatchRange } from "@pimi/protocol/search/text-match";
 import { useIsCompactFormFactor } from "@/constants/layout";
@@ -40,6 +41,7 @@ export type AutocompleteOptionIcon =
   | "archive"
   | "new-draft"
   | "browser"
+  | "goal"
   | "file"
   | "directory";
 
@@ -76,6 +78,7 @@ const ROW_ICONS = {
   archive: withUnistyles(Archive, mutedIconColorMapping),
   "new-draft": withUnistyles(SquarePen, mutedIconColorMapping),
   browser: withUnistyles(Globe, mutedIconColorMapping),
+  goal: withUnistyles(Target, mutedIconColorMapping),
   file: withUnistyles(File, mutedIconColorMapping),
   directory: withUnistyles(Folder, mutedIconColorMapping),
 } satisfies Record<AutocompleteOptionIcon, unknown>;

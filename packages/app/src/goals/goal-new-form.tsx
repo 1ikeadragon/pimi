@@ -1,7 +1,7 @@
-import { ArrowLeft, Play } from "lucide-react-native";
+import { ArrowLeft, ChevronDown, ChevronRight, Play } from "lucide-react-native";
 import { useCallback, useMemo, useRef, useState, type ReactElement } from "react";
 import { ScrollView, Text, View } from "react-native";
-import { StyleSheet } from "react-native-unistyles";
+import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import type { GoalWorkspaceMode } from "@pimi/protocol/goal/types";
 import { Button } from "@/components/ui/button";
 import { PressHighlight } from "@/components/ui/press-highlight";
@@ -11,7 +11,12 @@ import { useToast } from "@/contexts/toast-context";
 import { useGoalMutations } from "@/goals/use-goals";
 import { pushPimiGoal } from "@/navigation/pimi-goals";
 import { useSessionStore } from "@/stores/session-store";
+import type { Theme } from "@/styles/theme";
 import { toErrorMessage } from "@/utils/error-messages";
+
+const ThemedChevronDown = withUnistyles(ChevronDown);
+const ThemedChevronRight = withUnistyles(ChevronRight);
+const mutedIconMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
 
 export interface GoalNewFormProps {
   hosts: ReadonlyArray<{ serverId: string; label: string }>;
@@ -32,6 +37,18 @@ function splitLines(raw: string): string[] {
 function parsePositiveInt(raw: string, fallback: number): number {
   const num = Number.parseInt(raw.trim(), 10);
   return Number.isFinite(num) && num > 0 ? num : fallback;
+}
+
+function chipStyle() {
+  return styles.chip;
+}
+
+function chipActiveStyle() {
+  return [styles.chip, styles.chipActive];
+}
+
+function advancedToggleStyle() {
+  return styles.advancedToggle;
 }
 
 function SelectChip({
@@ -64,14 +81,6 @@ const WORKSPACE_MODES: ReadonlyArray<{ value: GoalWorkspaceMode; label: string }
   { value: "worktree", label: "Worktree (isolated branch)" },
   { value: "local", label: "Local (in-place)" },
 ];
-
-function chipStyle() {
-  return styles.chip;
-}
-
-function chipActiveStyle() {
-  return [styles.chip, styles.chipActive];
-}
 
 export function GoalNewForm({
   hosts,
@@ -111,9 +120,12 @@ export function GoalNewForm({
   const initialDir = initialCwd || projectSuggestions[0]?.cwd || "";
   const cwdInputRef = useRef<EditingTextInputHandle>(null);
 
-  const [title, setTitle] = useState("");
   const [objective, setObjective] = useState(initialObjective);
+  const [contextNotes, setContextNotes] = useState("");
   const [cwd, setCwd] = useState(initialDir);
+  const [showAdvanced, setShowAdvanced] = useState(false);
+
+  const [title, setTitle] = useState("");
   const [criteriaText, setCriteriaText] = useState("");
   const [verifyCommandsText, setVerifyCommandsText] = useState("");
   const [workspaceMode, setWorkspaceMode] = useState<GoalWorkspaceMode>("worktree");
@@ -124,8 +136,11 @@ export function GoalNewForm({
   const [maxIterations, setMaxIterations] = useState("12");
   const [maxWallClockMin, setMaxWallClockMin] = useState("120");
   const [maxStallIterations, setMaxStallIterations] = useState("3");
-  const [contextNotes, setContextNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
+
+  const handleToggleAdvanced = useCallback(() => {
+    setShowAdvanced((prev) => !prev);
+  }, []);
 
   const handleSelectProject = useCallback((nextCwd: string) => {
     setCwd(nextCwd);
@@ -144,11 +159,11 @@ export function GoalNewForm({
       return;
     }
     if (!objective.trim()) {
-      toast.error("Objective is required");
+      toast.error("Describe the goal you want achieved");
       return;
     }
     if (!cwd.trim()) {
-      toast.error("Project directory is required");
+      toast.error("Choose a project directory");
       return;
     }
     setSubmitting(true);
@@ -209,10 +224,10 @@ export function GoalNewForm({
       </View>
 
       <View style={styles.card}>
-        <Text style={styles.heading}>Start a Goal Mode run</Text>
+        <Text style={styles.heading}>New Goal</Text>
         <Text style={styles.subtitle}>
-          Runs fresh-context worker iterations until automated checks pass and an independent
-          verifier approves every acceptance criterion.
+          Describe what you want done in plain English. Pimi automatically inspects the repo, picks
+          checks and acceptance criteria, and verifies independently before finishing.
         </Text>
 
         {hosts.length > 1 ? (
@@ -233,31 +248,33 @@ export function GoalNewForm({
         ) : null}
 
         <View style={styles.field}>
-          <Text style={styles.label}>Objective *</Text>
+          <Text style={styles.label}>Goal</Text>
           <EditingTextInput
             initialValue={initialObjective}
             onChangeText={setObjective}
             placeholder="Describe the end state you want achieved..."
             placeholderTextColor={styles.placeholder.color}
             multiline
+            autoFocus
             style={[styles.input, styles.textarea]}
             testID="goal-new-objective"
           />
         </View>
 
         <View style={styles.field}>
-          <Text style={styles.label}>Project directory *</Text>
+          <Text style={styles.label}>Extra notes or preferences (optional)</Text>
           <EditingTextInput
-            ref={cwdInputRef}
-            initialValue={initialDir}
-            onChangeText={setCwd}
-            placeholder="/path/to/repo"
+            initialValue=""
+            onChangeText={setContextNotes}
+            placeholder="Plain-English rules, e.g. keep PR small, run fast tests, don't touch migrations..."
             placeholderTextColor={styles.placeholder.color}
-            autoCapitalize="none"
-            autoCorrect={false}
-            style={[styles.input, styles.mono]}
-            testID="goal-new-cwd"
+            multiline
+            style={[styles.input, styles.notesArea]}
           />
+        </View>
+
+        <View style={styles.field}>
+          <Text style={styles.label}>Project</Text>
           {projectSuggestions.length > 0 ? (
             <View style={styles.chipRow}>
               {projectSuggestions.map((proj) => (
@@ -271,155 +288,174 @@ export function GoalNewForm({
               ))}
             </View>
           ) : null}
-        </View>
-
-        <View style={styles.field}>
-          <Text style={styles.label}>Title (optional)</Text>
           <EditingTextInput
-            initialValue=""
-            onChangeText={setTitle}
-            placeholder="Short title (auto-derived from objective if blank)"
-            placeholderTextColor={styles.placeholder.color}
-            style={styles.input}
-          />
-        </View>
-
-        <View style={styles.field}>
-          <Text style={styles.label}>Acceptance criteria (one per line)</Text>
-          <EditingTextInput
-            initialValue=""
-            onChangeText={setCriteriaText}
-            placeholder={
-              "All auth endpoints validate JWT expiry\nExisting tests pass without skips"
-            }
-            placeholderTextColor={styles.placeholder.color}
-            multiline
-            style={[styles.input, styles.textarea]}
-          />
-        </View>
-
-        <View style={styles.field}>
-          <Text style={styles.label}>Verification commands (one per line — must all exit 0)</Text>
-          <EditingTextInput
-            initialValue=""
-            onChangeText={setVerifyCommandsText}
-            placeholder={"npm test\nnpm run typecheck"}
+            ref={cwdInputRef}
+            initialValue={initialDir}
+            onChangeText={setCwd}
+            placeholder="/path/to/repo"
             placeholderTextColor={styles.placeholder.color}
             autoCapitalize="none"
             autoCorrect={false}
-            multiline
-            style={[styles.input, styles.textarea, styles.mono]}
+            style={[styles.input, styles.mono]}
+            testID="goal-new-cwd"
           />
         </View>
 
-        <View style={styles.field}>
-          <Text style={styles.label}>Workspace isolation</Text>
-          <View style={styles.chipRow}>
-            {WORKSPACE_MODES.map((mode) => (
-              <SelectChip
-                key={mode.value}
-                value={mode.value}
-                label={mode.label}
-                active={workspaceMode === mode.value}
-                onSelect={handleSelectMode}
-              />
-            ))}
-          </View>
-        </View>
+        <PressHighlight
+          onPress={handleToggleAdvanced}
+          style={advancedToggleStyle}
+          accessibilityRole="button"
+          testID="goal-new-advanced-toggle"
+        >
+          {showAdvanced ? (
+            <ThemedChevronDown size={15} uniProps={mutedIconMapping} />
+          ) : (
+            <ThemedChevronRight size={15} uniProps={mutedIconMapping} />
+          )}
+          <Text style={styles.advancedLabel}>Customize verification, agents &amp; limits</Text>
+        </PressHighlight>
 
-        {workspaceMode === "worktree" ? (
-          <View style={styles.field}>
-            <Text style={styles.label}>Branch name (optional)</Text>
-            <EditingTextInput
-              initialValue=""
-              onChangeText={setBranchName}
-              placeholder="goal/my-objective"
-              placeholderTextColor={styles.placeholder.color}
-              autoCapitalize="none"
-              autoCorrect={false}
-              style={[styles.input, styles.mono]}
-            />
+        {showAdvanced ? (
+          <View style={styles.advancedBody}>
+            <View style={styles.field}>
+              <Text style={styles.label}>Title (optional)</Text>
+              <EditingTextInput
+                initialValue=""
+                onChangeText={setTitle}
+                placeholder="Auto-derived from goal if blank"
+                placeholderTextColor={styles.placeholder.color}
+                style={styles.input}
+              />
+            </View>
+
+            <View style={styles.field}>
+              <Text style={styles.label}>
+                Acceptance criteria (optional — agent fills if blank)
+              </Text>
+              <EditingTextInput
+                initialValue=""
+                onChangeText={setCriteriaText}
+                placeholder={"One criterion per line"}
+                placeholderTextColor={styles.placeholder.color}
+                multiline
+                style={[styles.input, styles.notesArea]}
+              />
+            </View>
+
+            <View style={styles.field}>
+              <Text style={styles.label}>
+                Verification commands (optional — agent detects if blank)
+              </Text>
+              <EditingTextInput
+                initialValue=""
+                onChangeText={setVerifyCommandsText}
+                placeholder={"npm test\nnpm run typecheck"}
+                placeholderTextColor={styles.placeholder.color}
+                autoCapitalize="none"
+                autoCorrect={false}
+                multiline
+                style={[styles.input, styles.notesArea, styles.mono]}
+              />
+            </View>
+
+            <View style={styles.field}>
+              <Text style={styles.label}>Workspace isolation</Text>
+              <View style={styles.chipRow}>
+                {WORKSPACE_MODES.map((mode) => (
+                  <SelectChip
+                    key={mode.value}
+                    value={mode.value}
+                    label={mode.label}
+                    active={workspaceMode === mode.value}
+                    onSelect={handleSelectMode}
+                  />
+                ))}
+              </View>
+            </View>
+
+            {workspaceMode === "worktree" ? (
+              <View style={styles.field}>
+                <Text style={styles.label}>Branch name (optional)</Text>
+                <EditingTextInput
+                  initialValue=""
+                  onChangeText={setBranchName}
+                  placeholder="goal/my-objective"
+                  placeholderTextColor={styles.placeholder.color}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  style={[styles.input, styles.mono]}
+                />
+              </View>
+            ) : null}
+
+            <View style={styles.twoCol}>
+              <View style={[styles.field, styles.flex1]}>
+                <Text style={styles.label}>Worker agent</Text>
+                <EditingTextInput
+                  initialValue={initialAgent}
+                  onChangeText={setWorkerAgent}
+                  placeholder="Default"
+                  placeholderTextColor={styles.placeholder.color}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  style={[styles.input, styles.mono]}
+                />
+              </View>
+              <View style={[styles.field, styles.flex1]}>
+                <Text style={styles.label}>Verifier agent</Text>
+                <EditingTextInput
+                  initialValue={initialAgent}
+                  onChangeText={setVerifierAgent}
+                  placeholder="Same as worker"
+                  placeholderTextColor={styles.placeholder.color}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  style={[styles.input, styles.mono]}
+                />
+              </View>
+            </View>
+
+            <View style={styles.switchRow}>
+              <View style={styles.flex1}>
+                <Text style={styles.label}>Independent verifier</Text>
+                <Text style={styles.hint}>
+                  Fresh agent audits the diff before marking the goal achieved.
+                </Text>
+              </View>
+              <Switch value={independentVerifier} onValueChange={setIndependentVerifier} />
+            </View>
+
+            <View style={styles.threeCol}>
+              <View style={[styles.field, styles.flex1]}>
+                <Text style={styles.label}>Max iterations</Text>
+                <EditingTextInput
+                  initialValue="12"
+                  onChangeText={setMaxIterations}
+                  keyboardType="number-pad"
+                  style={styles.input}
+                />
+              </View>
+              <View style={[styles.field, styles.flex1]}>
+                <Text style={styles.label}>Max minutes</Text>
+                <EditingTextInput
+                  initialValue="120"
+                  onChangeText={setMaxWallClockMin}
+                  keyboardType="number-pad"
+                  style={styles.input}
+                />
+              </View>
+              <View style={[styles.field, styles.flex1]}>
+                <Text style={styles.label}>Max stalls</Text>
+                <EditingTextInput
+                  initialValue="3"
+                  onChangeText={setMaxStallIterations}
+                  keyboardType="number-pad"
+                  style={styles.input}
+                />
+              </View>
+            </View>
           </View>
         ) : null}
-
-        <View style={styles.twoCol}>
-          <View style={[styles.field, styles.flex1]}>
-            <Text style={styles.label}>Worker agent</Text>
-            <EditingTextInput
-              initialValue={initialAgent}
-              onChangeText={setWorkerAgent}
-              placeholder="Default (e.g. claude, codex/gpt-5.4)"
-              placeholderTextColor={styles.placeholder.color}
-              autoCapitalize="none"
-              autoCorrect={false}
-              style={[styles.input, styles.mono]}
-            />
-          </View>
-          <View style={[styles.field, styles.flex1]}>
-            <Text style={styles.label}>Verifier agent</Text>
-            <EditingTextInput
-              initialValue={initialAgent}
-              onChangeText={setVerifierAgent}
-              placeholder="Same as worker"
-              placeholderTextColor={styles.placeholder.color}
-              autoCapitalize="none"
-              autoCorrect={false}
-              style={[styles.input, styles.mono]}
-            />
-          </View>
-        </View>
-
-        <View style={styles.switchRow}>
-          <View style={styles.flex1}>
-            <Text style={styles.label}>Independent adversarial verifier</Text>
-            <Text style={styles.hint}>
-              Fresh agent with zero worker history audits the diff before approving.
-            </Text>
-          </View>
-          <Switch value={independentVerifier} onValueChange={setIndependentVerifier} />
-        </View>
-
-        <View style={styles.threeCol}>
-          <View style={[styles.field, styles.flex1]}>
-            <Text style={styles.label}>Max iterations</Text>
-            <EditingTextInput
-              initialValue="12"
-              onChangeText={setMaxIterations}
-              keyboardType="number-pad"
-              style={styles.input}
-            />
-          </View>
-          <View style={[styles.field, styles.flex1]}>
-            <Text style={styles.label}>Max minutes</Text>
-            <EditingTextInput
-              initialValue="120"
-              onChangeText={setMaxWallClockMin}
-              keyboardType="number-pad"
-              style={styles.input}
-            />
-          </View>
-          <View style={[styles.field, styles.flex1]}>
-            <Text style={styles.label}>Max stalls</Text>
-            <EditingTextInput
-              initialValue="3"
-              onChangeText={setMaxStallIterations}
-              keyboardType="number-pad"
-              style={styles.input}
-            />
-          </View>
-        </View>
-
-        <View style={styles.field}>
-          <Text style={styles.label}>Additional context (optional)</Text>
-          <EditingTextInput
-            initialValue=""
-            onChangeText={setContextNotes}
-            placeholder="Constraints, links, environment quirks, do-not-touch files..."
-            placeholderTextColor={styles.placeholder.color}
-            multiline
-            style={[styles.input, styles.textarea]}
-          />
-        </View>
 
         <View style={styles.actions}>
           <Button variant="ghost" onPress={onCancel} disabled={submitting}>
@@ -445,7 +481,7 @@ const styles = StyleSheet.create((theme) => ({
   content: {
     padding: { xs: theme.spacing[3], md: theme.spacing[6] },
     gap: theme.spacing[4],
-    maxWidth: 860,
+    maxWidth: 680,
     width: "100%",
     alignSelf: "center",
   },
@@ -488,7 +524,8 @@ const styles = StyleSheet.create((theme) => ({
     color: theme.colors.foreground,
     fontSize: theme.fontSize.sm,
   },
-  textarea: { minHeight: 84, textAlignVertical: "top" },
+  textarea: { minHeight: 88, textAlignVertical: "top" },
+  notesArea: { minHeight: 68, textAlignVertical: "top" },
   mono: { fontFamily: theme.fontFamily.mono },
   placeholder: { color: theme.colors.foregroundMuted },
   chipRow: { flexDirection: "row", flexWrap: "wrap", gap: theme.spacing[1.5] },
@@ -510,6 +547,24 @@ const styles = StyleSheet.create((theme) => ({
     fontWeight: theme.fontWeight.medium,
   },
   chipTextActive: { color: theme.colors.foreground },
+  advancedToggle: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[1.5],
+    paddingVertical: theme.spacing[1],
+    borderRadius: theme.borderRadius.md,
+  },
+  advancedLabel: {
+    color: theme.colors.foregroundMuted,
+    fontSize: theme.fontSize.sm,
+    fontWeight: theme.fontWeight.medium,
+  },
+  advancedBody: {
+    gap: theme.spacing[3],
+    paddingTop: theme.spacing[1],
+    borderTopWidth: theme.borderWidth[1],
+    borderTopColor: theme.colors.border,
+  },
   twoCol: { flexDirection: "row", gap: theme.spacing[3], flexWrap: "wrap" },
   threeCol: { flexDirection: "row", gap: theme.spacing[3], flexWrap: "wrap" },
   flex1: { flex: 1, minWidth: 160 },
@@ -524,6 +579,6 @@ const styles = StyleSheet.create((theme) => ({
     flexDirection: "row",
     justifyContent: "flex-end",
     gap: theme.spacing[2],
-    paddingTop: theme.spacing[2],
+    paddingTop: theme.spacing[1],
   },
 }));

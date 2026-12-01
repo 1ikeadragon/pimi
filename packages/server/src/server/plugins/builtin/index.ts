@@ -3,7 +3,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const builtinPlugins = [
-  "antigravity-provider",
   "autoresearch",
   "claude-usage-source",
   "codex-usage-source",

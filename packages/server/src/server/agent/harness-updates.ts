@@ -31,7 +31,7 @@ export interface HarnessInstallation {
   update: HarnessUpdatePlan | null;
 }
 
-type ProbedHarness = "claude" | "codex" | "copilot" | "omp" | "opencode" | "pi";
+type ProbedHarness = "antigravity" | "claude" | "codex" | "copilot" | "omp" | "opencode" | "pi";
 
 const npm = "https://registry.npmjs.org";
 const releases = {
@@ -42,7 +42,7 @@ const releases = {
   "opencode-v1": `${npm}/opencode-ai/latest`,
   "opencode-v2": "https://opencode.ai/update/api/latest/cli/npm",
   pi: `${npm}/@earendil-works%2fpi-coding-agent/latest`,
-} satisfies Record<Exclude<ProviderHarnessUpdateChannel, "codex-app">, string>;
+} satisfies Record<Exclude<ProviderHarnessUpdateChannel, "codex-app" | "antigravity">, string>;
 
 const PROBE_TIMEOUT_MS = 5_000;
 const RELEASE_TIMEOUT_MS = 5_000;
@@ -51,6 +51,7 @@ const RELEASE_RETRY_MS = 60_000;
 const MAX_RELEASE_BYTES = 64 * 1024;
 
 const outputPatterns: Record<ProbedHarness, RegExp> = {
+  antigravity: /^(?:(?:agy|antigravity)\s+)?(\d+\.\d+\.\d+(?:[-+][^\s]+)?)$/im,
   claude: /^([^\s]+)\s+\(Claude Code\)$/im,
   codex: /^codex(?:-cli)?\s+([^\s]+)$/im,
   copilot: /^(?:(?:GitHub )?Copilot(?: CLI)?\s+)?([^\s]+)$/im,
@@ -60,6 +61,7 @@ const outputPatterns: Record<ProbedHarness, RegExp> = {
 };
 
 const probeEnv = {
+  antigravity: {},
   claude: { DISABLE_AUTOUPDATER: "1", DISABLE_UPDATES: "1", FORCE_AUTOUPDATE_PLUGINS: undefined },
   codex: {},
   copilot: { COPILOT_AUTO_UPDATE: "false" },
@@ -78,7 +80,8 @@ export async function probeHarnessInstallation(
   const commandName = basename(launch.command)
     .replace(/\.(?:exe|cmd|bat)$/i, "")
     .toLowerCase();
-  if (commandName !== harness || (launch.source === "override" && launch.args.length > 0)) {
+  const expectedBinary = typeof defaultBinary === "string" ? defaultBinary : harness;
+  if (commandName !== expectedBinary || (launch.source === "override" && launch.args.length > 0)) {
     return null;
   }
   const fallback = typeof defaultBinary === "string" ? undefined : defaultBinary;
@@ -112,6 +115,12 @@ export async function probeHarnessInstallation(
 const updateSources: Partial<
   Record<ProviderHarnessUpdateChannel, { npm?: string; self?: { args: string[]; at: RegExp } }>
 > = {
+  antigravity: {
+    self: {
+      args: ["update"],
+      at: /[\\/]\.local[\\/]bin[\\/]agy|[\\/]antigravity/i,
+    },
+  },
   "claude-stable": {
     npm: "@anthropic-ai/claude-code",
     self: {
@@ -230,12 +239,13 @@ async function installationChannel(
   executable: string,
 ): Promise<ProviderHarnessUpdateChannel | null> {
   switch (harness) {
-    case "claude":
-      return "claude-stable";
+    case "antigravity":
     case "copilot":
     case "omp":
     case "pi":
       return harness;
+    case "claude":
+      return "claude-stable";
     case "codex": {
       const path = await realpath(executable).catch(() => executable);
       return /\.app[\\/]Contents[\\/]/i.test(path) || /[\\/]WindowsApps[\\/]/i.test(path)
@@ -318,8 +328,8 @@ export class HarnessUpdateCatalog {
     const update = installation.update
       ? { method: installation.update.method, command: displayCommand(installation.update) }
       : null;
-    if (channel === "codex-app") {
-      return { ...common, update: null, latestVersion: null, status: "managed" };
+    if (channel === "codex-app" || channel === "antigravity") {
+      return { ...common, update, latestVersion: null, status: "managed" };
     }
     const latestVersion = await this.release(channel, force);
     const releaseLine = channel.startsWith("opencode-") ? installedVersion.split(".")[0] : null;

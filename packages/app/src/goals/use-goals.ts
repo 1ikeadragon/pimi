@@ -7,6 +7,7 @@ import type {
   GoalSummary,
 } from "@pimi/protocol/goal/types";
 import { useFetchQuery } from "@/data/query";
+import { isActiveGoalStatus } from "@/goals/goal-status";
 import { useHostRuntimeConnectionStatuses, useHosts } from "@/runtime/host-runtime";
 import { useSessionStore } from "@/stores/session-store";
 
@@ -113,6 +114,29 @@ export function useGoals() {
     onlineHosts,
     refetch: query.refetch,
   };
+}
+
+function normalizeGoalPath(value: string | null | undefined): string {
+  return (value ?? "").replace(/\/+$/, "");
+}
+
+/** Returns the active Goal Mode run for a workspace directory on a host, if any. */
+export function useWorkspaceActiveGoal(
+  serverId: string | null | undefined,
+  directory: string | null | undefined,
+): AggregatedGoal | null {
+  const { goals } = useGoals();
+  return useMemo(() => {
+    const dir = normalizeGoalPath(directory);
+    if (!serverId || !dir) return null;
+    for (const goal of goals) {
+      if (goal.serverId !== serverId || !isActiveGoalStatus(goal.status)) continue;
+      if (normalizeGoalPath(goal.cwd) === dir || normalizeGoalPath(goal.workDir) === dir) {
+        return goal;
+      }
+    }
+    return null;
+  }, [directory, goals, serverId]);
 }
 
 export function useGoalDetail(serverId: string | undefined, goalId: string | undefined) {

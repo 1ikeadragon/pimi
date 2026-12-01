@@ -111,7 +111,8 @@ import { derivePendingPermissionKey, normalizeAgentSnapshot } from "@/utils/agen
 import type { WorkspaceFileOpenRequest } from "@/workspace/file-open";
 import { buildDraftAgentSetup, type ClientSlashCommand } from "@/client-slash-commands";
 import { openBrowserFromSlashCommand } from "@/desktop/browser/open-url";
-import { openPimiGoals, pushNewPimiGoal } from "@/navigation/pimi-goals";
+import { ChatGoalBar } from "@/goals/chat-goal-bar";
+import { GoalQuickModal } from "@/goals/goal-quick-modal";
 import { useNextPrompt } from "@/prompts/use-next-prompt";
 
 interface ChatAgentStateShape {
@@ -1686,6 +1687,21 @@ function ActiveAgentComposer({
     [isCompactFormFactor, openInSidePane, serverId, workspaceId],
   );
 
+  const [goalModal, setGoalModal] = useState<{
+    visible: boolean;
+    initialObjective: string;
+    cwd: string;
+    agentSpec?: string;
+  }>({ visible: false, initialObjective: "", cwd: "" });
+
+  const currentAgentCwd = useSessionStore(
+    (state) => resolveChatAgentFromSession(state, serverId, agentId)?.cwd,
+  );
+
+  const handleCloseGoalModal = useCallback(() => {
+    setGoalModal((prev) => ({ ...prev, visible: false }));
+  }, []);
+
   const handleClientSlashCommand = useCallback(
     async (command: ClientSlashCommand, args: string) => {
       if (command.kind === "open-goal") {
@@ -1694,16 +1710,12 @@ function ActiveAgentComposer({
         if (current) {
           agentSpec = current.model ? `${current.provider}/${current.model}` : current.provider;
         }
-        if (args.trim()) {
-          pushNewPimiGoal({
-            serverId,
-            objective: args.trim(),
-            cwd: current?.cwd,
-            agent: agentSpec,
-          });
-        } else {
-          openPimiGoals({ serverId });
-        }
+        setGoalModal({
+          visible: true,
+          initialObjective: args.trim(),
+          cwd: current?.cwd ?? "",
+          agentSpec,
+        });
         return;
       }
       if (command.kind === "open-browser" || command.kind === "annotate-page") {
@@ -1755,7 +1767,16 @@ function ActiveAgentComposer({
 
   return (
     <View style={animatedStaticStyles.inputAreaWrapper} onLayout={onInputAreaLayout}>
+      <ChatGoalBar serverId={serverId} cwd={currentAgentCwd} />
       <VaultRequestSlot serverId={serverId} agentId={agentId} />
+      <GoalQuickModal
+        visible={goalModal.visible}
+        serverId={serverId}
+        cwd={goalModal.cwd}
+        agentSpec={goalModal.agentSpec}
+        initialObjective={goalModal.initialObjective}
+        onClose={handleCloseGoalModal}
+      />
       <Composer
         agentId={agentId}
         serverId={serverId}
