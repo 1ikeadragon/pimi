@@ -12,11 +12,11 @@ Input: the user's request, this conversation, and any arguments.
 
 ## 1. Pick two members
 
-Read the **pimi** skill. Call `list_profiles` and read each profile's `notes` before you create any agent.
+Read the **pimi** skill. Load the `profiles` group with `pimi_tools({ group: "profiles" })` and call `list_profiles` via `call_pimi_tool`, reading each profile's `notes` before you create any agent.
 
 - The user named profiles or providers: use those.
 - Otherwise pick one profile whose `notes` match planning, research, or finding a root cause, and a second profile on a different provider. Prefer profiles that run a provider's strongest model.
-- Fewer than two profiles match: pick the missing member with `list_providers` and `list_models`, and tell the user.
+- Fewer than two profiles match: pick the missing member with `list_providers` and `list_models` (via `call_pimi_tool`), and tell the user.
 
 Pass each profile's id or name as `profile` to `create_agent`.
 

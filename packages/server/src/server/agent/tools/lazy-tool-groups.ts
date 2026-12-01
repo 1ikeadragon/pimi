@@ -159,13 +159,83 @@ function describe(tools: PimiToolDefinition[]): PimiToolResult {
 }
 
 const LoaderInput = z.object({
-  group: z.string().optional(),
-  tools: z.array(z.string()).optional(),
+  group: z.string().trim().min(1).optional(),
+  tools: z.array(z.string().trim().min(1)).optional(),
 });
+
+function normalizeToolName(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.startsWith("mcp__pimi__")) return trimmed.slice("mcp__pimi__".length);
+  if (trimmed.startsWith("pimi:")) return trimmed.slice("pimi:".length);
+  if (trimmed.startsWith("pimi/")) return trimmed.slice("pimi/".length);
+  return trimmed;
+}
+
+function resolveGroupName(requested: string, groupNames: readonly string[]): string | undefined {
+  const lower = requested.trim().toLowerCase();
+  const exact = groupNames.find((name) => name.toLowerCase() === lower);
+  if (exact) return exact;
+  // Tolerate singular/plural mismatches like "goal" -> "goals" or "task" -> "tasks".
+  const plural = groupNames.find((name) => name.toLowerCase() === `${lower}s`);
+  if (plural) return plural;
+  if (lower.endsWith("s")) {
+    const singular = groupNames.find((name) => name.toLowerCase() === lower.slice(0, -1));
+    if (singular) return singular;
+  }
+  return undefined;
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function parseRawArguments(rawArgs: unknown): Record<string, unknown> {
+  if (typeof rawArgs === "string") {
+    const trimmed = rawArgs.trim();
+    if (!trimmed) return {};
+    try {
+      const parsed: unknown = JSON.parse(trimmed);
+      if (isPlainRecord(parsed)) return parsed;
+    } catch {
+      // Fall through to clear error below.
+    }
+    throw new Error(
+      'call_pimi_tool "arguments" must be a JSON object matching the target tool schema.',
+    );
+  }
+  if (!isPlainRecord(rawArgs)) {
+    throw new Error(
+      'call_pimi_tool "arguments" must be a JSON object matching the target tool schema.',
+    );
+  }
+  return rawArgs;
+}
+
+function normalizeCallArguments(input: unknown): { name: string; args: Record<string, unknown> } {
+  if (!isPlainRecord(input)) {
+    throw new Error("call_pimi_tool expects an object with { name, arguments? }.");
+  }
+  const rawName = input.name;
+  if (typeof rawName !== "string" || !rawName.trim()) {
+    throw new Error('call_pimi_tool requires a non-empty string "name".');
+  }
+  const name = normalizeToolName(rawName);
+  const rawArgs = input.arguments !== undefined ? input.arguments : input.args;
+  if (rawArgs !== undefined) {
+    return { name, args: parseRawArguments(rawArgs) };
+  }
+  // If the caller placed tool parameters directly at top level alongside `name`, forward them.
+  const forwarded: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(input)) {
+    if (key === "name" || key === "arguments" || key === "args") continue;
+    forwarded[key] = value;
+  }
+  return { name, args: forwarded };
+}
 
 export function createLazyLoaderTools(
   groups: Map<string, PimiToolDefinition[]>,
-  listedNames: ReadonlySet<string>,
+  listedTools: readonly PimiToolDefinition[],
   execute: (name: string, args: unknown, signal?: AbortSignal) => Promise<PimiToolResult>,
 ): PimiToolDefinition[] {
   if (groups.size === 0) return [];
@@ -174,23 +244,46 @@ export function createLazyLoaderTools(
   for (const members of groups.values()) {
     for (const tool of members) byName.set(tool.name, tool);
   }
+  const allByName = new Map<string, PimiToolDefinition>(byName);
+  for (const tool of listedTools) allByName.set(tool.name, tool);
   return [
     {
       name: LOADER_TOOL_NAME,
       title: "Load Pimi tools",
-      description: `More Pimi tools exist beyond the ones listed. Call this with a group to get each tool's description and input schema, or with tools to get only the ones you name, then run one with ${CALL_TOOL_NAME}. Groups: ${groupNames.join(", ")}. Call with no arguments to list the tool names in every group.`,
+      description: `More Pimi tools exist beyond the ones listed. Call this with a group to get each tool's description and input schema, or with tools to get only the ones you name, then run one with ${CALL_TOOL_NAME}. Available groups in this session: ${groupNames.join(", ")}. Call with no arguments to list the tool names in every group.`,
       inputSchema: {
-        group: z.enum(groupNames as [string, ...string[]]).optional(),
-        tools: z.array(z.string()).optional(),
+        group: z
+          .string()
+          .optional()
+          .describe(`Group to inspect. Available in this session: ${groupNames.join(", ")}.`),
+        tools: z
+          .array(z.string())
+          .optional()
+          .describe("Specific Pimi tool names to inspect, e.g. ['list_models', 'list_profiles']."),
       },
       handler: async (input) => {
-        const { group, tools } = LoaderInput.parse(input);
+        const parsed = LoaderInput.safeParse(input ?? {});
+        if (!parsed.success) {
+          return {
+            ...textResult(
+              `Invalid pimi_tools input: pass optional group (${groupNames.join(", ")}) or tools (array of tool names), or no arguments to list all groups.`,
+            ),
+            isError: true,
+          };
+        }
+        const { group, tools } = parsed.data;
         if (tools?.length) {
-          const unknown = tools.filter((name) => !byName.has(name));
+          const resolvedNames = tools.map(normalizeToolName);
+          const unknown = resolvedNames.filter((name) => !allByName.has(name));
           if (unknown.length) {
-            return { ...textResult(`Unknown tools: ${unknown.join(", ")}`), isError: true };
+            return {
+              ...textResult(
+                `Unknown tools: ${unknown.join(", ")}. Call ${LOADER_TOOL_NAME} with no arguments to list every available tool in this session.`,
+              ),
+              isError: true,
+            };
           }
-          return describe(tools.map((name) => byName.get(name)!));
+          return describe(resolvedNames.map((name) => allByName.get(name)!));
         }
         if (!group) {
           return textResult(
@@ -199,29 +292,49 @@ export function createLazyLoaderTools(
             ),
           );
         }
-        const members = groups.get(group);
-        if (!members) return { ...textResult(`Unknown group: ${group}`), isError: true };
-        return describe(members);
+        const matchedGroup = resolveGroupName(group, groupNames);
+        if (!matchedGroup) {
+          return {
+            ...textResult(
+              `Group "${group}" is not available in this session. Available groups: ${groupNames.join(", ")}.`,
+            ),
+            isError: true,
+          };
+        }
+        return describe(groups.get(matchedGroup)!);
       },
     },
     {
       name: CALL_TOOL_NAME,
       title: "Call a Pimi tool",
-      description: `Run a Pimi tool loaded with ${LOADER_TOOL_NAME}. Pass its name and arguments exactly as its schema describes.`,
-      inputSchema: { name: z.string(), arguments: z.record(z.string(), z.unknown()).optional() },
+      description: `Run a Pimi tool loaded with ${LOADER_TOOL_NAME}. Pass its bare name (for example "list_models") and arguments as a JSON object matching its schema.`,
+      inputSchema: {
+        name: z.string().describe("Bare Pimi tool name from pimi_tools, e.g. list_models."),
+        arguments: z
+          .record(z.string(), z.unknown())
+          .optional()
+          .describe("JSON object of arguments matching the tool's inputSchema."),
+      },
       handler: async (input, context) => {
-        const { name, arguments: args } = z
-          .object({ name: z.string(), arguments: z.record(z.string(), z.unknown()).optional() })
-          .parse(input);
-        if (!byName.has(name) && !listedNames.has(name)) {
+        let name: string;
+        let args: Record<string, unknown>;
+        try {
+          ({ name, args } = normalizeCallArguments(input));
+        } catch (error) {
+          return {
+            ...textResult(error instanceof Error ? error.message : String(error)),
+            isError: true,
+          };
+        }
+        if (!allByName.has(name)) {
           return {
             ...textResult(
-              `${name} is not a loadable Pimi tool. Call ${LOADER_TOOL_NAME} to list them.`,
+              `${name} is not an available Pimi tool in this session. Call ${LOADER_TOOL_NAME} with no arguments to list available tools.`,
             ),
             isError: true,
           };
         }
-        return execute(name, args ?? {}, context.signal);
+        return execute(name, args, context.signal);
       },
     },
   ];
@@ -238,7 +351,7 @@ export function lazyPimiToolCatalog(
 ): PimiToolCatalog {
   const { listed, groups } = splitToolsForLazyLoading(catalog.tools.values(), listing);
   const loaderTools = new Map(
-    createLazyLoaderTools(groups, new Set(listed.map((tool) => tool.name)), (name, args, signal) =>
+    createLazyLoaderTools(groups, listed, (name, args, signal) =>
       catalog.executeTool(name, args, { signal }),
     ).map((tool) => [tool.name, tool]),
   );

@@ -5,6 +5,8 @@ description: Pimi tool and CLI reference for hosts, projects, chats, scripts, te
 
 Pimi manages coding agents and terminals through a daemon. Use the Pimi MCP tools in an agent session, or the bundled `pimi` CLI from a shell.
 
+> **Lazy-loaded tools:** Only core tools (`create_agent`, `delegate`, `send_agent_prompt`, `list_agents`, `get_agent_status`, `cancel_agent`, `list_providers`, `list_chats`, `create_chat`, `list_projects`, `recall_project_memory`, `recall_global_memory`, `create_pimi_task`, `suggest_pimi_review`, `browser_show`) are listed directly in every session. For any other Pimi tool below (such as `list_profiles`, `list_models`, `inspect_provider`, `list_hosts`, `get_agent_activity`, `list_terminals`, `list_scripts`, `create_heartbeat`, `create_automation`, `browser_*`, etc.), inspect its group with `pimi_tools` first and invoke it through `call_pimi_tool`.
+
 ## Connected hosts
 
 `list_hosts` returns the calling daemon (`self`) and its registered destinations (`hosts`). Labels are display names; tool calls take the `serverId`.

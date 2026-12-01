@@ -34,20 +34,29 @@ interface RegisterProjectMemoryToolsOptions {
   ) => void;
   memory: ProjectMemory;
   resolveProjectId: () => Promise<string>;
+  assertGlobalAllowed?: () => void;
 }
 
 export function registerProjectMemoryTools({
   registerTool,
   memory,
   resolveProjectId,
+  assertGlobalAllowed,
 }: RegisterProjectMemoryToolsOptions): void {
   for (const scope of ["project", "global"] as const) {
     const global = scope === "global";
     const recall = global ? RECALL_GLOBAL_MEMORY_TOOL : RECALL_PROJECT_MEMORY_TOOL;
     const audience = global ? "all projects on this host" : "this project and its worktrees";
     const resolveScope = async () => {
-      const projectId = await resolveProjectId();
-      return global ? null : projectId;
+      if (global) {
+        if (assertGlobalAllowed) {
+          assertGlobalAllowed();
+        } else {
+          await resolveProjectId();
+        }
+        return null;
+      }
+      return resolveProjectId();
     };
     registerTool(
       recall,

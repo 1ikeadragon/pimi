@@ -18,6 +18,7 @@ import { ensureValidJson } from "../../json-utils.js";
 import { LabelError, type LabelService } from "../../labels/service.js";
 import { TaskError, type TaskService } from "../../task/service.js";
 import {
+  formatZodError,
   PimiToolInputError,
   type PimiToolConfig,
   type PimiToolExecutionContext,
@@ -39,23 +40,27 @@ const id = z.uuid().describe("Task ID.");
 const labelNames = z.array(z.string().trim().min(1).max(100)).max(20);
 const agentIds = z.array(z.string().min(1).max(256)).max(10);
 
+const pullRequestUrlSchema = z
+  .string()
+  .trim()
+  .url()
+  .max(500)
+  .nullable()
+  .optional()
+  .describe(
+    "URL of the pull request that delivers this task; null clears it. Pimi already shows the PR of a linked chat's branch, so set this only for a PR from elsewhere.",
+  );
+
 const CreateInput = z.strictObject({
   title: TaskTitleSchema,
   description: TaskDescriptionSchema.optional().describe(
     "Leave out to have Pimi write one from this chat.",
   ),
   status: TaskStatusSchema.optional(),
-  pullRequestUrl: z
-    .string()
-    .trim()
-    .url()
-    .max(500)
-    .nullable()
+  pullRequestUrl: pullRequestUrlSchema,
+  labels: labelNames
     .optional()
-    .describe(
-      "URL of the pull request that delivers this task; null clears it. Pimi already shows the PR of a linked chat's branch, so set this only for a PR from elsewhere.",
-    ),
-  labels: labelNames.optional().describe("Existing label names from list_pimi_labels."),
+    .describe("Existing label names from list_pimi_labels (in the tasks tool group)."),
   agentIds: agentIds.optional().describe("Agent IDs of other chats to link to the task."),
 });
 const ListInput = z.strictObject({
@@ -70,6 +75,7 @@ const UpdateInput = z.strictObject({
   title: TaskTitleSchema.optional(),
   description: TaskDescriptionSchema.optional(),
   status: TaskStatusSchema.optional(),
+  pullRequestUrl: pullRequestUrlSchema,
   labels: labelNames
     .optional()
     .describe("The complete desired label-name list; [] removes all labels."),
@@ -172,7 +178,7 @@ export function registerPimiTaskTools(options: {
       const found = catalog.find((label) => labelNameKey(label.name) === labelNameKey(name));
       if (!found) {
         throw new PimiToolInputError(
-          `No label named "${name}". Existing labels: ${catalog.map((label) => label.name).join(", ") || "none"}. Create one with create_pimi_label.`,
+          `No label named "${name}". Existing labels: ${catalog.map((label) => label.name).join(", ") || "none"}. Create one via pimi_tools({ group: "tasks" }) + call_pimi_tool("create_pimi_label", ...).`,
         );
       }
       return found.id;
@@ -183,6 +189,9 @@ export function registerPimiTaskTools(options: {
     try {
       return await run();
     } catch (error) {
+      if (error instanceof z.ZodError) {
+        throw new PimiToolInputError(formatZodError(error), error.issues);
+      }
       if (error instanceof TaskError || error instanceof LabelError) {
         throw new PimiToolInputError(error.message);
       }
@@ -194,7 +203,7 @@ export function registerPimiTaskTools(options: {
     PimiTaskTool.create,
     {
       title: "Add a Pimi task",
-      description: `Add a to-do task to the user's Tasks list when they ask to create, track, or remember one. The current chat is linked to it. Leave description out and Pimi writes it from the chat. Titles are at most 100 characters and descriptions at most ${TASK_DESCRIPTION_MAX_LENGTH}. If this chat already has an open task with the same title, returns that one with created false. Use update_pimi_task to change a task.`,
+      description: `Add a to-do task to the user's Tasks list when they ask to create, track, or remember one. The current chat is linked to it. Leave description out and Pimi writes it from the chat. Titles are at most 100 characters and descriptions at most ${TASK_DESCRIPTION_MAX_LENGTH}. If this chat already has an open task with the same title, returns that one with created false. To list, read, update, or label tasks, load the tasks group with pimi_tools and run them via call_pimi_tool.`,
       inputSchema: CreateInput,
     },
     (input) =>
@@ -219,7 +228,11 @@ export function registerPimiTaskTools(options: {
           links,
           createdBy: options.askPimi ? "ask-pimi" : "agent",
         });
-        return json({ task: present(result.task), created: result.created });
+        const task =
+          fields.pullRequestUrl !== undefined
+            ? await tasks.update(result.task.id, { pullRequestUrl: fields.pullRequestUrl })
+            : result.task;
+        return json({ task: present(task), created: result.created });
       }),
   );
   options.registerTool(

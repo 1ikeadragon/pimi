@@ -10,11 +10,11 @@ Create a subagent that takes over the task, then report its result in this chat.
 
 ## 1. Pick who gets the work
 
-Read the **pimi** skill. Call `list_profiles` and read each profile's `notes`.
+Read the **pimi** skill. Load the `profiles` group with `pimi_tools({ group: "profiles" })` and call `list_profiles` via `call_pimi_tool`, reading each profile's `notes`.
 
 - The user named a profile, provider, or model: use it.
 - Otherwise use the profile whose `notes` match the task, and pass it as `profile` to `create_agent`.
-- No profile matches: pick a provider and model with `list_providers` and `list_models`.
+- No profile matches: pick a provider and model with `list_providers` and `list_models` (via `call_pimi_tool`).
 
 The subagent runs in this chat unless the user asks for another place. If the user asks for a worktree, or several agents will edit the same repository at once, first call `create_chat` with `isolation: "worktree"` and pass the returned `chatId` to `create_agent`.
 

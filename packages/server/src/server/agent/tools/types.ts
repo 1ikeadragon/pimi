@@ -1,6 +1,14 @@
 import type { z } from "zod";
 import type { ProviderPimiToolsPolicy } from "@pimi/protocol/provider-config";
 
+export function formatZodError(error: z.ZodError): string {
+  const details = error.issues.map((issue) => {
+    const path = issue.path.length > 0 ? issue.path.map(String).join(".") : "input";
+    return `${path}: ${issue.message}`;
+  });
+  return `Invalid tool input — ${details.join("; ")}`;
+}
+
 export class PimiToolInputError extends Error {
   readonly status = 400;
 
