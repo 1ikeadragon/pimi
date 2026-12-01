@@ -2,6 +2,14 @@
 
 [Upstream release history and contributor credits](https://github.com/1ikeadragon/pimi/blob/9eb9f9e9fe879845e4c398b066ef03a60ecc74d9/CHANGELOG.md#0153---2026-11-06)
 
+## 0.17.85 - 2026-12-01
+
+- Autoresearch researcher and executor agents can inspect any candidate's metric trajectories, output samples, full metrics and params, checkpoints, git diff, and evaluator logs via `autoresearch_inspect_candidate`.
+- Autoresearch adds `autoresearch_steer` and a Steer dialog (plus Set as best on candidates) to send pinned user guidance to the researcher, override the current best, or adjust generations, concurrency, timeouts, and budgets without restarting a run.
+- Autoresearch separates evaluation concurrency (`evalParallelism`, default `1`) from coding parallelism and exports `PIMI_SLOT`, `PIMI_REPO`, `PIMI_PARENT_ARTIFACTS`, `PIMI_RUN_ID`, `PIMI_CANDIDATE_ID`, `PIMI_PARENT_ID`, `PIMI_GENERATION`, and `PIMI_ATTEMPT` to evaluators.
+- Autoresearch adds zero-copy `sharedPaths` symlinks (for datasets, model weights, and virtual environments), hard metric `constraints`, `retryScored` (default off so clean negative results do not burn extra attempts), `--no-verify` candidate commits, `abandon` on `autoresearch_report`, finalizing any evaluated candidate, and a built-in `pimi-autoresearch` skill.
+- Autoresearch fixes the noise rule to `max(current best stdev, candidate stdev)`, preserves diagnostics on failed or `valid: false` evaluations (allowing omitted `objective`), streams `stderr` and `\r` progress lines (`tqdm`) into live status, raises sample/progress caps for long reasoning traces, and defaults `repeats` to `1`, `timeoutSec` to `3600`, and `autoresearch_start` agents to the caller's provider.
+
 ## 0.17.84 - 2026-12-01
 
 - Autoresearch ships built in. Give it a repository, a goal and an evaluator command; researcher and executor agents propose and try changes, and only candidates that beat the incumbent beyond noise are kept.

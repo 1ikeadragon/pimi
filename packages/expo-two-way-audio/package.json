@@ -1,6 +1,6 @@
 {
   "name": "@pimi/expo-two-way-audio",
-  "version": "0.17.84",
+  "version": "0.17.85",
   "private": true,
   "description": "Native module for two way audio streaming",
   "keywords": [
