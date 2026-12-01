@@ -2,6 +2,10 @@
 
 [Upstream release history and contributor credits](https://github.com/1ikeadragon/pimi/blob/9eb9f9e9fe879845e4c398b066ef03a60ecc74d9/CHANGELOG.md#0153---2026-11-06)
 
+## 0.17.86 - 2026-12-01
+
+- Fix the built-in Autoresearch plugin failing to load in packaged desktop and Linux daemon builds due to a type-only `@pimi/client` import outside the plugin SDK boundary.
+
 ## 0.17.85 - 2026-12-01
 
 - Autoresearch researcher and executor agents can inspect any candidate's metric trajectories, output samples, full metrics and params, checkpoints, git diff, and evaluator logs via `autoresearch_inspect_candidate`.
