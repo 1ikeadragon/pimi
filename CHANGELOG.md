@@ -2,6 +2,12 @@
 
 [Upstream release history and contributor credits](https://github.com/1ikeadragon/pimi/blob/9eb9f9e9fe879845e4c398b066ef03a60ecc74d9/CHANGELOG.md#0153---2026-11-06)
 
+## 0.17.84 - 2026-12-01
+
+- Autoresearch ships built in. Give it a repository, a goal and an evaluator command; researcher and executor agents propose and try changes, and only candidates that beat the incumbent beyond noise are kept.
+- Evaluators can stream progress while they run: steps, metrics, samples and checkpoints. The run screen shows a live step bar with time left and metric sparklines, step curves against the parent and the incumbent, samples side by side across candidates, checkpoints, a params diff, a decision tree with verdicts and a sortable candidates table.
+- Plugins can use `FlowGraph` and `DataTable` from the UI kit.
+
 ## 0.17.83 - 2026-11-30
 
 - The thinking preview under a running step no longer garbles: letters are no longer half covered, and the newest words stay in view on desktop.
