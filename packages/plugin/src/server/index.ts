@@ -36,5 +36,6 @@ export type {
 
 export { spawnProcess, execCommand, terminateProcess } from "./process.js";
 
+export type { PimiApi } from "@pimi/client";
 export { defineAgentTool } from "./agent-tools.js";
 export type { AgentToolDefinition, AgentToolResult, AgentToolContext } from "./agent-tools.js";

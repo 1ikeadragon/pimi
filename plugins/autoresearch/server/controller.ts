@@ -1,6 +1,6 @@
 import { cp, lstat, mkdir, rm, symlink } from "node:fs/promises";
 import path from "node:path";
-import type { PimiApi } from "@pimi/client";
+import type { PimiApi } from "@pimi/plugin/server";
 import {
   BASELINE_ID,
   type Attempt,
