@@ -154,6 +154,7 @@ import type { AttackService } from "../../attack/service.js";
 import { registerAttackTools } from "./attack-tools.js";
 import { registerDelegateTool } from "./crew-delegate.js";
 import {
+  formatZodError,
   PimiToolInputError,
   type PimiToolCatalog,
   type PimiToolConfig,
@@ -436,9 +437,14 @@ function addCronIssue(input: { cron?: string; timezone?: string }, context: z.Re
 function parseToolArguments<T>(schema: z.ZodType<T>, input: unknown): T {
   const result = schema.safeParse(input);
   if (!result.success) {
-    throw new PimiToolInputError(result.error.message, result.error.issues);
+    throw new PimiToolInputError(formatZodError(result.error), result.error.issues);
   }
   return result.data;
+}
+
+function clampShortTitle(raw: string): string {
+  const normalized = raw.replace(/\s+/g, " ").trim();
+  return normalized.length > 60 ? normalized.slice(0, 60).trimEnd() : normalized;
 }
 
 function addDurationIssue(value: string, context: z.RefinementCtx): void {
@@ -739,7 +745,7 @@ function createToolCatalog(
         : z.object(inputSchema as z.ZodRawShape).passthrough();
     const result = await schema.safeParseAsync(input);
     if (!result.success) {
-      throw new PimiToolInputError(result.error.message, result.error.issues);
+      throw new PimiToolInputError(formatZodError(result.error), result.error.issues);
     }
     return result.data;
   };
@@ -849,7 +855,9 @@ function createToolCatalog(
           .string()
           .min(1)
           .optional()
-          .describe("Server ID from list_hosts; omit for this host."),
+          .describe(
+            "Server ID from list_hosts (in the chats group via pimi_tools); omit for this host.",
+          ),
       };
       config = {
         ...config,
@@ -1221,8 +1229,8 @@ function createToolCatalog(
       .string()
       .trim()
       .min(1, "Title is required")
-      .max(60, "Title must be 60 characters or fewer")
-      .describe("Short title (<= 60 chars) for the agent's focus."),
+      .max(200, "Title must be 200 characters or fewer")
+      .describe("Short title (<= 60 chars; longer titles are truncated) for the agent's focus."),
     provider: ProviderOrProviderModelInputSchema.describe(
       "Provider/model, for example codex/gpt-5.4, or a provider alone for its default model.",
     ),
@@ -1232,7 +1240,7 @@ function createToolCatalog(
       .min(1)
       .optional()
       .describe(
-        "Profile id or name from list_profiles. Its instructions become the agent's system prompt. Its provider and model apply when you omit provider; its mode, thinking, and features apply only on its own provider and only where settings leaves them out.",
+        "Profile id or name from list_profiles (in the profiles group via pimi_tools). Its instructions become the agent's system prompt. Its provider and model apply when you omit provider; its mode, thinking, and features apply only on its own provider and only where settings leaves them out.",
       ),
     settings: CreateAgentSettingsInputSchema.optional().describe("Initial runtime settings."),
     initialPrompt: z
@@ -1260,10 +1268,10 @@ function createToolCatalog(
   const agentToAgentInputSchema = {
     ...canonicalCreateAgentFields,
     inheritContext: z
-      .literal(true)
+      .boolean()
       .optional()
       .describe(
-        "Attach the current chat as reference for a handoff or another agent's contribution. Same host only. initialPrompt defines the assignment; history may be shortened.",
+        "Set true to attach the current chat as reference for a handoff or another agent's contribution. Same host only. initialPrompt defines the assignment; history may be shortened.",
       ),
     notifyOnFinish: z
       .boolean()
@@ -1464,15 +1472,25 @@ function createToolCatalog(
   );
 
   if (scope === "agent" && options.projectMemory) {
+    const assertMemoryCallerAllowed = () => {
+      const mcp = daemonConfigStore?.get().mcp;
+      if (mcp?.enabled === false || mcp?.injectIntoAgents === false) {
+        throw new PimiToolInputError("Project memory requires agent tools to be enabled.");
+      }
+      const caller = resolveCallerAgent();
+      if (caller?.internal) {
+        throw new PimiToolInputError("Memory tools are not available to internal agents.");
+      }
+      return caller;
+    };
     registerProjectMemoryTools({
       registerTool,
       memory: options.projectMemory,
+      assertGlobalAllowed: () => {
+        assertMemoryCallerAllowed();
+      },
       resolveProjectId: async () => {
-        const mcp = daemonConfigStore?.get().mcp;
-        if (mcp?.enabled === false || mcp?.injectIntoAgents === false) {
-          throw new PimiToolInputError("Project memory requires agent tools to be enabled.");
-        }
-        const caller = resolveCallerAgent();
+        const caller = assertMemoryCallerAllowed();
         const workspace = caller?.workspaceId
           ? await options.workspaceRegistry?.get(caller.workspaceId)
           : null;
@@ -1480,7 +1498,7 @@ function createToolCatalog(
           workspace && !workspace.archivedAt
             ? await options.projectRegistry?.get(workspace.projectId)
             : null;
-        if (caller?.internal || !project || project.archivedAt) {
+        if (!project || project.archivedAt) {
           throw new PimiToolInputError(
             "Project memory requires an agent in an active project chat.",
           );
@@ -1592,7 +1610,7 @@ function createToolCatalog(
     provider?: string;
     profile?: string;
     settings?: z.infer<typeof CreateAgentSettingsInputSchema>;
-    inheritContext?: true;
+    inheritContext?: boolean;
   }
   interface ChatProject {
     projectId?: string;
@@ -1618,9 +1636,12 @@ function createToolCatalog(
   }
 
   async function prepareChatAgent(args: CreateChatArgs) {
-    const { initialPrompt, title } = args;
+    const { initialPrompt } = args;
     if (initialPrompt === undefined) return undefined;
-    if (!title) throw new PimiToolInputError("title is required with initialPrompt");
+    const derivedTitle = clampShortTitle(
+      args.title?.trim() || initialPrompt.split(/\r?\n/, 1)[0] || "New chat",
+    );
+    const title = derivedTitle || "New chat";
     if (callerAgentId && (await options.attackService?.runIdForAgent(callerAgentId))) {
       throw new PimiToolInputError("Use create_agent inside an Attack run.");
     }
@@ -1750,9 +1771,11 @@ function createToolCatalog(
           .string()
           .trim()
           .min(1)
-          .max(60)
+          .max(200)
           .optional()
-          .describe("Chat title. With initialPrompt it is the agent's title and is required."),
+          .describe(
+            "Chat title (<= 60 chars; longer titles are truncated). With initialPrompt, derived from initialPrompt if omitted.",
+          ),
         background: z
           .boolean()
           .optional()
@@ -1794,9 +1817,7 @@ function createToolCatalog(
           .trim()
           .min(1)
           .optional()
-          .describe(
-            "First task for an agent that starts in the new chat. Omit for an empty chat. Needs title.",
-          ),
+          .describe("First task for an agent that starts in the new chat. Omit for an empty chat."),
         provider: ProviderOrProviderModelInputSchema.optional().describe(
           "With initialPrompt: provider/model, for example codex/gpt-5.4, or a provider alone for its default model. Omit for the profile's provider and model, or your own without one.",
         ),
@@ -1804,16 +1825,18 @@ function createToolCatalog(
           .string()
           .min(1)
           .optional()
-          .describe("With initialPrompt: profile id or name from list_profiles."),
+          .describe(
+            "With initialPrompt: profile id or name from list_profiles (in the profiles group via pimi_tools).",
+          ),
         settings: CreateAgentSettingsInputSchema.optional().describe(
           "With initialPrompt: initial runtime settings.",
         ),
         ...onlyForAgents(scope, {
           inheritContext: z
-            .literal(true)
+            .boolean()
             .optional()
             .describe(
-              "With initialPrompt: attach the current chat as reference. Same host only; history may be shortened.",
+              "With initialPrompt: set true to attach the current chat as reference. Same host only; history may be shortened.",
             ),
         }),
       },
@@ -1840,7 +1863,7 @@ function createToolCatalog(
       const agentStart = await prepareChatAgent(args);
       // A chat with its own agent does not inherit the caller's visibility either.
       const intent = starts ? { background: false } : workspaceBackgroundIntent(args.background);
-      const recordTitle = args.title;
+      const recordTitle = args.title ? clampShortTitle(args.title) : agentStart?.title;
       const workspace =
         args.isolation === "local"
           ? await provisionLocalChat(args, project, recordTitle, intent)
@@ -1978,8 +2001,8 @@ function createToolCatalog(
       title: "Create agent",
       description:
         scope === "agent"
-          ? "Starts a worker for this chat. When the user asks to open or start a new chat, call create_chat with initialPrompt instead. Creates an agent in your chat as your subagent; the user sees it as a card in this chat. initialPrompt must state the whole task: the worker starts with nothing else unless you set inheritContext. Create one per worker the user asked for, even on your own provider, and omit provider when no provider or model was named. Follow up with send_agent_prompt, and report in the chat when its completion notification arrives. Set inheritContext: true for work discussed in this chat unless the user wants an independent view. If the user said not to edit files, or named a mode, model or folder, pass that on. When two workers edit files at the same time, give each its own worktree. Add the work to the Tasks board only when asked to track it. provider is a provider (codex) or provider/model (codex/gpt-5.4, or opencode/opencode/big-pickle: OpenCode model ids contain a slash); omitted, it is your own. For another provider, omitting settings.modeId uses its default mode. Do not guess ids: call list_providers and list_models if unsure. For a machine the user names, call list_hosts and pass its serverId, a chatId from list_chats or create_chat there, and a provider/model from list_providers and list_models there; inheritContext, profile and cwd are this-host only."
-          : "Create an agent. Without chatId it opens a new local chat. Needs an initialPrompt and either a provider (codex, or codex/gpt-5.4 for a model) or a profile that sets one. Omitting settings.modeId uses the provider's default mode. Do not guess ids: call list_providers and list_models if unsure. For a machine the user names, call list_hosts and pass its serverId, a chatId from list_chats or create_chat there, and a provider/model from list_providers and list_models there; inheritContext, profile and cwd are this-host only.",
+          ? "Starts a worker for this chat. When the user asks to open or start a new chat, call create_chat with initialPrompt instead. Creates an agent in your chat as your subagent; the user sees it as a card in this chat. initialPrompt must state the whole task: the worker starts with nothing else unless you set inheritContext: true. Create one per worker the user asked for, even on your own provider, and omit provider when no provider or model was named. Follow up with send_agent_prompt, and report in the chat when its completion notification arrives. Set inheritContext: true for work discussed in this chat unless the user wants an independent view. If the user said not to edit files, or named a mode or model, pass that on; if they named another folder or want two workers editing at the same time, create a chat first with create_chat (local path or isolation: worktree) and pass its chatId. Add the work to the Tasks board only when asked to track it. provider is a provider (codex) or provider/model (codex/gpt-5.4, or opencode/opencode/big-pickle: OpenCode model ids contain a slash); omitted, it is your own. For another provider, omitting settings.modeId uses its default mode. Do not guess ids: call list_providers (or load list_models from the profiles group via pimi_tools/call_pimi_tool) if unsure. For a machine the user names, load list_hosts from the chats group via pimi_tools/call_pimi_tool and pass its serverId, a chatId from list_chats or create_chat there, and a provider/model from list_providers and list_models there; inheritContext and profile are this-host only."
+          : "Create an agent. Without chatId it opens a new local chat. Needs an initialPrompt and either a provider (codex, or codex/gpt-5.4 for a model) or a profile that sets one. Omitting settings.modeId uses the provider's default mode. Do not guess ids: call list_providers and list_models if unsure. For a machine the user names, call list_hosts and pass its serverId, a chatId from list_chats or create_chat there, and a provider/model from list_providers and list_models there; inheritContext and profile are this-host only.",
       inputSchema: createAgentInputSchema,
       outputSchema: {
         agentId: z.string(),
@@ -1995,9 +2018,10 @@ function createToolCatalog(
     },
     async (args: unknown) => {
       const resolvedArgs = await resolveCreateAgentToolArgs(
-        await withDefaultModel(withProfileProvider(args)),
+        await withDefaultModel(withProfileProvider(normalizeCreateAgentInput(args))),
       );
       const { parsedArgs } = resolvedArgs;
+      const clampedTitle = clampShortTitle(parsedArgs.title);
       const { notifyOnFinish } = parsedArgs;
       const selectedProvider = resolveRequiredProviderModel(parsedArgs.provider).provider;
       const inheritedConfig = resolveInheritedProviderConfig(selectedProvider);
@@ -2012,7 +2036,7 @@ function createToolCatalog(
           kind: "mcp",
           provider: parsedArgs.provider,
           profile: parsedArgs.profile,
-          title: parsedArgs.title,
+          title: clampedTitle,
           initialPrompt: parsedArgs.initialPrompt,
           attachments: context ? [context.attachment] : undefined,
           config: inheritedConfig,
@@ -2125,6 +2149,31 @@ function createToolCatalog(
         cwd: string | undefined;
         workspaceId: string | undefined;
       };
+
+  // Agents often pass `model` as a top-level field or try passing `cwd` directly to create_agent.
+  // Fold `model` into `provider` cleanly and give a crisp fix hint when `cwd` is passed.
+  function normalizeCreateAgentInput(args: unknown): unknown {
+    if (typeof args !== "object" || args === null || Array.isArray(args)) return args;
+    const record = args as Record<string, unknown>;
+    if (record.cwd !== undefined) {
+      throw new PimiToolInputError(
+        'create_agent does not accept "cwd". Call create_chat with path (or isolation: "worktree") first, then pass its chatId to create_agent.',
+      );
+    }
+    const rawModel = typeof record.model === "string" ? record.model.trim() : "";
+    if (!rawModel) return args;
+    const { model: _ignoredModel, ...rest } = record;
+    const rawProvider = typeof rest.provider === "string" ? rest.provider.trim() : "";
+    if (rawProvider) {
+      if (rawProvider.includes("/")) return rest;
+      return { ...rest, provider: `${rawProvider}/${rawModel}` };
+    }
+    const caller = resolveCallerAgent();
+    if (caller) {
+      return { ...rest, provider: `${caller.provider}/${rawModel}` };
+    }
+    return args;
+  }
 
   // Agents asked to "use claude" name the provider alone; that means its default model.
   // An agent that names no provider gets its own provider and model.

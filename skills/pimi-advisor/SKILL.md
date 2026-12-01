@@ -13,12 +13,12 @@ Input: the user's request, this conversation, and any arguments. Optional syntax
 
 ## 1. Pick the advisor
 
-Read the **pimi** skill. Call `list_profiles` and read each profile's `notes` before you create the advisor.
+Read the **pimi** skill. Load the `profiles` group with `pimi_tools({ group: "profiles" })` and call `list_profiles` via `call_pimi_tool`, reading each profile's `notes` before you create the advisor.
 
 - The user named a profile (`--profile UI Work`): use that profile.
 - The user named a provider or model: pass it as `provider`.
 - Otherwise use the profile whose `notes` match the question: design, review, or finding a root cause. When two profiles match, use the one on a different provider than yours.
-- No profile matches: pick a provider and model with `list_providers` and `list_models`, and tell the user no profile matched.
+- No profile matches: pick a provider and model with `list_providers` and `list_models` (via `call_pimi_tool`), and tell the user no profile matched.
 
 Pass the profile's id or name as `profile` to `create_agent`.
 

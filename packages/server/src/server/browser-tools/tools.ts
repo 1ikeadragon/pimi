@@ -63,14 +63,31 @@ const BrowserShowUrlInputSchema = BrowserHttpUrlInputSchema.refine(
   const url = new URL(value);
   return !url.username && !url.password;
 }, "URL must not contain a username or password");
-const BrowserRefInputSchema = z.string().regex(/^@e\d+$/);
+const BrowserRefInputSchema = z
+  .string()
+  .regex(/^@e\d+$/, 'Element ref must look like "@e1" from the latest browser_snapshot.')
+  .describe('Element ref from the latest browser_snapshot, formatted as "@e1", "@e2", etc.');
 const BrowserClickButtonInputSchema = z.enum(["left", "right", "middle"]);
 const BrowserClickModifierInputSchema = z.enum(["Alt", "Control", "Meta", "Shift"]);
 const BrowserWaitInputSchema = z
   .object({
-    text: z.string().min(1).optional(),
-    url: z.string().min(1).optional(),
-    timeoutMs: z.number().int().positive().max(30_000).optional(),
+    text: z
+      .string()
+      .min(1)
+      .optional()
+      .describe("Text substring to wait for. Pass exactly one of text or url."),
+    url: z
+      .string()
+      .min(1)
+      .optional()
+      .describe("URL fragment to wait for. Pass exactly one of text or url."),
+    timeoutMs: z
+      .number()
+      .int()
+      .positive()
+      .max(30_000)
+      .optional()
+      .describe("Max wait time in ms (default 5000, max 30000)."),
     browserId: BrowserAutomationBrowserIdSchema,
   })
   .refine((input) => Number(Boolean(input.text)) + Number(Boolean(input.url)) === 1, {

@@ -55,7 +55,7 @@ export function pimiActionInstructions(input: {
     return [pimiToolsOffInstructions(input.provider, input.hostToolsEnabled)];
   }
   const instructions = [
-    `Pimi lists only its core tools. For ${LAZY_TOOL_GROUP_NAMES.join(", ")}, call pimi_tools with a group, then run a tool with call_pimi_tool.`,
+    `Pimi lists only its core tools directly. Tools in other groups (${LAZY_TOOL_GROUP_NAMES.join(", ")}) are not directly callable by name until loaded: call pimi_tools with a group (or no arguments to see which groups are available in this session), then invoke a tool with call_pimi_tool.`,
   ];
   if (isPimiToolEnabled(policy, "create_pimi_task")) {
     instructions.push(
@@ -69,12 +69,12 @@ export function pimiActionInstructions(input: {
   }
   if (isPimiToolEnabled(policy, "create_chat")) {
     instructions.push(
-      'When the user asks to open or start a new chat, or to do something "in a new chat", call create_chat with initialPrompt. That chat belongs to the user: its agent is not your subagent and does not report to you.',
+      'When the user asks to open or start a new chat, or to do something "in a new chat", call create_chat with initialPrompt (and a short title). That chat belongs to the user: its agent is not your subagent and does not report to you.',
     );
   }
   if (isPimiToolEnabled(policy, "suggest_pimi_review")) {
     instructions.push(
-      "When you finish changing files in a turn, call suggest_pimi_review with a one-line summary of what changed.",
+      "When you finish changing files inside a Git repository in an interactive chat, call suggest_pimi_review with a one-line summary of what changed. Skip it when the working folder is not a Git checkout.",
     );
   }
   if (isPimiToolEnabled(policy, "browser_show")) {

@@ -36,7 +36,7 @@ const MAX_ARGV_LENGTH = 256;
 const MAX_SECRETS_PER_RUN = 16;
 
 export const VAULT_INSTRUCTIONS =
-  "Credentials are not in your environment. When a command needs one, call vault_list for the names the user stored, then vault_run with the command as an argv array and the secret names it needs. You never see the values; the user approves each new command. Never ask the user to paste a secret into the chat.";
+  'Credentials are not in your environment. When a command needs one, load the vault group via pimi_tools({ group: "vault" }), then invoke vault_list and vault_run via call_pimi_tool (passing the command as an argv array and the secret names it needs). You never see the values; the user approves each new command. Never ask the user to paste a secret into the chat.';
 
 // Terminal output can contain a value the user typed or a program printed. Redacting the joined
 // text catches values wrapped across lines; a value that itself spans lines changes the line

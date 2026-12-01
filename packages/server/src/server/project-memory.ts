@@ -10,8 +10,15 @@ const MAX_NOTES = 64;
 export const ProjectNoteKeySchema = z
   .string()
   .max(64)
-  .regex(/^[a-z0-9][a-z0-9_-]*$/, "Use a lowercase key such as build-command.");
-export const ProjectNoteTextSchema = z.string().max(4000).regex(/\S/, "Enter a note.");
+  .regex(/^[a-z0-9][a-z0-9_-]*$/, "Use a lowercase key such as build-command.")
+  .describe(
+    "Lowercase slug key matching ^[a-z0-9][a-z0-9_-]*$ (max 64 chars), e.g. build-command.",
+  );
+export const ProjectNoteTextSchema = z
+  .string()
+  .max(4000)
+  .regex(/\S/, "Enter a note.")
+  .describe("Concise note text (1-2 sentences, max 4000 chars).");
 
 const ProjectNoteSchema = z.object({
   key: ProjectNoteKeySchema,

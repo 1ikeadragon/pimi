@@ -23,6 +23,7 @@ import {
 import { expandUserPath } from "../../path-utils.js";
 import { limitModelList, toProviderSummary } from "../tools/provider-listing.js";
 import {
+  formatZodError,
   PimiToolInputError,
   type PimiToolExecutionContext,
   type PimiToolResult,
@@ -220,7 +221,8 @@ function parseRemoteCreate(args: Record<string, unknown>, serverId: string) {
     throw new PimiToolInputError(`${REMOTE_CREATE_REQUIRES} ${details.join(" ")}`);
   }
   const parsed = remoteCreate.safeParse(args);
-  if (!parsed.success) throw new PimiToolInputError(parsed.error.message, parsed.error.issues);
+  if (!parsed.success)
+    throw new PimiToolInputError(formatZodError(parsed.error), parsed.error.issues);
   return parsed.data;
 }
 function remoteProviderModel(provider: string, serverId: string) {
@@ -228,7 +230,7 @@ function remoteProviderModel(provider: string, serverId: string) {
     return resolveRequiredProviderModel(provider);
   } catch {
     throw new PimiToolInputError(
-      `On another host provider must be <provider>/<model>. Call list_providers and list_models with serverId ${serverId}.`,
+      `On another host provider must be <provider>/<model>. Call list_providers (and list_models via pimi_tools/call_pimi_tool) with serverId ${serverId}.`,
     );
   }
 }

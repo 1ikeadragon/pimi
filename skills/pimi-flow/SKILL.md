@@ -3,6 +3,7 @@ name: pimi-flow
 description: Propose, save and run Pimi flows, reusable graphs of agent steps with judge gates. Use for repeatable benchmark or research work whose final outcome should happen only once criteria are met.
 ---
 
+- Load the `flows` group with `pimi_tools({ group: "flows" })` and invoke `list_flows`, `run_flow`, `save_flow`, and `submit_verdict` via `call_pimi_tool`.
 - A flow is a saved graph of agent steps and judge gates. It runs from a chat with `run_flow`, never on a schedule or trigger. Use an automation for scheduled work and a plain prompt for one-off work.
 - Propose a flow when the user repeats the same multi-step procedure and the last step should only happen once something is verified, such as benchmarking several approaches and then writing a report. Do not save one without the user asking or agreeing.
 - Run `list_flows` first. When the user types `/name args` or asks to run a flow, call `run_flow` with that name and the args as `input`. It returns a run id at once. Tell the user the flow started and carry on; the final output, or the last failing feedback when a check never passed (Not met), arrives in this chat as a message.
