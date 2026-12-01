@@ -2,6 +2,11 @@
 
 [Upstream release history and contributor credits](https://github.com/1ikeadragon/pimi/blob/9eb9f9e9fe879845e4c398b066ef03a60ecc74d9/CHANGELOG.md#0153---2026-11-06)
 
+## 0.17.87 - 2026-12-01
+
+- Add native Goal Mode across protocol, daemon, MCP tools, and desktop/mobile UI: fresh-context worker iterations, worktree or local workspace isolation, deterministic `verifyCommands` gating, an independent adversarial verifier (`goal_submit_verification`), stall and permission guards, live steering, branch finalization, a built-in `pimi-goal` skill, and a universal `/goal [objective]` slash command.
+- Polish Autoresearch single-repeat verdict copy and prefill researcher/executor agents from the active chat or workspace provider in the New Run form.
+
 ## 0.17.86 - 2026-12-01
 
 - Fix the built-in Autoresearch plugin failing to load in packaged desktop and Linux daemon builds due to a type-only `@pimi/client` import outside the plugin SDK boundary.
