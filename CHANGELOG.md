@@ -2,6 +2,12 @@
 
 [Upstream release history and contributor credits](https://github.com/1ikeadragon/pimi/blob/9eb9f9e9fe879845e4c398b066ef03a60ecc74d9/CHANGELOG.md#0153---2026-11-06)
 
+## 0.17.88 - 2026-12-01
+
+- Promote Antigravity to a first-class native ACP provider (`agy acp --stdio`) with clean base models, dynamic per-model `thought_level` options, all 5 modes (`plan`, `default`, `accept-edits`, `auto`, and unattended `full-access`), live slash commands, native session listing/resuming, MCP server injection, and `agy update` harness diagnostics; retire the legacy `plugins/antigravity-provider/` print-mode wrapper.
+- Redesign Goal Mode into a chat-first, zero-friction experience: dedicated Target icon beside `/goal` in slash autocomplete, compact in-chat pop-up (`Goal` + optional `Extra notes`), live in-chat Goal bar above the composer with plain-English steering, automatic Target icon badge beside Goal Mode chats in the sidebar (removing the separate sidebar tab), and `goal_configure` so agents auto-discover criteria and verification commands on iteration 1.
+- Bring the same plain-English, agent-configured philosophy to Autoresearch: let chat and researcher agents live-update `goal`, `constraints`, `checks`, `sharedPaths`, `protectedPaths`, and `repeats` via `autoresearch_steer`, auto-derive run names from goals, and collapse advanced New Run settings behind a single toggle.
+
 ## 0.17.87 - 2026-12-01
 
 - Add native Goal Mode across protocol, daemon, MCP tools, and desktop/mobile UI: fresh-context worker iterations, worktree or local workspace isolation, deterministic `verifyCommands` gating, an independent adversarial verifier (`goal_submit_verification`), stall and permission guards, live steering, branch finalization, a built-in `pimi-goal` skill, and a universal `/goal [objective]` slash command.
