@@ -2,7 +2,7 @@
 import { ReviewIcon } from "@/components/icons/review-icon";
 import { SkillsIcon } from "@/components/icons/skills-icon";
 import { TasksIcon } from "@/components/icons/tasks-icon";
-import { useCallback, useEffect, useMemo, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { router, useGlobalSearchParams, usePathname } from "expo-router";
 import { ScrollView, Text, View } from "react-native";
 import { PressHighlight } from "@/components/ui/press-highlight";
@@ -36,7 +36,9 @@ import {
 } from "@/utils/host-routes";
 import { useSidebarNavItems } from "@/sidebar-nav/use-sidebar-nav-items";
 import { builtinSidebarNavLabelKey } from "@/sidebar-nav/model";
+import { PluginSidebarItem } from "@/plugins/sidebar-items";
 import { closePimiAgentGrid, PIMI_AGENT_GRID_ROUTE } from "@/navigation/pimi-agent-grid";
+import { closePimiGoalView, PIMI_GOALS_ROUTE } from "@/navigation/pimi-goals";
 import { closePimiReview, openPimiReview, PIMI_REVIEW_ROUTE } from "@/navigation/pimi-review";
 import { openPimiTasks, PIMI_TASKS_ROUTE } from "@/navigation/pimi-tasks";
 import { closePimiUsage, PIMI_USAGE_ROUTE } from "@/navigation/pimi-usage";
@@ -214,6 +216,54 @@ function AutomationsRailButton({ active }: { active: boolean }) {
   );
 }
 
+/** Renders visible plugin sidebar items (e.g. Autoresearch) as icon buttons in the unpinned rail. */
+function PluginRailItems({ onNavigate }: { onNavigate?: () => void }) {
+  const { items: headerItems } = useSidebarNavItems("header");
+  const { items: footerItems } = useSidebarNavItems("footer");
+  const railAnchorRef = useRef<View | null>(null);
+  const headerPlugins = useMemo(
+    () =>
+      headerItems.filter(
+        (item): item is Extract<typeof item, { kind: "plugin" }> =>
+          item.kind === "plugin" && item.visible,
+      ),
+    [headerItems],
+  );
+  const footerPlugins = useMemo(
+    () =>
+      footerItems.filter(
+        (item): item is Extract<typeof item, { kind: "plugin" }> =>
+          item.kind === "plugin" && item.visible,
+      ),
+    [footerItems],
+  );
+  if (headerPlugins.length === 0 && footerPlugins.length === 0) return null;
+  return (
+    <View ref={railAnchorRef} collapsable={false} style={styles.railPluginGroup}>
+      {headerPlugins.map((item) => (
+        <PluginSidebarItem
+          key={item.key}
+          group={item.group}
+          section="header"
+          rail
+          fallbackAnchorRef={railAnchorRef}
+          onBeforeNavigate={onNavigate}
+        />
+      ))}
+      {footerPlugins.map((item) => (
+        <PluginSidebarItem
+          key={item.key}
+          group={item.group}
+          section="footer"
+          rail
+          fallbackAnchorRef={railAnchorRef}
+          onBeforeNavigate={onNavigate}
+        />
+      ))}
+    </View>
+  );
+}
+
 // History sits beside New chat for as long as the user keeps its nav item.
 function useHistoryDestination(onNavigate: (() => void) | undefined, active: boolean) {
   const { t } = useTranslation();
@@ -261,6 +311,8 @@ export function PimiWorkspaceNavigation({
   const inAutomations = pathname === buildAutomationsRoute();
   const inHistory = pathname === buildSessionsRoute();
   const inTasks = pathname === PIMI_TASKS_ROUTE;
+  const inGoals = pathname === PIMI_GOALS_ROUTE;
+  const inPlugin = /^\/h\/[^/]+\/plugin\//.test(pathname);
   const { t } = useTranslation();
   const newWorkspaceLabel = t("newWorkspace.title");
   const openNewWorkspace = useCallback(() => {
@@ -275,7 +327,8 @@ export function PimiWorkspaceNavigation({
     else if (inUsage) closePimiUsage();
     else if (inReview) closePimiReview();
     else if (inLibrary) closePimiLibrary();
-    else if ((inAutomations || inHistory || inTasks) && !section) {
+    else if (inGoals) closePimiGoalView();
+    else if ((inAutomations || inHistory || inTasks || inPlugin) && !section) {
       if (router.canGoBack()) router.back();
       else router.replace(buildOpenProjectRoute());
     }
@@ -283,8 +336,10 @@ export function PimiWorkspaceNavigation({
     host,
     inAgentGrid,
     inAutomations,
+    inGoals,
     inHistory,
     inLibrary,
+    inPlugin,
     inReview,
     inTasks,
     inUsage,
@@ -321,6 +376,8 @@ export function PimiWorkspaceNavigation({
       !inUsage &&
       !inReview &&
       !inTasks &&
+      !inGoals &&
+      !inPlugin &&
       !inAutomations &&
       !inHistory &&
       !inLibrary,
@@ -360,6 +417,7 @@ export function PimiWorkspaceNavigation({
           <SidebarIcon key={item.label} {...item} />
         ))}
         <AutomationsRailButton active={!section && inAutomations} />
+        <PluginRailItems onNavigate={onNavigate} />
         <UsagePopover>
           {(toggle) => (
             <SidebarIcon
@@ -510,6 +568,10 @@ const styles = StyleSheet.create((theme) => ({
     paddingTop: 5,
     borderTopWidth: 1,
     borderTopColor: theme.colors.border,
+  },
+  railPluginGroup: {
+    gap: 4,
+    alignItems: "center",
   },
   railButton: {
     borderRadius: skinRadius(theme, 8),

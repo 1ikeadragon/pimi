@@ -17,6 +17,7 @@ import {
 } from "@/components/sidebar/sidebar-popover";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { useToast } from "@/contexts/toast-context";
+import { getDesktopHost } from "@/desktop/host";
 import { useHostRuntimeClient, useHosts } from "@/runtime/host-runtime";
 import type { Theme } from "@/styles/theme";
 import { createPluginClientStateSource } from "../client-state/source";
@@ -52,6 +53,8 @@ function renderNothing() {
 interface PluginSidebarItemEntryProps {
   group: PluginSidebarGroup;
   section: PluginSidebarSection;
+  /** Render compact icon-only controls for the unpinned sidebar rail. */
+  rail?: boolean;
   /** Anchors a popover opened by an item that renders no kit component. */
   fallbackAnchorRef: RefObject<View | null>;
   onBeforeNavigate?: () => void;
@@ -68,6 +71,7 @@ export function PluginSidebarItem({ group, ...props }: PluginSidebarItemEntryPro
 function PluginSidebarItemHost({
   group,
   section,
+  rail,
   fallbackAnchorRef,
   onBeforeNavigate,
   theme,
@@ -112,6 +116,7 @@ function PluginSidebarItemHost({
             plugin={plugin}
             item={item}
             section={section}
+            rail={rail}
             theme={theme}
             currentScreen={currentPluginScreen(plugin, pathname, routeParams)}
             environment={environment}
@@ -132,6 +137,7 @@ function SidebarItemContent({
   plugin,
   item,
   section,
+  rail,
   theme,
   currentScreen,
   environment,
@@ -143,6 +149,7 @@ function SidebarItemContent({
   plugin: PluginSidebarTarget["plugin"];
   item: PluginSidebarTarget["item"];
   section: PluginSidebarSection;
+  rail?: boolean;
   theme: PluginTheme;
   currentScreen: PluginScreenLocation | null;
   environment: PluginEnvironment;
@@ -172,6 +179,7 @@ function SidebarItemContent({
       rememberPluginContributionHost(pluginScreensHostKey(plugin.id), plugin.serverId);
       showPopover(null);
       onBeforeNavigate?.();
+      getDesktopHost()?.dismissPimiWorkspace?.();
       router.push(
         buildPluginSurfaceRoute(
           plugin.serverId,
@@ -194,6 +202,7 @@ function SidebarItemContent({
   const frame = useMemo<SidebarItemFrame>(
     () => ({
       section,
+      rail,
       title: plugin.i18n.resolve(item.title, plugin.locale),
       testID:
         section === "header"
@@ -203,7 +212,7 @@ function SidebarItemContent({
       offerAnchor,
       releaseAnchor,
     }),
-    [anchorTo, item.id, item.title, offerAnchor, plugin, releaseAnchor, section],
+    [anchorTo, item.id, item.title, offerAnchor, plugin, rail, releaseAnchor, section],
   );
   const itemProps = useMemo<PluginSidebarItemProps>(
     () => ({ ...hostProps, currentScreen, openScreen, openPopover }),

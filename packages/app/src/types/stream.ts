@@ -1076,6 +1076,13 @@ function finalizeActiveThoughts(state: StreamItem[]): StreamItem[] {
   return mutated ? nextState : state;
 }
 
+function clearLoadingCompactions(state: StreamItem[]): StreamItem[] {
+  if (!state.some((entry) => entry.kind === "compaction" && entry.status === "loading")) {
+    return state;
+  }
+  return state.filter((entry) => !(entry.kind === "compaction" && entry.status === "loading"));
+}
+
 export function streamTimelineItemIdentity(item: StreamItem): string | null {
   if (isAgentToolCallItem(item)) {
     return agentToolCallIdentity({
@@ -1644,11 +1651,12 @@ export function reduceStreamUpdate(
       );
       return event.item.type === "reasoning" ? updated : finalizeActiveThoughts(updated);
     }
-    case "thread_started":
-    case "turn_started":
     case "turn_completed":
     case "turn_failed":
     case "turn_canceled":
+      return clearLoadingCompactions(finalizeActiveThoughts(state));
+    case "thread_started":
+    case "turn_started":
     case "permission_requested":
     case "permission_resolved":
     case "attention_required":

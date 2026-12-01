@@ -7,6 +7,8 @@ export interface SidebarItemFrame {
   section: PluginSidebarSection;
   title: string;
   testID: string;
+  /** True when rendered inside the unpinned icon rail rather than the expanded sidebar. */
+  rail?: boolean;
   /** A row calls this before its `onPress`, so a popover that press opens anchors to it. */
   anchorTo: (node: View | null) => void;
   /** Rows offer themselves on mount, so a popover opened without a press anchors to a row. */
