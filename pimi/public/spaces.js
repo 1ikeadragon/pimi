@@ -2454,12 +2454,26 @@ export function createSpacesView({ $, api, button, element, message }) {
     clearHoverCursor();
   }
 
-  function startPan(event) {
+  function startPan(event, clearSelectionOnClick = false) {
     event.preventDefault();
     cancelViewAnimation();
-    gesture = { kind: "pan", x: event.clientX, y: event.clientY, from: { ...view } };
+    gesture = {
+      kind: "pan",
+      x: event.clientX,
+      y: event.clientY,
+      from: { ...view },
+      moved: false,
+      clearSelectionOnClick,
+    };
     viewport.setPointerCapture(event.pointerId);
-    viewport.classList.add("spaces-panning");
+    if (!clearSelectionOnClick) viewport.classList.add("spaces-panning");
+  }
+
+  function endPan() {
+    if (!gesture.moved && gesture.clearSelectionOnClick) {
+      selectCard(null);
+      selectElement(null, null);
+    }
   }
 
   function startMarquee(event) {
@@ -2762,8 +2776,14 @@ export function createSpacesView({ $, api, button, element, message }) {
   }
 
   function movePan(event) {
-    view.x = gesture.from.x + event.clientX - gesture.x;
-    view.y = gesture.from.y + event.clientY - gesture.y;
+    const dx = event.clientX - gesture.x;
+    const dy = event.clientY - gesture.y;
+    if (!gesture.moved && Math.hypot(dx, dy) >= 3) {
+      gesture.moved = true;
+      viewport.classList.add("spaces-panning");
+    }
+    view.x = gesture.from.x + dx;
+    view.y = gesture.from.y + dy;
     applyView();
   }
 
@@ -2779,6 +2799,7 @@ export function createSpacesView({ $, api, button, element, message }) {
     pinch: movePinch,
   };
   const ends = {
+    pan: endPan,
     marquee: endMarquee,
     card: endCard,
     draw: endDraw,
@@ -2813,7 +2834,10 @@ export function createSpacesView({ $, api, button, element, message }) {
       return;
     }
     if (!node) {
-      startMarquee(event);
+      // Plain empty-canvas drag (including macOS three-finger trackpad drag) pans fluidly
+      // without needing to switch to the Hand tool; Shift/Cmd/Ctrl + drag starts marquee select.
+      if (event.shiftKey || event.metaKey || event.ctrlKey) startMarquee(event);
+      else startPan(event, true);
       return;
     }
     selectCard(node, event.shiftKey && !frames.has(node));
@@ -2921,10 +2945,14 @@ export function createSpacesView({ $, api, button, element, message }) {
     }
   });
 
-  // Scrolling pans; pinch or Ctrl/Cmd+scroll zooms smoothly around the pointer.
-  viewport.addEventListener(
+  // Two-finger trackpad drag / wheel scrolls pan smoothly in any tool across the whole Spaces
+  // view (including over floating overlays); pinch or Ctrl/Cmd+scroll zooms around the pointer.
+  section.addEventListener(
     "wheel",
     (event) => {
+      if (event.target.closest("dialog")) return;
+      const editable = event.target.closest("textarea, input");
+      if (editable && editable === document.activeElement) return;
       event.preventDefault();
       cancelViewAnimation();
       if (event.ctrlKey || event.metaKey) {
