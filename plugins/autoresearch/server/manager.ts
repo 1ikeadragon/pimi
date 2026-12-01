@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { stat } from "node:fs/promises";
 import path from "node:path";
-import type { PimiApi } from "@pimi/client";
+import type { PimiApi } from "@pimi/plugin/server";
 import {
   BASELINE_ID,
   MAX_LISTED_RUNS,

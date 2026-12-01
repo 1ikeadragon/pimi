@@ -1,4 +1,4 @@
-import type { PimiApi } from "@pimi/client";
+import type { PimiApi } from "@pimi/plugin/server";
 import { git } from "./git.js";
 
 type Handle = Awaited<ReturnType<PimiApi["workspaces"]["create"]>>;
