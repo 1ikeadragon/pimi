@@ -313,6 +313,10 @@ export const LiveEvalSchema = z.object({
   metrics: z.record(z.string(), z.number()),
   /** Last 40 kept points of the first 4 metrics, in first-seen order. Feeds sparklines. */
   recent: z.record(z.string(), z.array(z.number())),
+  /** Latest compute or machine stats the evaluator reported, such as GPU use. */
+  resources: z.record(z.string(), z.union([z.number(), z.string()])),
+  /** Last 40 values of each numeric resource. */
+  resourcesRecent: z.record(z.string(), z.array(z.number())),
   message: z.string().nullable(),
   /** Last non-empty stdout line, 200 chars. Liveness for evaluators that write no progress. */
   lastLine: z.string().nullable(),

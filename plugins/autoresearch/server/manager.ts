@@ -25,6 +25,7 @@ import {
 import { fingerprintDirectory } from "./evaluator.js";
 import type { LiveHub } from "./progress.js";
 import type { RunStore } from "./store.js";
+import { confidenceText } from "../shared/number.js";
 
 const COMMIT_IDENTITY = [
   "-c",
@@ -282,7 +283,7 @@ export class RunManager {
     ) {
       throw new Error(`Branch ${branch} already exists. Pick another name.`);
     }
-    const confidence = incumbent.confidence === null ? "n/a" : incumbent.confidence.toFixed(2);
+    const confidence = confidenceText(incumbent.confidence);
     const message = `${state.config.goal}\n\nobjective: ${baseline.score!.mean} -> ${incumbent.score!.mean} (confidence ${confidence})`;
     const sha = await git(state.repoRoot, [
       ...COMMIT_IDENTITY,

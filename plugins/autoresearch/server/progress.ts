@@ -28,6 +28,8 @@ const MAX_CHECKPOINTS = 50;
 const MAX_MESSAGE = 200;
 const RECENT_METRICS = 4;
 const RECENT_POINTS = 40;
+const MAX_RESOURCES = 24;
+const MAX_RESOURCE_TEXT = 80;
 const PUBLISH_MS = 1000;
 
 const ProgressLineSchema = z.object({
@@ -37,6 +39,8 @@ const ProgressLineSchema = z.object({
   params: z.record(z.string(), ScalarSchema).optional(),
   samples: z.array(SampleSchema).optional(),
   checkpoints: z.array(CheckpointSchema).optional(),
+  /** Live compute or machine stats, such as GPU use or a remote runtime's quota. Not kept after the evaluation. */
+  resources: z.record(z.string(), z.union([z.number().finite(), z.string()])).optional(),
   message: z.string().optional(),
 });
 
@@ -186,6 +190,9 @@ export class ProgressTailer {
   skipped = 0;
   private readonly curves = new Map<string, Curve>();
   private readonly latest = new Map<string, number>();
+  private readonly resourceValues = new Map<string, number | string>();
+  /** Last 40 values of each numeric resource. */
+  private readonly resourceRecent = new Map<string, number[]>();
   private offset = 0;
   private carry: Buffer = Buffer.alloc(0);
   private discarding = false;
@@ -245,6 +252,14 @@ export class ProgressTailer {
         .slice(0, RECENT_METRICS)
         .map(([name, curve]) => [name, curve.recent(RECENT_POINTS)]),
     );
+  }
+
+  resources(): Record<string, number | string> {
+    return Object.fromEntries(this.resourceValues);
+  }
+
+  resourcesRecent(): Record<string, number[]> {
+    return Object.fromEntries(this.resourceRecent);
   }
 
   private schedule(): void {
@@ -334,27 +349,53 @@ export class ProgressTailer {
   }
 
   private apply(line: z.output<typeof ProgressLineSchema>): void {
-    const step = line.step ?? (this.step ?? 0) + 1;
+    // Only a line with metrics counts as a step; resource or message lines keep the current step.
+    const step = line.step ?? (line.metrics ? (this.step ?? 0) + 1 : this.step);
     this.step = step;
     if (line.totalSteps !== undefined) this.totalSteps = line.totalSteps;
     if (line.message !== undefined) this.message = clip(line.message, MAX_MESSAGE);
-    for (const [name, value] of Object.entries(line.metrics ?? {})) {
-      let curve = this.curves.get(name);
-      if (!curve) {
-        if (name.length > MAX_KEY_LENGTH || this.curves.size >= MAX_NAMES) {
-          this.collected.dropped += 1;
-          continue;
+    // A line with metrics always has a step here.
+    if (step !== null) {
+      for (const [name, value] of Object.entries(line.metrics ?? {})) {
+        let curve = this.curves.get(name);
+        if (!curve) {
+          if (name.length > MAX_KEY_LENGTH || this.curves.size >= MAX_NAMES) {
+            this.collected.dropped += 1;
+            continue;
+          }
+          curve = new Curve();
+          this.curves.set(name, curve);
         }
-        curve = new Curve();
-        this.curves.set(name, curve);
+        curve.add(step, value);
+        this.latest.set(name, value);
+        this.seq += 1;
       }
-      curve.add(step, value);
-      this.latest.set(name, value);
-      this.seq += 1;
     }
+    this.addResources(line.resources);
     this.collected.addParams(line.params);
     this.collected.addSamples(line.samples, step);
     this.collected.addCheckpoints(line.checkpoints, step);
+  }
+
+  /** Keeps at most 24 names; text values are clipped to 80 characters. */
+  private addResources(resources: Record<string, number | string> | undefined): void {
+    for (const [name, value] of Object.entries(resources ?? {})) {
+      const known = this.resourceValues.has(name);
+      if (name.length > MAX_KEY_LENGTH || (!known && this.resourceValues.size >= MAX_RESOURCES)) {
+        this.collected.dropped += 1;
+        continue;
+      }
+      if (typeof value === "string") {
+        this.resourceValues.set(name, clip(value, MAX_RESOURCE_TEXT));
+        this.resourceRecent.delete(name);
+        continue;
+      }
+      this.resourceValues.set(name, value);
+      const recent = this.resourceRecent.get(name) ?? [];
+      recent.push(value);
+      if (recent.length > RECENT_POINTS) recent.shift();
+      this.resourceRecent.set(name, recent);
+    }
   }
 }
 
@@ -402,6 +443,8 @@ function liveEvalOf(entry: LiveEntry, now: number): LiveEval {
     etaSource,
     metrics: tailer.metrics(),
     recent: tailer.recent(),
+    resources: tailer.resources(),
+    resourcesRecent: tailer.resourcesRecent(),
     message: tailer.message,
     lastLine: tailer.lastLine,
     seq: tailer.seq,
@@ -436,6 +479,14 @@ export class LiveHub {
       if (entry.meta.runId === runId && entry.meta.candidateId === candidateId) return entry;
     }
     return undefined;
+  }
+
+  /** What the run's evaluations report right now. */
+  ofRun(runId: string): LiveEval[] {
+    const now = Date.now();
+    return [...this.entries]
+      .filter((entry) => entry.meta.runId === runId)
+      .map((entry) => liveEvalOf(entry, now));
   }
 
   touch(): void {

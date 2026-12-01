@@ -18,7 +18,7 @@ import {
 import { LiveHub } from "./server/progress.js";
 import { RunManager } from "./server/manager.js";
 import { RunStore } from "./server/store.js";
-import { planTool, reportTool } from "./server/tools.js";
+import { controlTool, planTool, reportTool, statusTool } from "./server/tools.js";
 
 export default function contribute(server: PluginServerContext) {
   const live = new LiveHub((evals) => server.publish(liveTopic, { evals }));
@@ -95,7 +95,7 @@ export default function contribute(server: PluginServerContext) {
     defineAgentTool({
       name: "autoresearch_start",
       description:
-        "Start an autoresearch run: agents propose and test changes against an evaluator command and keep what beats the baseline. The evaluator command should write metrics, and progress lines for anything that runs longer than a minute. See docs/autoresearch.md. Returns the run id; the person follows it on the Autoresearch screen.",
+        "Start an autoresearch run: agents propose and test changes against an evaluator command and keep what beats the baseline. The evaluator command should write metrics, and progress lines for anything that runs longer than a minute: step, metrics, samples, checkpoints, and resources such as GPU use or a remote runtime's quota. See docs/autoresearch.md. Returns the run id. Follow it with autoresearch_status; the person follows it on the Autoresearch screen.",
       input: RunConfigSchema.partial({ directory: true }),
       async execute(input, { agent, pimi }) {
         try {
@@ -114,6 +114,9 @@ export default function contribute(server: PluginServerContext) {
       },
     }),
   );
+
+  server.registerAgentTool(statusTool(manager, live, ready));
+  server.registerAgentTool(controlTool(manager, ready));
 
   return async () => {
     await ready;

@@ -36,6 +36,7 @@ import type { LiveHub } from "./progress.js";
 import { runShell } from "./shell.js";
 import { compare, scoreOf, signedGain, type Comparison } from "./stats.js";
 import type { RunStore } from "./store.js";
+import { confidenceText, displayNumber } from "../shared/number.js";
 
 /** One agent turn may run this long, or less when the minutes budget is nearly spent. */
 const TURN_TIMEOUT_MS = 30 * 60_000;
@@ -110,7 +111,7 @@ function metricsLine(metrics: Record<string, number>, start: Record<string, numb
 }
 
 function num(value: number): string {
-  return String(Number(value.toPrecision(4)));
+  return displayNumber(value, 4);
 }
 
 interface AttemptOutcome {
@@ -160,7 +161,8 @@ export class RunController {
 
   /** Marks the run running, resets work a restart left half done, and starts the loop. */
   async start(): Promise<void> {
-    this.resetUnfinishedWork();
+    const stale = this.resetUnfinishedWork();
+    await this.releaseStale(stale);
     this.state.status = "running";
     this.state.reason = null;
     await this.persist();
@@ -232,17 +234,68 @@ export class RunController {
     return Math.max(60_000, Math.min(TURN_TIMEOUT_MS, remaining));
   }
 
-  private resetUnfinishedWork(): void {
+  /** Resets unfinished work and returns the branches its agents were on, planner branches flagged for deletion. */
+  private resetUnfinishedWork(): { branch: string; deleteBranch: boolean }[] {
+    const stale: { branch: string; deleteBranch: boolean }[] = [];
+    // The baseline branch name is fixed, so a half-done baseline must give its branch back. Its
+    // worktree can exist before `branch` was saved, so release the name whether or not it was.
+    const baseline = this.state.nodes[BASELINE_ID]!;
+    if (!baseline.score) {
+      stale.push({ branch: `autoresearch/${this.state.id}/baseline`, deleteBranch: true });
+      baseline.branch = null;
+    }
     for (const generation of this.state.generations) {
       if (generation.status === "committed") continue;
+      if (generation.status === "planning" && !generation.plan && generation.spawns > 0) {
+        const base = `autoresearch/${this.state.id}/plan-g${generation.n}`;
+        const last = generation.spawns - 1;
+        stale.push({ branch: last === 0 ? base : `${base}-r${last}`, deleteBranch: true });
+      }
       if (generation.status === "executing") {
         for (const id of generation.candidateIds) {
           const node = this.state.nodes[id]!;
           if (node.status !== "pending" && node.status !== "running") continue;
           // Keep `spawns` and `branch`: the next agent must not reuse a branch name.
           const { spawns, branch } = node;
+          if (branch) stale.push({ branch, deleteBranch: false });
           Object.assign(node, newNode(node), { spawns, branch });
         }
+      }
+    }
+    return stale;
+  }
+
+  /**
+   * Archives worktrees a previous daemon process left on these branches. That process died
+   * before its own cleanup ran, and a left worktree blocks deleting the run's branches.
+   * After a pause in the same process the cleanup already ran and nothing is checked out.
+   */
+  private async releaseStale(stale: { branch: string; deleteBranch: boolean }[]): Promise<void> {
+    if (stale.length === 0) return;
+    const listing = await git(this.state.repoRoot, ["worktree", "list", "--porcelain"]);
+    const byBranch = new Map<string, string>();
+    for (const block of listing.split("\n\n")) {
+      const worktree = /^worktree (.+)$/m.exec(block)?.[1];
+      const branch = /^branch refs\/heads\/(.+)$/m.exec(block)?.[1];
+      if (worktree && branch) byBranch.set(branch, worktree);
+    }
+    for (const { branch, deleteBranch } of stale) {
+      const directory = byBranch.get(branch);
+      try {
+        const workspaceId = directory ? await this.workspaceAt(directory) : null;
+        if (workspaceId) {
+          const result = await this.deps.pimi.workspaces.archive(workspaceId);
+          if (result.error) throw new Error(result.error);
+        }
+        const exists = await gitSucceeds(this.state.repoRoot, [
+          "show-ref",
+          "--verify",
+          "--quiet",
+          `refs/heads/${branch}`,
+        ]);
+        if (deleteBranch && exists) await git(this.state.repoRoot, ["branch", "-D", branch]);
+      } catch (error) {
+        await this.note("system", `Cleanup of ${directory ?? branch} failed: ${String(error)}`);
       }
     }
   }
@@ -354,7 +407,7 @@ export class RunController {
       baseline.finishedAt = Date.now();
       await this.note(
         "system",
-        `Baseline: ${evaluation.score.mean} (stdev ${evaluation.score.stdev.toFixed(4)}, ${evaluation.score.values.length} repeats)`,
+        `Baseline: ${evaluation.score.mean} (stdev ${displayNumber(evaluation.score.stdev, 4)}, ${evaluation.score.values.length} repeats)`,
       );
       await this.persist();
     } finally {
@@ -397,6 +450,7 @@ export class RunController {
           goal: context.goal,
           direction: context.direction,
           evaluatorCommand: context.evaluatorCommand,
+          repeats: context.repeats,
           protectedPaths: context.protectedPaths,
           generation: generation.n,
           generations: this.config.generations,
@@ -456,13 +510,12 @@ export class RunController {
     const resolved: Hypothesis[] = [];
     for (const [index, hypothesis] of input.hypotheses.entries()) {
       const label = `Hypothesis ${index + 1} ("${hypothesis.title}")`;
-      const parentId =
-        hypothesis.parent === "incumbent" ? this.state.incumbentId : hypothesis.parent;
+      const parentId = hypothesis.parent === "best" ? this.state.incumbentId : hypothesis.parent;
       const parent = this.state.nodes[parentId];
       const usable = parent && parent.score !== null && parent.sha !== null;
       if (!usable) {
         problems.push(
-          `${label}: parent "${hypothesis.parent}" is not the baseline, the incumbent, or an evaluated candidate.`,
+          `${label}: parent "${hypothesis.parent}" is not "baseline", "best", or an evaluated candidate.`,
         );
       }
       if (hypothesis.evidence.length === 0)
@@ -527,6 +580,9 @@ export class RunController {
     this.throwIfStopped();
     const candidates = generation.candidateIds.map((id) => this.state.nodes[id]!);
     if (candidates.every((node) => node.status === "failed")) {
+      // Candidates skipped for budget end the run as completed, not failed.
+      const budget = this.budgetReason();
+      if (budget) throw new BudgetStop(budget);
       const reason = candidates[0]?.failure ?? "unknown";
       throw new Error(`Every candidate of generation ${generation.n} failed. First: ${reason}`);
     }
@@ -638,6 +694,7 @@ export class RunController {
       goal: context.goal,
       direction: context.direction,
       evaluatorCommand: context.evaluatorCommand,
+      repeats: context.repeats,
       protectedPaths: context.protectedPaths,
       checks: this.config.checks.map((check) => check.command),
       hypothesis: {
@@ -930,6 +987,21 @@ export class RunController {
     }
   }
 
+  /** The existing workspace record for `directory`. Opening by path would create a second record. */
+  private async workspaceAt(directory: string): Promise<string | null> {
+    let cursor: string | undefined;
+    for (;;) {
+      const page = await this.deps.pimi.workspaces.list({
+        filter: { includeBackground: true },
+        page: { limit: 200, ...(cursor ? { cursor } : {}) },
+      });
+      const match = page.entries.find((entry) => entry.workspaceDirectory === directory);
+      if (match) return match.id;
+      if (!page.pageInfo.hasMore || !page.pageInfo.nextCursor) return null;
+      cursor = page.pageInfo.nextCursor;
+    }
+  }
+
   recordReport(candidateId: string, summary: string): void {
     this.reports.set(candidateId, summary);
     const node = this.state.nodes[candidateId];
@@ -966,13 +1038,13 @@ export class RunController {
       generation.promotedId = best.node.id;
       await this.note(
         "promotion",
-        `${best.node.id} "${best.node.hypothesis?.title}" promoted: ${incumbent.score!.mean} to ${best.node.score!.mean} (confidence ${best.node.confidence?.toFixed(2) ?? "n/a"})`,
+        `${best.node.id} "${best.node.hypothesis?.title}" promoted: ${incumbent.score!.mean} to ${best.node.score!.mean} (confidence ${confidenceText(best.node.confidence ?? null)})`,
         best.node.id,
         generation.n,
       );
     } else {
       const reason = best
-        ? `best candidate ${best.node.id} gained ${best.node.gain!.toFixed(4)}, which did not clear the noise rule`
+        ? `best candidate ${best.node.id} gained ${displayNumber(best.node.gain!, 4)}, which did not clear the noise rule`
         : "no candidate produced a score";
       await this.note(
         "system",
@@ -1012,6 +1084,7 @@ export class RunController {
     return {
       goal: this.config.goal,
       evaluatorCommand: this.config.evaluator.command,
+      repeats: this.config.evaluator.repeats,
       direction: this.config.evaluator.direction,
       protectedPaths: [...this.config.protectedPaths, ...this.config.evaluator.files],
       archive: archiveSummary(this.state),
@@ -1035,5 +1108,5 @@ function attemptNote(id: string, outcome: AttemptOutcome): string {
 }
 
 function formatScore(mean: number, stdev: number): string {
-  return stdev > 0 ? `${mean} ± ${stdev.toPrecision(3)}` : String(mean);
+  return stdev > 0 ? `${mean} ± ${displayNumber(stdev, 3)}` : String(mean);
 }

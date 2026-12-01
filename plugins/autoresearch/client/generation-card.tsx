@@ -1,11 +1,11 @@
-import { Badge, Card, Markdown } from "@pimi/plugin/client/ui";
+import { Card, Markdown } from "@pimi/plugin/client/ui";
 import { useCallback, useMemo, useState } from "react";
 import { Text, View } from "react-native";
 import type { CandidateNode, Generation, RunState } from "../shared/contracts.js";
 import { useLab } from "./lab-context.js";
-import { formatDuration, formatSpend, NODE_TONE } from "./format.js";
+import { formatDuration, formatSpend, NODE_DOT } from "./format.js";
 import { gainOf } from "./lab.js";
-import { CandidateLink, Chip, OpenChatButton } from "./parts.js";
+import { CandidateLink, Chip, OpenChatButton, Status } from "./parts.js";
 import type { Styles } from "./styles.js";
 
 function outcomeLine(state: RunState, generation: Generation): string | null {
@@ -27,7 +27,7 @@ function HypothesisLine(props: { node: CandidateNode; styles: Styles }) {
   return (
     <View style={styles.row}>
       <CandidateLink id={node.id} label={`${node.id} ${node.hypothesis?.title ?? ""}`.trim()} />
-      <Badge label={node.status} tone={NODE_TONE[node.status]} />
+      <Status label={node.status} dot={NODE_DOT[node.status]} styles={styles} />
     </View>
   );
 }

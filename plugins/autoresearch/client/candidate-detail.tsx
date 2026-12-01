@@ -1,5 +1,5 @@
 import { useRpc, useTopic } from "@pimi/plugin/client";
-import { Badge, Card, Loading, MetricCard } from "@pimi/plugin/client/ui";
+import { Card, Loading, MetricCard } from "@pimi/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
 import { Text, View } from "react-native";
@@ -13,12 +13,12 @@ import {
   keptEval,
 } from "./candidate-data.js";
 import { Curves, LiveSeqWatcher } from "./curves.js";
-import { formatNumber, formatPercent, formatSigned, NODE_TONE } from "./format.js";
+import { formatNumber, formatPercent, formatSigned, formatSpread, NODE_DOT } from "./format.js";
 import { MetricsTable, ParamsTable } from "./kv-tables.js";
 import { useLab } from "./lab-context.js";
 import { gainOf, nodeTitle } from "./lab.js";
 import { LiveProgress } from "./live-progress.js";
-import { CandidateLink, ClampedText, CopyButton, OpenChatButton } from "./parts.js";
+import { CandidateLink, ClampedText, CopyButton, OpenChatButton, Status } from "./parts.js";
 
 /** The only topic reader in the detail: renders live step progress for one evaluating candidate. */
 function DetailLive(props: { candidateId: string }) {
@@ -94,7 +94,7 @@ function Score(props: { node: CandidateNode }) {
             <MetricCard
               label="Objective"
               value={formatNumber(score.mean)}
-              hint={`± ${formatNumber(score.stdev)}`}
+              hint={`± ${formatSpread(score.stdev)}`}
             />
           </View>
           {baseline === null ? null : (
@@ -118,7 +118,7 @@ function Score(props: { node: CandidateNode }) {
         </View>
         <Text style={styles.muted}>
           {`Repeats: ${score.values.map((value) => formatNumber(value)).join(", ")}`}
-          {node.noise === null ? "" : `. Noise ${formatNumber(node.noise)}`}
+          {node.noise === null ? "" : `. Noise ${formatSpread(node.noise)}`}
         </Text>
       </View>
     </Card>
@@ -148,7 +148,7 @@ export function CandidateDetail(props: { candidateId: string }) {
       <View style={styles.stack8}>
         <Text style={styles.title}>{nodeTitle(node)}</Text>
         <View style={styles.row}>
-          <Badge label={node.status} tone={NODE_TONE[node.status]} />
+          <Status label={node.status} dot={NODE_DOT[node.status]} styles={styles} />
           <OpenChatButton agentId={node.agentId} />
           {node.branch ? (
             <CopyButton label="Copy branch" text={node.branch} styles={styles} />

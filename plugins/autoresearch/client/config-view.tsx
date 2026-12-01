@@ -1,6 +1,6 @@
 import { SettingsCard, SettingsRow, SettingsSection } from "@pimi/plugin/client/ui";
 import { Text, View } from "react-native";
-import type { RunState } from "../shared/contracts.js";
+import { BASELINE_ID, type RunState } from "../shared/contracts.js";
 import { ActionButton } from "./action-button.js";
 import { formatNumber } from "./format.js";
 import { useLab } from "./lab-context.js";
@@ -26,9 +26,12 @@ function agent(selection: { provider: string; modeId?: string }): string {
 /** "A candidate must gain more than 2 x 0.012 = 0.024", from the run's own numbers. */
 function noiseSentence(state: RunState): string {
   const { noiseFactor, minGain } = state.config;
-  const noise = state.nodes[state.incumbentId]?.noise ?? null;
+  // Same rule as the server's compare(): the larger stdev of the baseline and the incumbent.
+  const baseline = state.nodes[BASELINE_ID]?.score;
+  const incumbent = state.nodes[state.incumbentId]?.score;
+  const noise = baseline && incumbent ? Math.max(baseline.stdev, incumbent.stdev) : null;
   const floor = minGain > 0 ? `, and at least ${minGain}` : "";
-  if (noise === null) {
+  if (noise === null || noise === 0) {
     return `A candidate must gain more than ${noiseFactor} x the noise of its repeats${floor}. No noise is measured yet.`;
   }
   return `A candidate must gain more than ${noiseFactor} x ${formatNumber(

@@ -61,7 +61,7 @@ export function buildTree(state: RunState) {
 
 /** The decision tree: one band per generation, a verdict behind each box. */
 export function Tree() {
-  const { structure, styles, selectedId, select } = useLab();
+  const { structure, styles, selectedId, select, open } = useLab();
   const graph = useMemo(() => buildTree(structure), [structure]);
   return (
     <Card title="Decision tree">
@@ -73,10 +73,11 @@ export function Tree() {
           edges={graph.edges}
           selectedId={selectedId}
           onSelect={select}
+          onOpen={open}
         />
         <Text style={styles.muted}>
           Green: current best and its ancestors. Amber: running. Red: failed or invalid. Press a box
-          for its verdict.
+          for its verdict, or its arrow for the full view.
         </Text>
       </View>
     </Card>

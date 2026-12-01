@@ -13,6 +13,8 @@ export interface Lab {
   wide: boolean;
   selectedId: string | undefined;
   select(id: string): void;
+  /** Opens the candidate in the full view instead of beside the tab. */
+  open(id: string): void;
   /** Opens the Samples tab with this candidate chosen. */
   compare(id: string): void;
   openAgent?: (agentId: string) => void;

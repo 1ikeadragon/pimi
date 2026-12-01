@@ -3,7 +3,7 @@ import { StyleSheet } from "react-native";
 
 export const DETAIL_PANE_WIDTH = 420;
 /** Content width from which candidate detail sits beside the tab content. */
-export const WIDE_MIN_WIDTH = 1100;
+export const WIDE_MIN_WIDTH = 900;
 
 export function makeStyles(theme: PluginHostProps["theme"], compact: boolean) {
   const gutter = compact ? 16 : 24;
@@ -45,6 +45,25 @@ export function makeStyles(theme: PluginHostProps["theme"], compact: boolean) {
       flexShrink: 1,
     },
     monoBody: { color: theme.colors.foreground, fontSize: 12, fontFamily: "monospace" },
+    status: { flexDirection: "row", alignItems: "center", gap: 6 },
+    dotRunning: {
+      width: 7,
+      height: 7,
+      borderRadius: 4,
+      backgroundColor: theme.colors.statusDotRunning ?? theme.colors.accent,
+    },
+    dotSuccess: {
+      width: 7,
+      height: 7,
+      borderRadius: 4,
+      backgroundColor: theme.colors.statusDotSuccess ?? theme.colors.statusSuccess,
+    },
+    dotDanger: {
+      width: 7,
+      height: 7,
+      borderRadius: 4,
+      backgroundColor: theme.colors.statusDotDanger ?? theme.colors.statusDanger,
+    },
     danger: { color: theme.colors.statusDanger, fontSize: 13 },
     success: { color: theme.colors.statusSuccess, fontSize: 13 },
     warning: { color: theme.colors.statusWarning, fontSize: 13 },

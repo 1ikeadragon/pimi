@@ -12,6 +12,7 @@ import {
   type RunState,
 } from "../shared/contracts.js";
 import { ActionButton } from "./action-button.js";
+import { OpenFullView } from "./parts.js";
 import { CandidateDetail } from "./candidate-detail.js";
 import { CandidatesTable } from "./candidates-table.js";
 import { ConfigView } from "./config-view.js";
@@ -59,8 +60,9 @@ function DetailPane(props: { candidateId: string; styles: Styles; onClose(): voi
   return (
     <View style={styles.detailPane}>
       <ScrollView contentContainerStyle={styles.paneContent}>
-        <View style={styles.row}>
+        <View style={styles.spread}>
           <ActionButton label="Close" styles={styles} onPress={props.onClose} />
+          <OpenFullView id={props.candidateId} />
         </View>
         <CandidateDetail key={props.candidateId} candidateId={props.candidateId} />
       </ScrollView>
@@ -102,7 +104,18 @@ function RunBody(props: {
     },
     [wide],
   );
-  const closeDetail = useCallback(() => setSelectedId(undefined), []);
+  // Wide panes show the candidate beside the tab; expanded shows it full width like narrow panes do.
+  const [expanded, setExpanded] = useState(false);
+  const closeDetail = useCallback(() => {
+    setSelectedId(undefined);
+    setExpanded(false);
+  }, []);
+  const open = useCallback((id: string) => {
+    setSelectedId(id);
+    setCompareId(undefined);
+    setExpanded(true);
+  }, []);
+  const collapseDetail = useCallback(() => setExpanded(false), []);
   const copyConfig = useCallback(() => onCopy(state.config), [onCopy, state.config]);
 
   const lab = useMemo<Lab>(
@@ -115,10 +128,23 @@ function RunBody(props: {
       wide,
       selectedId,
       select,
+      open,
       compare,
       openAgent: props.openAgent,
     }),
-    [runId, state, structure, styles, compact, wide, selectedId, select, compare, props.openAgent],
+    [
+      runId,
+      state,
+      structure,
+      styles,
+      compact,
+      wide,
+      selectedId,
+      select,
+      open,
+      compare,
+      props.openAgent,
+    ],
   );
 
   // The Samples tab shows only when some candidate has samples. Same chosen ids and key as the tab.
@@ -162,14 +188,18 @@ function RunBody(props: {
     [act, finalize, runId, toast],
   );
 
-  const pushed = !wide && selectedId !== undefined;
+  const pushed = selectedId !== undefined && (!wide || expanded);
   return (
     <LabContext.Provider value={lab}>
       <View style={styles.runRoot} onLayout={onLayout}>
         {pushed ? (
           <ScrollView contentContainerStyle={styles.pushed}>
             <View style={styles.row}>
-              <ActionButton label="Back" styles={styles} onPress={closeDetail} />
+              <ActionButton
+                label="Back"
+                styles={styles}
+                onPress={wide ? collapseDetail : closeDetail}
+              />
             </View>
             <CandidateDetail key={selectedId} candidateId={selectedId} />
           </ScrollView>

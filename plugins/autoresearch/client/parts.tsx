@@ -1,9 +1,23 @@
-import { copyText, useToast } from "@pimi/plugin/client/ui";
+import { copyText, Icon, useToast } from "@pimi/plugin/client/ui";
 import { useCallback, useState, type ReactNode } from "react";
 import { Pressable, Text, View, type TextStyle } from "react-native";
 import { ActionButton } from "./action-button.js";
 import { useLab } from "./lab-context.js";
+import type { StatusDot } from "./format.js";
 import type { Styles } from "./styles.js";
+
+const DOT_STYLE = { running: "dotRunning", success: "dotSuccess", danger: "dotDanger" } as const;
+
+/** A status as the sidebar shows an agent's: a colored dot and a plain label. */
+export function Status(props: { label: string; dot: StatusDot; styles: Styles }) {
+  const { styles, dot } = props;
+  return (
+    <View style={styles.status}>
+      {dot === "idle" ? null : <View style={styles[DOT_STYLE[dot]]} />}
+      <Text style={styles.muted}>{props.label}</Text>
+    </View>
+  );
+}
 
 /** Pressable text that reports its own `value`. */
 export function LinkText(props: {
@@ -123,4 +137,23 @@ export function OpenChatButton(props: { agentId: string | null }) {
   }, [agentId, openAgent]);
   if (!agentId || !openAgent) return null;
   return <ActionButton label="Open chat" styles={styles} onPress={open} />;
+}
+
+const OPEN_HIT_SLOP = 8;
+
+/** External-link icon that opens the candidate in the full view. */
+export function OpenFullView(props: { id: string }) {
+  const { styles, open } = useLab();
+  const { id } = props;
+  const press = useCallback(() => open(id), [open, id]);
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Open ${id} in full view`}
+      hitSlop={OPEN_HIT_SLOP}
+      onPress={press}
+    >
+      <Icon name="ExternalLink" size={15} color={String(styles.muted.color)} />
+    </Pressable>
+  );
 }

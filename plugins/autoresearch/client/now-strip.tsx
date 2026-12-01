@@ -1,5 +1,5 @@
 import { useTopic } from "@pimi/plugin/client";
-import { Badge, Card } from "@pimi/plugin/client/ui";
+import { Card } from "@pimi/plugin/client/ui";
 import { memo, useCallback, useMemo } from "react";
 import { Pressable, Text, View } from "react-native";
 import {
@@ -12,7 +12,7 @@ import { Elapsed } from "./elapsed.js";
 import { useLab } from "./lab-context.js";
 import { isActive, nodeTitle } from "./lab.js";
 import { LiveProgress } from "./live-progress.js";
-import { OpenChatButton } from "./parts.js";
+import { OpenChatButton, OpenFullView, Status } from "./parts.js";
 import type { Styles } from "./styles.js";
 
 function phaseLabel(node: CandidateNode, live: LiveEval | undefined): string {
@@ -44,9 +44,10 @@ const NowRow = memo(function NowRow(props: {
           {nodeTitle(node)}
         </Text>
         <View style={styles.row}>
-          <Badge label={label} tone={label === "queued" ? "neutral" : "warning"} />
+          <Status label={label} dot={label === "queued" ? "idle" : "running"} styles={styles} />
           {node.attempt !== null ? <Text style={styles.muted}>attempt {node.attempt}</Text> : null}
           {since !== null ? <Elapsed since={since} style={styles.mono} /> : null}
+          <OpenFullView id={node.id} />
         </View>
       </View>
       {live ? <LiveProgress live={live} styles={styles} compact={props.compact} /> : null}

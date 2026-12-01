@@ -15,7 +15,7 @@ import type { EvalPaths } from "./store.js";
 
 const OutputSchema = z.object({
   objective: z.number().finite(),
-  metrics: z.record(z.string(), z.number()).optional(),
+  metrics: z.record(z.string(), z.number().finite()).optional(),
   params: z.record(z.string(), ScalarSchema).optional(),
   samples: z.array(SampleSchema).optional(),
   checkpoints: z.array(CheckpointSchema).optional(),

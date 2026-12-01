@@ -1,35 +1,44 @@
 import type { Tone } from "@pimi/plugin/client/ui";
 import type { CandidateStatus, RunStatus, Score } from "../shared/contracts.js";
+import { confidenceText, displayNumber } from "../shared/number.js";
 
-export const STATUS_TONE: Record<RunStatus, Tone> = {
-  running: "warning",
-  paused: "neutral",
-  stopped: "neutral",
-  completed: "positive",
-  failed: "negative",
+/** Dot color of each status, matching the sidebar's agent dots. `idle` draws no dot. */
+export type StatusDot = "running" | "success" | "danger" | "idle";
+
+export const RUN_DOT: Record<RunStatus, StatusDot> = {
+  running: "running",
+  paused: "idle",
+  stopped: "idle",
+  completed: "success",
+  failed: "danger",
 };
 
-export const NODE_TONE: Record<CandidateStatus, Tone> = {
-  pending: "neutral",
-  running: "warning",
-  invalid: "negative",
-  evaluated: "neutral",
-  promoted: "positive",
-  failed: "negative",
+export const NODE_DOT: Record<CandidateStatus, StatusDot> = {
+  pending: "idle",
+  running: "running",
+  invalid: "danger",
+  evaluated: "idle",
+  promoted: "success",
+  failed: "danger",
 };
 
 const DASH = "-";
 
+/** A spread (stdev, noise) needs two significant digits, not the five a mean gets. */
+export function formatSpread(value: number | null): string {
+  return value === null ? DASH : displayNumber(value, 2);
+}
+
 export function formatNumber(value: number | null): string {
-  return value === null ? DASH : String(Number(value.toPrecision(5)));
+  return value === null ? DASH : displayNumber(value, 5);
 }
 
 export function formatScore(score: Score | null): string {
-  return score ? `${formatNumber(score.mean)} ± ${formatNumber(score.stdev)}` : DASH;
+  return score ? `${formatNumber(score.mean)} ± ${formatSpread(score.stdev)}` : DASH;
 }
 
 export function formatConfidence(value: number | null): string {
-  return value === null ? DASH : value.toFixed(2);
+  return value === null ? DASH : confidenceText(value);
 }
 
 /** `1,200`. */
@@ -76,16 +85,23 @@ export function formatSigned(value: number | null): string {
   return `${value > 0 ? "+" : ""}${formatNumber(value)}`;
 }
 
+/** `+17.7`, one decimal, signed, never `-0.0`. */
+export function displayPercent(percent: number): string {
+  const rounded = Math.round(percent * 10) / 10;
+  if (rounded === 0) return "0.0";
+  return `${rounded > 0 ? "+" : ""}${rounded.toFixed(1)}`;
+}
+
 /** `+17.7%` for a change of `value` over `reference`; a dash when the reference is zero. */
 export function formatPercent(value: number | null, reference: number | null): string {
   if (value === null || reference === null || reference === 0) return DASH;
   const percent = (value / Math.abs(reference)) * 100;
-  return `${percent > 0 ? "+" : ""}${percent.toFixed(1)}%`;
+  return `${displayPercent(percent)}%`;
 }
 
 /** A number for a sortable table cell, rounded the way `formatNumber` shows it. */
 export function cellNumber(value: number | null | undefined): number | string {
-  return value === null || value === undefined ? DASH : Number(value.toPrecision(5));
+  return value === null || value === undefined ? DASH : Number(displayNumber(value, 5));
 }
 
 export function formatSpend(spend: { turns: number; usd: number }): string {

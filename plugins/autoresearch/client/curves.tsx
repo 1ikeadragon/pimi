@@ -60,7 +60,7 @@ function linesFor(state: RunState, node: CandidateNode): Line[] {
     if (id && state.nodes[id]) roles.set(id, [...(roles.get(id) ?? []), role]);
   };
   add(node.parentId, "parent");
-  add(state.incumbentId, "incumbent");
+  add(state.incumbentId, "current best");
   add(BASELINE_ID, "baseline");
   return [...roles].map(([id, names]) => {
     const shown = names.filter((name) => name !== "baseline");
