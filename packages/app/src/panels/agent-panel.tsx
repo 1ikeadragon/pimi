@@ -111,6 +111,7 @@ import { derivePendingPermissionKey, normalizeAgentSnapshot } from "@/utils/agen
 import type { WorkspaceFileOpenRequest } from "@/workspace/file-open";
 import { buildDraftAgentSetup, type ClientSlashCommand } from "@/client-slash-commands";
 import { openBrowserFromSlashCommand } from "@/desktop/browser/open-url";
+import { openPimiGoals, pushNewPimiGoal } from "@/navigation/pimi-goals";
 import { useNextPrompt } from "@/prompts/use-next-prompt";
 
 interface ChatAgentStateShape {
@@ -1687,6 +1688,24 @@ function ActiveAgentComposer({
 
   const handleClientSlashCommand = useCallback(
     async (command: ClientSlashCommand, args: string) => {
+      if (command.kind === "open-goal") {
+        const current = resolveChatAgentFromSession(useSessionStore.getState(), serverId, agentId);
+        let agentSpec: string | undefined;
+        if (current) {
+          agentSpec = current.model ? `${current.provider}/${current.model}` : current.provider;
+        }
+        if (args.trim()) {
+          pushNewPimiGoal({
+            serverId,
+            objective: args.trim(),
+            cwd: current?.cwd,
+            agent: agentSpec,
+          });
+        } else {
+          openPimiGoals({ serverId });
+        }
+        return;
+      }
       if (command.kind === "open-browser" || command.kind === "annotate-page") {
         openBrowserFromSlashCommand({
           workspaceKey: buildWorkspaceTabPersistenceKey({ serverId, workspaceId }),

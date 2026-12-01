@@ -29,6 +29,7 @@ export interface PimiToolConfig {
   description?: string;
   inputSchema?: z.ZodRawShape | z.ZodType;
   outputSchema?: z.ZodRawShape;
+  listed?: true;
 }
 
 export interface PimiToolDefinition extends PimiToolConfig {

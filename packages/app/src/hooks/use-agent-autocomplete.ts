@@ -157,6 +157,7 @@ const CLIENT_COMMAND_ICONS = {
   "replace-agent-with-draft": "new-draft",
   "open-browser": "browser",
   "annotate-page": "browser",
+  "open-goal": "command",
 } as const satisfies Record<ClientSlashCommand["kind"], AutocompleteOption["icon"]>;
 
 interface CommandOptionContext {

@@ -1281,16 +1281,23 @@ export class RunController {
 
   /** One sentence for the candidate that gained most: why it was or was not promoted. */
   private verdictOf(comparison: Comparison): string {
-    const { minGain, noiseFactor } = this.config;
+    const { minGain, noiseFactor, evaluator } = this.config;
     const gain = num(comparison.gain);
     const noiseBar = noiseFactor * comparison.noise;
     if (comparison.promote) {
+      if (evaluator.repeats === 1 || comparison.noise === 0) {
+        return minGain > 0
+          ? `Promoted: gain ${gain} exceeds minGain ${minGain}.`
+          : `Promoted: gain ${gain} beats the current best.`;
+      }
       return `Promoted: gain ${gain} is above ${noiseFactor} x noise ${num(
         comparison.noise,
       )} and above minGain ${minGain}.`;
     }
-    if (minGain > noiseBar) {
-      return `Not promoted: gain ${gain} is not above minGain ${minGain}.`;
+    if (evaluator.repeats === 1 || minGain >= noiseBar) {
+      return minGain > 0
+        ? `Not promoted: gain ${gain} is not above minGain ${minGain}.`
+        : `Not promoted: gain ${gain} did not beat the current best.`;
     }
     return `Not promoted: gain ${gain} is not above ${noiseFactor} x noise ${num(
       comparison.noise,

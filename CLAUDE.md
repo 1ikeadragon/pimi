@@ -45,6 +45,7 @@ At the start of non-trivial work, list `docs/` and skim anything relevant to the
 | [docs/custom-providers.md](docs/custom-providers.md)                 | Custom provider config: Z.AI, Alibaba/Qwen, ACP agents, profiles, custom binaries                                              |
 | [docs/plugins.md](docs/plugins.md)                                   | Local plugin manifest, directory source config, RPCs, native surfaces, and attachment sources                                  |
 | [docs/autoresearch.md](docs/autoresearch.md)                         | Autoresearch plugin: evaluator contract, isolation guarantees and limits, noise rule, finalize                                 |
+| [docs/goal-mode.md](docs/goal-mode.md)                               | Native Goal Mode: fresh-context iterations, verification commands, independent verifier, stall guard, steering, `/goal`        |
 | [docs/extension-points.md](docs/extension-points.md)                 | Making UI replaceable by plugins: `overridable`, slots, adapters, the fast path, safe mode, app-wide scope                     |
 | [docs/service-proxy.md](docs/service-proxy.md)                       | Service proxy: exposing workspace scripts at public URLs, DNS setup, reverse proxy config                                      |
 | [docs/relay-endpoint-security.md](docs/relay-endpoint-security.md)   | Relay E2EE: Noise NK mapping, record framing, admission, pairing reset, relay registration, close codes                        |

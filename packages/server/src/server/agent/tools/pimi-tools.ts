@@ -83,6 +83,8 @@ import {
 } from "../../automation/service.js";
 import { HeartbeatNotFoundError, type HeartbeatService } from "../../heartbeat/service.js";
 import { FlowNotFoundError, FlowStateError, type FlowService } from "../../flow/service.js";
+import type { GoalService } from "../../goal/service.js";
+import { registerGoalTools } from "../../goal/tools.js";
 import { FlowRunStatusSchema, FlowSchema, type Flow } from "@pimi/protocol/flow/types";
 import {
   AutomationAuditEntrySchema,
@@ -181,6 +183,7 @@ export interface PimiToolHostDependencies {
   getDaemonTcpPort?: () => number | null;
   automationService?: AutomationService | null;
   flowService?: FlowService | null;
+  goalService?: GoalService | null;
   heartbeatService?: HeartbeatService | null;
   vaultService?: VaultService;
   attackService?: AttackService | null;
@@ -711,6 +714,7 @@ function createToolCatalog(
     workspaceScripts,
     automationService,
     flowService,
+    goalService,
     heartbeatService,
     providerSnapshotManager,
     daemonConfigStore,
@@ -3516,6 +3520,13 @@ function createToolCatalog(
       return { content: [], structuredContent: ensureValidJson({ recorded: true }) };
     },
   );
+
+  registerGoalTools({
+    registerTool,
+    goalService,
+    agentManager,
+    callerAgentId,
+  });
 
   registerTool(
     "create_heartbeat",

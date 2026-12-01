@@ -45,6 +45,7 @@ import type {
 } from "@pimi/protocol/attack/types";
 import type { AutomationDefinition, AutomationOrigin } from "@pimi/protocol/automation/types";
 import type { FlowDefinition, FlowOrigin } from "@pimi/protocol/flow/types";
+import type { GoalCreateInput, GoalSteerPatch } from "@pimi/protocol/goal/types";
 import type { PromptSuggestionPosition, SavedPromptDefinition } from "@pimi/protocol/prompt/types";
 import type { HeartbeatCadence } from "@pimi/protocol/heartbeat/types";
 import type {
@@ -783,6 +784,46 @@ export type FlowRunRetryPayload = Extract<
 export type FlowRunPreparePayload = Extract<
   SessionOutboundMessage,
   { type: "flow.run.prepare.response" }
+>["payload"];
+export type GoalListPayload = Extract<
+  SessionOutboundMessage,
+  { type: "goal.list.response" }
+>["payload"];
+export type GoalGetPayload = Extract<
+  SessionOutboundMessage,
+  { type: "goal.get.response" }
+>["payload"];
+export type GoalCreatePayload = Extract<
+  SessionOutboundMessage,
+  { type: "goal.create.response" }
+>["payload"];
+export type GoalPausePayload = Extract<
+  SessionOutboundMessage,
+  { type: "goal.pause.response" }
+>["payload"];
+export type GoalResumePayload = Extract<
+  SessionOutboundMessage,
+  { type: "goal.resume.response" }
+>["payload"];
+export type GoalStopPayload = Extract<
+  SessionOutboundMessage,
+  { type: "goal.stop.response" }
+>["payload"];
+export type GoalSteerPayload = Extract<
+  SessionOutboundMessage,
+  { type: "goal.steer.response" }
+>["payload"];
+export type GoalFinalizePayload = Extract<
+  SessionOutboundMessage,
+  { type: "goal.finalize.response" }
+>["payload"];
+export type GoalDeletePayload = Extract<
+  SessionOutboundMessage,
+  { type: "goal.delete.response" }
+>["payload"];
+export type GoalChangedPayload = Extract<
+  SessionOutboundMessage,
+  { type: "goal.changed" }
 >["payload"];
 export type AutomationCreatePayload = Extract<
   SessionOutboundMessage,
@@ -1606,6 +1647,7 @@ const SHARED_READ_REQUESTS: ReadonlySet<string> = new Set([
   "automation.list.request",
   "automation.draft.list.request",
   "flow.list.request",
+  "goal.list.request",
   "prompt.list.request",
   "provider.harness_updates.check.request",
 ]);
@@ -7884,6 +7926,84 @@ export class DaemonClient {
         input: options.input,
         agentId: options.agentId,
       },
+    });
+  }
+
+  async goalList(options: { requestId?: string } = {}): Promise<GoalListPayload> {
+    return this.sendNamespacedCorrelatedSessionRequest({
+      requestId: options.requestId,
+      message: { type: "goal.list.request" },
+    });
+  }
+
+  async goalGet(options: { requestId?: string; goalId: string }): Promise<GoalGetPayload> {
+    return this.sendNamespacedCorrelatedSessionRequest({
+      requestId: options.requestId,
+      message: { type: "goal.get.request", goalId: options.goalId },
+    });
+  }
+
+  async goalCreate(options: {
+    requestId?: string;
+    input: GoalCreateInput;
+  }): Promise<GoalCreatePayload> {
+    return this.sendNamespacedCorrelatedSessionRequest({
+      requestId: options.requestId,
+      message: { type: "goal.create.request", input: options.input },
+    });
+  }
+
+  async goalPause(options: { requestId?: string; goalId: string }): Promise<GoalPausePayload> {
+    return this.sendNamespacedCorrelatedSessionRequest({
+      requestId: options.requestId,
+      message: { type: "goal.pause.request", goalId: options.goalId },
+    });
+  }
+
+  async goalResume(options: { requestId?: string; goalId: string }): Promise<GoalResumePayload> {
+    return this.sendNamespacedCorrelatedSessionRequest({
+      requestId: options.requestId,
+      message: { type: "goal.resume.request", goalId: options.goalId },
+    });
+  }
+
+  async goalStop(options: { requestId?: string; goalId: string }): Promise<GoalStopPayload> {
+    return this.sendNamespacedCorrelatedSessionRequest({
+      requestId: options.requestId,
+      message: { type: "goal.stop.request", goalId: options.goalId },
+    });
+  }
+
+  async goalSteer(options: {
+    requestId?: string;
+    goalId: string;
+    patch: GoalSteerPatch;
+  }): Promise<GoalSteerPayload> {
+    return this.sendNamespacedCorrelatedSessionRequest({
+      requestId: options.requestId,
+      message: { type: "goal.steer.request", goalId: options.goalId, patch: options.patch },
+    });
+  }
+
+  async goalFinalize(options: {
+    requestId?: string;
+    goalId: string;
+    branchName?: string;
+  }): Promise<GoalFinalizePayload> {
+    return this.sendNamespacedCorrelatedSessionRequest({
+      requestId: options.requestId,
+      message: {
+        type: "goal.finalize.request",
+        goalId: options.goalId,
+        ...(options.branchName ? { branchName: options.branchName } : {}),
+      },
+    });
+  }
+
+  async goalDelete(options: { requestId?: string; goalId: string }): Promise<GoalDeletePayload> {
+    return this.sendNamespacedCorrelatedSessionRequest({
+      requestId: options.requestId,
+      message: { type: "goal.delete.request", goalId: options.goalId },
     });
   }
 

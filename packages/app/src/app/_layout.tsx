@@ -114,6 +114,7 @@ import { PIMI_AGENT_GRID_ROUTE } from "@/navigation/pimi-agent-grid";
 import { PIMI_USAGE_ROUTE } from "@/navigation/pimi-usage";
 import { PIMI_LIBRARY_ROUTE } from "@/navigation/pimi-library";
 import { PIMI_TASKS_ROUTE } from "@/navigation/pimi-tasks";
+import { PIMI_GOALS_ROUTE } from "@/navigation/pimi-goals";
 import { PIMI_REVIEW_ROUTE } from "@/navigation/pimi-review";
 import { PimiVoiceBubble } from "@/desktop/pimi-voice-bubble";
 import {
@@ -1056,6 +1057,7 @@ function AppWithSidebar({ children }: { children: ReactNode }) {
       pathname === PIMI_AGENT_GRID_ROUTE ||
       pathname === PIMI_USAGE_ROUTE ||
       pathname === PIMI_TASKS_ROUTE ||
+      pathname === PIMI_GOALS_ROUTE ||
       pathname === PIMI_REVIEW_ROUTE ||
       pathname === PIMI_LIBRARY_ROUTE ||
       pathname === "/new" ||
@@ -1098,6 +1100,7 @@ function RootStack() {
         <Stack.Screen name="pimi-agent-grid" />
         <Stack.Screen name="pimi-usage" />
         <Stack.Screen name="pimi-tasks" />
+        <Stack.Screen name="pimi-goals" />
         <Stack.Screen name="pimi-review" />
         <Stack.Screen name="pimi-library" />
         <Stack.Screen name="sessions" />

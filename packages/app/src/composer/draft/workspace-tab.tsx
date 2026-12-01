@@ -8,6 +8,7 @@ import { invariant } from "@/utils/invariant";
 import { Composer } from "@/composer";
 import type { ClientSlashCommand } from "@/client-slash-commands";
 import { openBrowserFromSlashCommand } from "@/desktop/browser/open-url";
+import { openPimiGoals, pushNewPimiGoal } from "@/navigation/pimi-goals";
 import { type ComposerEditingSession, useComposerFullscreen } from "@/composer/editing-session";
 import { ComposerImportPill } from "@/composer/draft/import-pill";
 import { COMPOSER_PILL_CLEARANCE } from "@/composer/pill-styles";
@@ -605,6 +606,19 @@ export function WorkspaceDraftComposer({
   );
   const handleClientSlashCommand = useCallback(
     async (command: ClientSlashCommand, args: string) => {
+      if (command.kind === "open-goal") {
+        const trimmed = args.trim();
+        if (trimmed) {
+          pushNewPimiGoal({
+            serverId,
+            objective: trimmed,
+            cwd: composerState.workingDir || undefined,
+          });
+        } else {
+          openPimiGoals({ serverId });
+        }
+        return;
+      }
       if (command.kind !== "open-browser" && command.kind !== "annotate-page") return;
       openBrowserFromSlashCommand({
         workspaceKey: buildWorkspaceTabPersistenceKey({ serverId, workspaceId: workspaceId ?? "" }),
@@ -614,7 +628,7 @@ export function WorkspaceDraftComposer({
         invalidUrlMessage: t("workspace.browser.errors.invalidUrl"),
       });
     },
-    [serverId, t, tabId, workspaceId],
+    [composerState.workingDir, serverId, t, tabId, workspaceId],
   );
   return (
     <View style={animatedStaticStyles.inputAreaWrapper} onLayout={onInputAreaLayout}>

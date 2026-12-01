@@ -224,6 +224,7 @@ function Field(props: {
 export function NewRun(props: {
   styles: Styles;
   defaultDirectory: string;
+  defaultProvider?: string;
   /** Prefills the form from an existing run. */
   initial?: RunConfig;
   onCancel(): void;
@@ -233,7 +234,14 @@ export function NewRun(props: {
   const create = useRpc(createRun);
   const toast = useToast();
   const draft = useRef<Draft>(
-    props.initial ? draftFrom(props.initial) : { ...EMPTY, directory: props.defaultDirectory },
+    props.initial
+      ? draftFrom(props.initial)
+      : {
+          ...EMPTY,
+          directory: props.defaultDirectory,
+          researcher: props.defaultProvider ?? "",
+          executor: props.defaultProvider ?? "",
+        },
   );
   const [direction, setDirection] = useState<"maximize" | "minimize">(
     props.initial?.evaluator.direction ?? "maximize",
