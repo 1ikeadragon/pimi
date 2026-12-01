@@ -12,7 +12,6 @@ export function AutoresearchItem({ currentScreen, openScreen }: PluginSidebarIte
       icon="FlaskConical"
       label="Autoresearch"
       active={currentScreen?.screenId === "autoresearch"}
-      badge={active > 0 ? active : undefined}
       status={active > 0 ? "warning" : undefined}
       onPress={open}
     />
