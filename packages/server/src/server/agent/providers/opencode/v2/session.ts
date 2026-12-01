@@ -636,14 +636,19 @@ export class OpenCodeV2Session implements AgentSession {
         this.emitTimeline(streamed);
       return;
     }
-    if (event.type === "session.tool.progress")
-      this.shellTail.progress(event.data.id, event.data.metadata);
-    else if (event.type === "session.tool.success" || event.type === "session.tool.failed")
-      this.shellTail.finished(event.data.id);
+    this.observeShellOrUsageEvent(event);
     this.permissions.observe(event);
     this.usage.observe(event);
     this.turns.observe(event);
     this.scheduleReconcile();
+  }
+  private observeShellOrUsageEvent(event: import("@opencode/client").OpenCodeEvent) {
+    if (event.type === "session.tool.progress")
+      this.shellTail.progress(event.data.id, event.data.metadata);
+    else if (event.type === "session.tool.success" || event.type === "session.tool.failed")
+      this.shellTail.finished(event.data.id);
+    else if (event.type === "session.usage.updated")
+      this.info = { ...this.info, cost: event.data.cost, tokens: event.data.tokens };
   }
   /** Applies one event; returns true when it was the connection handshake and reconciled. */
   private async handleStreamEvent(

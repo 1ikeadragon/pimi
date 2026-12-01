@@ -71,6 +71,8 @@ export class SessionTurns {
   private revision = 0;
   private execution: ExecutionEvent | null = null;
   private sequence = 0;
+  private sequenceInitialized = false;
+  private syncingSequence: Promise<void> | null = null;
   private refresh: Promise<void> | null = null;
   private dirty = false;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -146,6 +148,10 @@ export class SessionTurns {
     options?: AgentRunOptions,
   ) {
     try {
+      if (!this.sequenceInitialized) {
+        await this.syncSequence();
+        if (this.turn !== turn) return;
+      }
       await this.dispatch(input, options, turn.output);
       if (this.turn !== turn) return;
       turn.accepted = true;
@@ -164,6 +170,7 @@ export class SessionTurns {
     if (event.type === "session.execution.started") this.observeActiveTurn();
     this.execution = event;
     this.sequence = event.durable.seq;
+    this.sequenceInitialized = true;
     this.requestReconciliation();
   }
   // OpenCode ends the execution when the user denies its permission or dismisses its question,
@@ -215,7 +222,11 @@ export class SessionTurns {
       this.observeActiveTurn();
       return;
     }
-    if (!turn?.accepted) return;
+    if (!turn) {
+      if (!this.sequenceInitialized) await this.syncSequence();
+      return;
+    }
+    if (!turn.accepted) return;
     // Idle outcome survives shutdown, and /event has no replay. Recover the latest
     // durable execution even when its start or terminal was lost across reconnect.
     const execution = await this.readExecution();
@@ -226,6 +237,7 @@ export class SessionTurns {
     if (!execution) return;
     this.execution = execution;
     this.sequence = execution.durable.seq;
+    this.sequenceInitialized = true;
     if (
       execution.type === "session.execution.started" ||
       (execution.type === "session.execution.interrupted" &&
@@ -250,7 +262,7 @@ export class SessionTurns {
     options?: AgentRunOptions,
     output?: ReturnType<typeof structuredOutput>,
   ) {
-    const command = input.text.match(/^\/([^\s]+)(?:\s+([\s\S]*))?$/);
+    const command = input.text.trim().match(/^\/([^\s]+)(?:\s+([\s\S]*))?$/);
     if (command?.[1] === "compact" || command?.[1] === "summarize") {
       await this.options.client().session.compact({ sessionID: this.options.id });
       return;
@@ -309,6 +321,23 @@ export class SessionTurns {
         turnId: turn.id,
         usage: usageFromV2(info),
       });
+  }
+  // Advances the durable sequence cursor past prior executions on resumed/reopened sessions so a
+  // newly accepted command (e.g. /compact) cannot mistake a previous turn's terminal event for its own.
+  private syncSequence(): Promise<void> {
+    if (this.sequenceInitialized) return Promise.resolve();
+    this.syncingSequence ??= (async () => {
+      try {
+        const latest = await this.readExecution();
+        if (latest && latest.durable.seq > this.sequence) {
+          this.sequence = latest.durable.seq;
+        }
+        this.sequenceInitialized = true;
+      } finally {
+        this.syncingSequence = null;
+      }
+    })();
+    return this.syncingSequence;
   }
   private async readExecution(): Promise<ExecutionEvent | null> {
     let execution = this.execution;

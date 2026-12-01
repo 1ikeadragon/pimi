@@ -31,7 +31,7 @@ import {
 } from "@/utils/desktop-window";
 import { isWeb } from "@/constants/platform";
 import { getDesktopHost, usesPimiMacTitlebar } from "./host";
-import { PimiNavigationHistory } from "./pimi-navigation-history";
+import { PimiNavigationHistory, usePimiNavigationHistoryTracker } from "./pimi-navigation-history";
 import { PimiDraftEditorAction, usePimiWorkbench } from "./use-pimi-workbench";
 import { parseHostWorkspaceRouteFromPathname } from "@/utils/host-routes";
 import {
@@ -139,13 +139,11 @@ function PimiWorkbenchToggle() {
 }
 
 function PimiTitlebar({
-  pathname,
   section,
   padding,
   slotRef,
   projects,
 }: {
-  pathname: string;
   section: PimiWorkspaceSection | null;
   padding: number;
   slotRef: (element: HTMLDivElement | null) => void;
@@ -159,7 +157,7 @@ function PimiTitlebar({
       dataSet={PIMI_GLASS}
     >
       <TitlebarDragRegion />
-      <PimiNavigationHistory pathname={pathname} section={section} />
+      <PimiNavigationHistory />
       {projects ? (
         <ToolbarButton
           testID="pimi-ide-projects"
@@ -182,6 +180,11 @@ function PimiTitlebar({
   );
 }
 
+const INLINE_CHROME_VALUE = {
+  history: <PimiNavigationHistory />,
+  switcher: <PimiWorkbenchToggle />,
+};
+
 function useInlineChrome(pathname: string, covered: boolean) {
   const { mode: workbenchMode } = usePimiWorkbench();
   const titlebar = shouldShowPimiTitlebar(pathname, covered);
@@ -190,17 +193,10 @@ function useInlineChrome(pathname: string, covered: boolean) {
     !covered &&
     workbenchMode === "agent" &&
     parseHostWorkspaceRouteFromPathname(pathname) !== null;
-  const value = useMemo(
-    () =>
-      inline
-        ? {
-            history: <PimiNavigationHistory pathname={pathname} section={null} />,
-            switcher: <PimiWorkbenchToggle />,
-          }
-        : null,
-    [inline, pathname],
-  );
-  return { hasHistoryBar: titlebar && !inline, inlineChromeValue: value };
+  return {
+    hasHistoryBar: titlebar && !inline,
+    inlineChromeValue: inline ? INLINE_CHROME_VALUE : null,
+  };
 }
 
 export function PimiConsoleContent({
@@ -217,6 +213,7 @@ export function PimiConsoleContent({
   const host = getDesktopHost();
   const publishBounds = host?.setPimiContentBounds;
   const section = usePimiWorkspaceSection();
+  usePimiNavigationHistoryTracker(pathname, section);
   const covered = section !== null;
   const { hasHistoryBar, inlineChromeValue } = useInlineChrome(pathname, covered);
   const macTitlebar = usesPimiMacTitlebar();
@@ -286,7 +283,6 @@ export function PimiConsoleContent({
       <View style={fill}>
         {hasHistoryBar ? (
           <PimiTitlebar
-            pathname={pathname}
             section={section}
             padding={historyPadding}
             slotRef={setTitlebarSlot}

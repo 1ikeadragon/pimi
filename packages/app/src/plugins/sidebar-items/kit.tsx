@@ -1,12 +1,27 @@
 import type { SidebarRowProps } from "@pimi/plugin/client/ui";
+import { Puzzle } from "lucide-react-native";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
+import { HeaderToggleButton } from "@/components/headers/header-toggle-button";
+import { DensityIcon } from "@/components/ui/density-icon";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { SidebarHeaderRow } from "@/components/sidebar/sidebar-header-row";
 import { SidebarSeparator as AppSidebarSeparator } from "@/components/sidebar/sidebar-separator";
+import { SELECTED_CLASS_NAME } from "@/styles/motion";
+import { skinRadius } from "@/styles/skin";
 import { parsePluginIcon, pluginIconComponent } from "../icons";
 import { useSidebarItemFrame } from "./frame";
+
+const NO_SHORTCUT: [] = [];
+const SELECTED = { selected: true } as const;
+
+function dotStyleForStatus(status: SidebarRowProps["status"]) {
+  if (status === "positive") return styles.dotSuccess;
+  if (status === "warning") return styles.dotWarning;
+  if (status === "negative") return styles.dotDanger;
+  return styles.dotNeutral;
+}
 
 /**
  * An item may render several rows. Any press inside a row, on the row or on its trailing content,
@@ -49,16 +64,51 @@ export function SidebarRow({
     () => trailing ?? (badge === undefined ? undefined : <RowBadge badge={badge} />),
     [trailing, badge],
   );
+  const resolvedLabel = label ?? frame.title;
+  const testID = id ? `${frame.testID}-${id}` : frame.testID;
+
+  if (frame.rail) {
+    const showDot =
+      status !== undefined || (badge !== undefined && String(badge).trim().length > 0);
+    const dotStyle = dotStyleForStatus(status);
+    const tooltipLabel =
+      badge !== undefined && String(badge).trim().length > 0
+        ? `${resolvedLabel} (${String(badge)})`
+        : resolvedLabel;
+    return (
+      <View ref={rowRef} collapsable={false} onStartShouldSetResponderCapture={anchorHere}>
+        <HeaderToggleButton
+          onPress={handlePress}
+          tooltipLabel={tooltipLabel}
+          tooltipKeys={NO_SHORTCUT}
+          tooltipSide="right"
+          accessibilityRole="button"
+          accessibilityLabel={tooltipLabel}
+          accessibilityState={active ? SELECTED : undefined}
+          style={[styles.railButton, active && styles.railButtonSelected]}
+          testID={testID}
+        >
+          <DensityIcon
+            icon={iconComponent ?? Puzzle}
+            size="sm"
+            color={active ? "foreground" : "foregroundMuted"}
+          />
+          {showDot ? <View style={[styles.railDot, dotStyle]} /> : null}
+        </HeaderToggleButton>
+      </View>
+    );
+  }
+
   return (
     <View ref={rowRef} collapsable={false} onStartShouldSetResponderCapture={anchorHere}>
       <SidebarHeaderRow
         icon={iconComponent}
-        label={label ?? frame.title}
+        label={resolvedLabel}
         onPress={handlePress}
         isActive={active}
         trailing={trailingContent}
         statusTone={status}
-        testID={id ? `${frame.testID}-${id}` : frame.testID}
+        testID={testID}
         variant={frame.section === "footer" ? "inline" : "compact"}
       />
     </View>
@@ -72,6 +122,7 @@ function RowBadge({ badge }: { badge: string | number }) {
 /** The sidebar's separator line, run edge to edge across the section like the app's own. */
 export function SidebarSeparator() {
   const frame = useSidebarItemFrame("SidebarSeparator");
+  if (frame.rail) return <View style={styles.railSeparator} />;
   return (
     <View style={frame.section === "footer" ? styles.footer : styles.header}>
       <AppSidebarSeparator />
@@ -88,5 +139,30 @@ const styles = StyleSheet.create((theme) => ({
   footer: {
     marginHorizontal: -theme.spacing[2],
     marginVertical: theme.spacing[0.5],
+  },
+  railButton: {
+    borderRadius: skinRadius(theme, 8),
+  },
+  railButtonSelected: {
+    backgroundColor: theme.colors.surfaceSidebarSelected,
+    _web: { _classNames: SELECTED_CLASS_NAME },
+  },
+  railDot: {
+    position: "absolute",
+    top: 3,
+    right: 3,
+    width: 6,
+    height: 6,
+    borderRadius: theme.borderRadius.full,
+  },
+  dotNeutral: { backgroundColor: theme.colors.foreground },
+  dotSuccess: { backgroundColor: theme.colors.statusSuccess },
+  dotWarning: { backgroundColor: theme.colors.statusWarning },
+  dotDanger: { backgroundColor: theme.colors.statusDanger },
+  railSeparator: {
+    width: 22,
+    height: 1,
+    marginVertical: 2,
+    backgroundColor: theme.colors.border,
   },
 }));

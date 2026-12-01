@@ -244,10 +244,26 @@ export class V2Timeline {
     message: Extract<SessionMessageInfo, { type: "compaction" }>,
     push: (item: AgentTimelineItem) => void,
   ) {
+    if (message.status === "failed") {
+      if (this.content.get(message.id) === "failed") return;
+      this.content.set(message.id, "failed");
+      const detail = message.error.message.trim() || message.error.type;
+      push({ type: "error", message: `Compaction failed: ${detail}` });
+      return;
+    }
     const status = message.status === "running" ? "loading" : "completed";
     if (this.content.get(message.id) === status) return;
     this.content.set(message.id, status);
-    push({ type: "compaction", status });
+    const preTokens =
+      message.status === "completed" && message.tokens
+        ? message.tokens.input + message.tokens.cache.read + message.tokens.cache.write
+        : 0;
+    push({
+      type: "compaction",
+      status,
+      trigger: message.reason,
+      ...(preTokens > 0 ? { preTokens } : {}),
+    });
   }
 }
 

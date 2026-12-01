@@ -1,8 +1,9 @@
 import { router, useUnstableGlobalHref, type Href } from "expo-router";
 import { ChevronLeft, ChevronRight } from "lucide-react-native";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
+import { create } from "zustand";
 import type { PimiDestination, PimiWorkspaceSection } from "@pimi/protocol/pimi-task";
 import { HeaderToggleButton } from "@/components/headers/header-toggle-button";
 import { DensityIcon } from "@/components/ui/density-icon";
@@ -23,15 +24,58 @@ type Visit =
   | { kind: "workspace"; workspace: ActiveWorkspaceSelection; agentId: string | null }
   | { kind: "route"; href: string };
 
+interface HistoryEntry {
+  visit: Visit;
+  key: string;
+  recordedAt: number;
+}
+
+interface PendingRestore {
+  target: HistoryEntry;
+  index: number;
+  timer: ReturnType<typeof setTimeout>;
+  softTimer: ReturnType<typeof setTimeout> | null;
+}
+
+interface NavigationHistoryState {
+  entries: HistoryEntry[];
+  index: number;
+}
+
 const SECTION_DESTINATIONS: Record<PimiWorkspaceSection, PimiDestination> = {
   memory: { view: "memory" },
   spaces: { view: "spaces" },
 };
 const HISTORY_LIMIT = 100;
-const RESTORE_TIMEOUT_MS = 2_000;
+const RESTORE_TIMEOUT_MS = 1_200;
+const WORKSPACE_HYDRATE_COALESCE_MS = 1_000;
+const SOFT_MATCH_SETTLE_MS = 180;
 const NO_KEYS: [] = [];
 
-function restoreVisit(visit: Visit) {
+const usePimiNavigationHistoryStore = create<NavigationHistoryState>(() => ({
+  entries: [],
+  index: -1,
+}));
+
+let pendingRestore: PendingRestore | null = null;
+
+function clearPendingRestore(): void {
+  if (!pendingRestore) return;
+  clearTimeout(pendingRestore.timer);
+  if (pendingRestore.softTimer) clearTimeout(pendingRestore.softTimer);
+  pendingRestore = null;
+}
+
+function sameWorkspace(a: Visit, b: Visit): boolean {
+  return (
+    a.kind === "workspace" &&
+    b.kind === "workspace" &&
+    a.workspace.serverId === b.workspace.serverId &&
+    a.workspace.workspaceId === b.workspace.workspaceId
+  );
+}
+
+function restoreVisit(visit: Visit): void {
   const host = getDesktopHost();
   if (visit.kind === "section") {
     host?.showPimiWorkspace?.(SECTION_DESTINATIONS[visit.section]);
@@ -46,6 +90,74 @@ function restoreVisit(visit: Visit) {
       target: visit.agentId ? { kind: "agent", agentId: visit.agentId } : undefined,
     });
   }
+}
+
+function moveHistory(step: -1 | 1): void {
+  const { entries, index } = usePimiNavigationHistoryStore.getState();
+  const next = index + step;
+  const entry = entries[next];
+  if (!entry) return;
+
+  clearPendingRestore();
+  const timer = setTimeout(() => {
+    clearPendingRestore();
+  }, RESTORE_TIMEOUT_MS);
+  pendingRestore = { target: entry, index: next, timer, softTimer: null };
+  usePimiNavigationHistoryStore.setState({ index: next });
+  restoreVisit(entry.visit);
+}
+
+function recordHistoryVisit(visit: Visit, visitKey: string): void {
+  const now = Date.now();
+  if (pendingRestore) {
+    if (pendingRestore.target.key === visitKey) {
+      clearPendingRestore();
+      return;
+    }
+    // Restoring a workspace whose focused agent settles slightly differently (e.g. closed tab):
+    // give a brief window for exact match, then accept the landed visit without truncating forward.
+    if (sameWorkspace(visit, pendingRestore.target.visit)) {
+      if (pendingRestore.softTimer) clearTimeout(pendingRestore.softTimer);
+      const targetIndex = pendingRestore.index;
+      pendingRestore.softTimer = setTimeout(() => {
+        clearPendingRestore();
+        usePimiNavigationHistoryStore.setState((state) => {
+          if (state.index !== targetIndex || !state.entries[targetIndex]) return state;
+          const nextEntries = [...state.entries];
+          nextEntries[targetIndex] = { visit, key: visitKey, recordedAt: Date.now() };
+          return { entries: nextEntries };
+        });
+      }, SOFT_MATCH_SETTLE_MS);
+    }
+    return;
+  }
+
+  usePimiNavigationHistoryStore.setState((state) => {
+    const current = state.entries[state.index];
+    if (current?.key === visitKey) return state;
+
+    // Coalesce initial workspace layout hydration (agentId: null -> focused agentId) into one entry.
+    if (
+      current &&
+      current.visit.kind === "workspace" &&
+      current.visit.agentId === null &&
+      sameWorkspace(current.visit, visit) &&
+      now - current.recordedAt <= WORKSPACE_HYDRATE_COALESCE_MS
+    ) {
+      const nextEntries = [...state.entries];
+      nextEntries[state.index] = { visit, key: visitKey, recordedAt: now };
+      return { entries: nextEntries };
+    }
+
+    const nextEntries = [
+      ...state.entries.slice(0, state.index + 1),
+      { visit, key: visitKey, recordedAt: now },
+    ].slice(-HISTORY_LIMIT);
+    return {
+      entries: nextEntries,
+      index: nextEntries.length - 1,
+    };
+  });
 }
 
 function useVisit(pathname: string, section: PimiWorkspaceSection | null) {
@@ -69,60 +181,32 @@ function useVisit(pathname: string, section: PimiWorkspaceSection | null) {
   }, [agentId, href, pathname, section, workspace]);
 }
 
-export function PimiNavigationHistory({
-  pathname,
-  section,
-}: {
-  pathname: string;
-  section: PimiWorkspaceSection | null;
-}) {
+/**
+ * Mounted once at the console root so navigation history survives inline-chrome ↔ titlebar
+ * transitions (e.g. Chat → Review, Chat → Spaces, Chat → Autoresearch, Agent → IDE).
+ */
+export function usePimiNavigationHistoryTracker(
+  pathname: string,
+  section: PimiWorkspaceSection | null,
+): void {
   const visit = useVisit(pathname, section);
-  const visitKey = JSON.stringify(visit);
-  const history = useRef<{ visit: Visit; key: string }[]>([]);
-  const pending = useRef<{ key: string; timer: ReturnType<typeof setTimeout> } | null>(null);
-  const [index, setIndex] = useState(-1);
-  const [restoring, setRestoring] = useState(false);
+  const visitKey = visit ? JSON.stringify(visit) : null;
   const previousPath = useRef(pathname);
 
   useEffect(() => {
     const pathChanged = previousPath.current !== pathname;
     previousPath.current = pathname;
-    if (!visit || (pathChanged && section)) return;
-    if (pending.current) {
-      if (pending.current.key !== visitKey) return;
-      clearTimeout(pending.current.timer);
-      pending.current = null;
-      setRestoring(false);
-    }
-    if (history.current[index]?.key === visitKey) return;
-    const entries = [...history.current.slice(0, index + 1), { visit, key: visitKey }];
-    history.current = entries.slice(-HISTORY_LIMIT);
-    setIndex(history.current.length - 1);
-  }, [index, pathname, section, visit, visitKey, restoring]);
+    if (!visit || !visitKey || (pathChanged && section)) return;
+    recordHistoryVisit(visit, visitKey);
+  }, [pathname, section, visit, visitKey]);
+}
 
-  useEffect(
-    () => () => {
-      if (pending.current) clearTimeout(pending.current.timer);
-    },
-    [],
+export function PimiNavigationHistory() {
+  const canGoBack = usePimiNavigationHistoryStore((state) => state.index > 0);
+  const canGoForward = usePimiNavigationHistoryStore(
+    (state) => state.index >= 0 && state.index < state.entries.length - 1,
   );
 
-  const move = useCallback(
-    (step: -1 | 1) => {
-      const next = index + step;
-      const entry = history.current[next];
-      if (pending.current || !entry) return;
-      const timer = setTimeout(() => {
-        pending.current = null;
-        setRestoring(false);
-      }, RESTORE_TIMEOUT_MS);
-      pending.current = { key: entry.key, timer };
-      setRestoring(true);
-      setIndex(next);
-      restoreVisit(entry.visit);
-    },
-    [index],
-  );
   // A card open in Spaces takes the first back press, so back never leaves the section with it open.
   const back = useCallback(async () => {
     if (
@@ -131,15 +215,15 @@ export function PimiNavigationHistory({
         .catch(() => false)
     )
       return;
-    move(-1);
-  }, [move]);
-  const forward = useCallback(() => move(1), [move]);
+    moveHistory(-1);
+  }, []);
+  const forward = useCallback(() => moveHistory(1), []);
 
   return (
     <View style={styles.buttons}>
       <HeaderToggleButton
         onPress={back}
-        disabled={restoring || index <= 0}
+        disabled={!canGoBack}
         tooltipLabel="Go back"
         tooltipKeys={NO_KEYS}
         tooltipSide="bottom"
@@ -150,7 +234,7 @@ export function PimiNavigationHistory({
       </HeaderToggleButton>
       <HeaderToggleButton
         onPress={forward}
-        disabled={restoring || index >= history.current.length - 1}
+        disabled={!canGoForward}
         tooltipLabel="Go forward"
         tooltipKeys={NO_KEYS}
         tooltipSide="bottom"
