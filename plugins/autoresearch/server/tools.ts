@@ -353,35 +353,51 @@ export function statusTool(manager: RunManager, live: LiveHub, ready: Promise<vo
 
 /** Steer a running, paused, or completed run: send pinned guidance, promote a candidate, or tune settings. */
 export function steerTool(manager: RunManager, ready: Promise<void>, fixedRunId?: string) {
+  const sharedFields = {
+    guidance: z
+      .string()
+      .trim()
+      .min(1)
+      .optional()
+      .describe("Pinned instruction shown prominently to the researcher on future generations"),
+    promoteCandidateId: z
+      .string()
+      .trim()
+      .min(1)
+      .optional()
+      .describe("Set the current best to this evaluated candidate id (or baseline)"),
+    config: SteerConfigSchema.optional().describe("Live-updated run settings or budget limits"),
+  };
+  if (fixedRunId) {
+    return defineAgentTool({
+      name: "autoresearch_steer",
+      description:
+        "Steer this autoresearch run without restarting it: add pinned guidance, override the current best candidate, or update goal, constraints, checks, sharedPaths, protectedPaths, repeats, generations, parallelism, evalParallelism, timeoutSec, noise/gain rules, or budget.",
+      input: z.object(sharedFields),
+      async execute({ guidance, promoteCandidateId, config }) {
+        try {
+          await ready;
+          await manager.steer(fixedRunId, { guidance, promoteCandidateId, config });
+          return { text: `Steered run ${fixedRunId}.`, structuredContent: { ok: true } };
+        } catch (error) {
+          return { text: error instanceof Error ? error.message : String(error), isError: true };
+        }
+      },
+    });
+  }
   return defineAgentTool({
     name: "autoresearch_steer",
     description:
       "Steer an autoresearch run without restarting it: add pinned guidance, override the current best candidate, or update goal, constraints, checks, sharedPaths, protectedPaths, repeats, generations, parallelism, evalParallelism, timeoutSec, noise/gain rules, or budget.",
     input: z.object({
-      runId: fixedRunId ? z.string().min(1).optional() : z.string().min(1),
-      guidance: z
-        .string()
-        .trim()
-        .min(1)
-        .optional()
-        .describe("Pinned instruction shown prominently to the researcher on future generations"),
-      promoteCandidateId: z
-        .string()
-        .trim()
-        .min(1)
-        .optional()
-        .describe("Set the current best to this evaluated candidate id (or baseline)"),
-      config: SteerConfigSchema.optional().describe("Live-updated run settings or budget limits"),
+      runId: z.string().min(1),
+      ...sharedFields,
     }),
     async execute({ runId, guidance, promoteCandidateId, config }) {
       try {
         await ready;
-        const targetId = fixedRunId ?? runId;
-        if (!targetId) {
-          return { text: "runId is required.", isError: true };
-        }
-        await manager.steer(targetId, { guidance, promoteCandidateId, config });
-        return { text: `Steered run ${targetId}.`, structuredContent: { ok: true } };
+        await manager.steer(runId, { guidance, promoteCandidateId, config });
+        return { text: `Steered run ${runId}.`, structuredContent: { ok: true } };
       } catch (error) {
         return { text: error instanceof Error ? error.message : String(error), isError: true };
       }

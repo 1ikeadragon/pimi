@@ -5,8 +5,8 @@ import { z } from "zod";
 export const MAX_LISTED_RUNS = 100;
 
 const AgentSelectionSchema = z.object({
-  /** `provider/model`, for example `claude/sonnet`. */
-  provider: z.string().trim().min(3),
+  /** `provider/model` (for example `claude/sonnet` or `opencode/<provider>/<model>`), or a bare provider id whose default model is resolved before starting. */
+  provider: z.string().trim().min(1),
   /** Defaults to the provider's unattended mode. */
   modeId: z.string().trim().min(1).optional(),
 });
