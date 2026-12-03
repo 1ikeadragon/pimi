@@ -133,15 +133,24 @@ export default function contribute(server: PluginServerContext) {
       async execute(input, { agent, pimi }) {
         try {
           await ready;
-          const fallbackAgent = { provider: agent.provider };
+          let fallbackAgent: { provider: string } | null = null;
+          if (!input.researcher || !input.executor) {
+            const handle = pimi.agents.ref(agent.id);
+            await handle.refresh().catch(() => null);
+            const current = handle.current();
+            const callerModel = current?.runtimeInfo?.model ?? current?.model ?? null;
+            fallbackAgent = {
+              provider: callerModel ? `${agent.provider}/${callerModel}` : agent.provider,
+            };
+          }
           const derivedName =
             input.name?.trim() || input.goal.trim().split("\n")[0]!.slice(0, 72) || "Autoresearch";
           const runId = await manager.create(pimi, {
             ...input,
             name: derivedName,
             directory: input.directory ?? agent.cwd,
-            researcher: input.researcher ?? fallbackAgent,
-            executor: input.executor ?? fallbackAgent,
+            researcher: input.researcher ?? fallbackAgent!,
+            executor: input.executor ?? fallbackAgent!,
           });
           return {
             text: `Started run ${runId}. Tell the person to open the Autoresearch screen (or type /autoresearch) to follow it.`,

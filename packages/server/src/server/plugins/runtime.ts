@@ -646,7 +646,7 @@ export class PluginRuntime {
         if (name === "agent.open.before") {
           const opened = request as SessionOpenWireRequest;
           this.collectMcpServers(mcpServers, mcpServerOwners, loaded, opened.mcpServers);
-          this.collectAgentTools(attached, loaded, opened.tools);
+          this.collectAgentTools(attached, loaded, opened.tools, { allowReplaceOwn: true });
         }
       } catch (error) {
         if (name === "agent.open.before")
@@ -706,13 +706,29 @@ export class PluginRuntime {
     attached: AttachedAgentTool[],
     loaded: LoadedPlugin,
     tools: SessionOpenWireRequest["tools"],
+    options?: { allowReplaceOwn?: boolean },
   ): void {
+    const seen = new Set<string>();
     for (const tool of tools) {
-      const collision = attached.find((entry) => entry.name === tool.name);
-      if (collision)
+      if (seen.has(tool.name)) {
+        throw new Error(`Duplicate agent tool ${tool.name} from plugin ${loaded.id}`);
+      }
+      seen.add(tool.name);
+      const collisionIndex = attached.findIndex((entry) => entry.name === tool.name);
+      if (collisionIndex >= 0) {
+        const collision = attached[collisionIndex]!;
+        if (options?.allowReplaceOwn && collision.pluginId === loaded.id) {
+          attached[collisionIndex] = {
+            ...tool,
+            pluginId: loaded.id,
+            pluginInstanceId: loaded.instanceId,
+          };
+          continue;
+        }
         throw new Error(
           `Agent tool ${tool.name} from plugin ${loaded.id} collides with plugin ${collision.pluginId}`,
         );
+      }
       attached.push({ ...tool, pluginId: loaded.id, pluginInstanceId: loaded.instanceId });
     }
   }

@@ -26,11 +26,16 @@ export function AutoresearchScreen({ theme, layout, params, navigation }: Plugin
   const workspaces = useWorkspaces();
   const agents = useAgents();
   const directory = workspaces.find((entry) => entry.id === context.workspaceId)?.directory ?? "";
-  const defaultProvider =
-    agents.find((entry) => entry.id === context.agentId)?.provider ??
-    agents.find((entry) => entry.workspaceId === context.workspaceId)?.provider ??
-    agents[0]?.provider ??
-    "";
+  const activeAgent =
+    agents.find((entry) => entry.id === context.agentId) ??
+    agents.find((entry) => entry.workspaceId === context.workspaceId) ??
+    agents[0];
+  let defaultProvider = "";
+  if (activeAgent) {
+    defaultProvider = activeAgent.model
+      ? `${activeAgent.provider}/${activeAgent.model}`
+      : activeAgent.provider;
+  }
   const navOpenAgent = navigation?.openAgent;
   const openAgent = useCallback((agentId: string) => navOpenAgent?.({ agentId }), [navOpenAgent]);
   const openRun = useCallback((runId: string) => setView({ kind: "run", runId }), []);

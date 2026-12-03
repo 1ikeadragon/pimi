@@ -102,6 +102,88 @@ function summarize(state: RunState): RunSummary {
   };
 }
 
+type ListModelsResult = Awaited<ReturnType<PimiApi["providers"]["listModels"]>>;
+
+async function resolveProviderModel(
+  pimi: PimiApi,
+  repoRoot: string,
+  rawProvider: string,
+  role: string,
+  modelsCache: Map<string, Promise<ListModelsResult>>,
+): Promise<string> {
+  const trimmed = rawProvider.trim();
+  const slash = trimmed.indexOf("/");
+  if (!trimmed || slash === 0 || slash === trimmed.length - 1) {
+    throw new Error(
+      `Invalid ${role} provider "${rawProvider}". Use "provider/model" format (for example "claude/sonnet" or "opencode/<provider>/<model>").`,
+    );
+  }
+  const listModels = (providerId: string) => {
+    let pending = modelsCache.get(providerId);
+    if (!pending) {
+      pending = pimi.providers.listModels(providerId, { cwd: repoRoot });
+      modelsCache.set(providerId, pending);
+    }
+    return pending;
+  };
+  if (slash < 0) {
+    const result = await listModels(trimmed);
+    if (result.error) {
+      throw new Error(
+        `Could not resolve default model for ${role} provider "${trimmed}": ${result.error}. Pass "${trimmed}/<model>" in "provider/model" format.`,
+      );
+    }
+    const selectable = (result.models ?? []).filter((entry) => entry.isSelectable !== false);
+    const chosen = selectable.find((entry) => entry.isDefault) ?? selectable[0];
+    if (!chosen) {
+      throw new Error(
+        `Could not resolve a model for ${role} provider "${trimmed}". Pass "${trimmed}/<model>" in "provider/model" format.`,
+      );
+    }
+    return `${trimmed}/${chosen.id}`;
+  }
+  const providerId = trimmed.slice(0, slash).trim();
+  const modelId = trimmed.slice(slash + 1).trim();
+  if (!providerId || !modelId) {
+    throw new Error(
+      `Invalid ${role} provider "${rawProvider}". Use "provider/model" format (for example "claude/sonnet" or "opencode/<provider>/<model>").`,
+    );
+  }
+  const result = await listModels(providerId);
+  if (result.error) {
+    throw new Error(`Could not list models of ${providerId} for ${role}: ${result.error}`);
+  }
+  if (providerId === "opencode" && !modelId.includes("/")) {
+    const matches = (result.models ?? []).filter(
+      (entry) => entry.isSelectable !== false && entry.id.endsWith(`/${modelId}`),
+    );
+    if (matches.length === 1) return `opencode/${matches[0]!.id}`;
+    const example = result.models?.[0]?.id ?? "opencode/big-pickle";
+    throw new Error(
+      `Invalid ${role} provider "${rawProvider}". OpenCode requires "opencode/<provider>/<model>" (for example "opencode/${example}").`,
+    );
+  }
+  return `${providerId}/${modelId}`;
+}
+
+async function resolveAgentSelection(
+  pimi: PimiApi,
+  repoRoot: string,
+  selection: RunConfig["researcher"],
+  role: string,
+  modelsCache: Map<string, Promise<ListModelsResult>>,
+): Promise<RunConfig["researcher"]> {
+  const provider = await resolveProviderModel(
+    pimi,
+    repoRoot,
+    selection.provider,
+    role,
+    modelsCache,
+  );
+  const modeId = await unattendedMode(pimi, repoRoot, { ...selection, provider }, role);
+  return { ...selection, provider, modeId };
+}
+
 async function unattendedMode(
   pimi: PimiApi,
   repoRoot: string,
@@ -181,16 +263,23 @@ export class RunManager {
         throw error;
       }
     }
+    const modelsCache = new Map<string, Promise<ListModelsResult>>();
     const resolved: RunConfig = {
       ...config,
-      researcher: {
-        ...config.researcher,
-        modeId: await unattendedMode(pimi, repoRoot, config.researcher, "researcher"),
-      },
-      executor: {
-        ...config.executor,
-        modeId: await unattendedMode(pimi, repoRoot, config.executor, "executor"),
-      },
+      researcher: await resolveAgentSelection(
+        pimi,
+        repoRoot,
+        config.researcher,
+        "researcher",
+        modelsCache,
+      ),
+      executor: await resolveAgentSelection(
+        pimi,
+        repoRoot,
+        config.executor,
+        "executor",
+        modelsCache,
+      ),
     };
     const id = randomUUID().slice(0, 8);
     const evaluatorDir = this.store.evaluatorDir(id);
