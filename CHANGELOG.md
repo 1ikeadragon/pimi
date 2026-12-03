@@ -2,6 +2,10 @@
 
 [Upstream release history and contributor credits](https://github.com/1ikeadragon/pimi/blob/9eb9f9e9fe879845e4c398b066ef03a60ecc74d9/CHANGELOG.md#0153---2026-11-06)
 
+## 0.17.93 - 2026-12-04
+
+- Fix Autoresearch runs failing before the first researcher turn (#5): allow a plugin's `agent.open.before` hook tools to specialize/shadow its own global `staticTools` for scoped agents without colliding (while keeping cross-plugin collision checks intact), omit `runId` from run-scoped `autoresearch_steer`, validate and resolve `provider/model` (including bare provider IDs, OpenCode `<provider>/<model>` sub-ids, and caller model fallbacks in `autoresearch_start` and the New Run screen) before persisting a run or scoring the baseline.
+
 ## 0.17.92 - 2026-12-02
 
 - Make Spaces canvas navigation fluid on macOS trackpads without switching to the Hand tool: plain empty-canvas drag (including three-finger trackpad drag) pans directly in Select mode while `Shift`/`Cmd`/`Ctrl`+drag starts marquee multi-selection, two-finger scroll/pinch pans and zooms across the entire Spaces view (including over floating overlays), and `overscroll-behavior: none` prevents macOS horizontal swipe-back hijacking.

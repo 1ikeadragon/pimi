@@ -1,6 +1,6 @@
 {
   "name": "@pimi/app",
-  "version": "0.17.92",
+  "version": "0.17.93",
   "private": true,
   "license": "PolyForm-Noncommercial-1.0.0",
   "main": "index.ts",
