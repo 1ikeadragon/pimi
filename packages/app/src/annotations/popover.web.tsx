@@ -15,15 +15,18 @@ import {
 import { createPortal } from "react-dom";
 import { useTranslation } from "@/i18n/use-translation";
 import { Text, View } from "react-native";
-import { StyleSheet } from "react-native-unistyles";
-import { MessageSquarePlus } from "lucide-react-native";
+import { StyleSheet, withUnistyles } from "react-native-unistyles";
+import { Check, MessageSquarePlus, Mic, RefreshCcw, X } from "lucide-react-native";
 import { EditingTextInput, type EditingTextInputHandle } from "@/components/ui/text-input";
 import { Button } from "@/components/ui/button";
+import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { VolumeMeter } from "@/components/volume-meter";
 import { computePosition, type Placement, type Rect } from "@/components/ui/anchor";
 import { useOverlayRegistration, type KeyboardInputEvent } from "@/keyboard";
 import { getOverlayRoot, useGlobalOverlayLayer } from "@/lib/overlay-root";
 import { SPACING } from "@/styles/theme";
 import type { AnnotationEditorOutcome, AnnotationEditSession } from "./edit-session";
+import { useAnnotationDictation } from "./use-annotation-dictation";
 import {
   SELECTION_ACTION_GAP,
   WINDOW_EDGE_GAP,
@@ -50,7 +53,7 @@ export const ANNOTATION_MARK_CLASS = "cm-pimi-annotation";
 /** The code a composer pill went to, pulsing with the opacity animated on the editor content. */
 export const ANNOTATION_PULSE_MARK_CLASS = "cm-pimi-annotation-pulse";
 
-const EDITOR_WIDTH = 280;
+const EDITOR_WIDTH = 300;
 const INPUT_MIN_HEIGHT = 36;
 const INPUT_MAX_HEIGHT = 120;
 const ENTER_ANIMATION_NAME = "pimi-annotation-enter";
@@ -152,17 +155,19 @@ export function AnnotationToolbar({
     // Pressing the button must not clear the selection it acts on.
     <div ref={toolbarRef} style={frameStyle} onMouseDown={keepSelection}>
       <div style={ENTER_STYLE}>
-        <Button
-          size="sm"
-          variant="secondary"
-          leftIcon={MessageSquarePlus}
-          onPress={onPress}
-          style={styles.toolbarButton}
-          accessibilityLabel="Annotate selection"
-          testID={testID}
-        >
-          Annotate
-        </Button>
+        <View style={styles.toolbarSurface}>
+          <Button
+            size="sm"
+            variant="secondary"
+            leftIcon={MessageSquarePlus}
+            onPress={onPress}
+            style={styles.toolbarButton}
+            accessibilityLabel="Annotate selection"
+            testID={testID}
+          >
+            Annotate
+          </Button>
+        </View>
       </div>
     </div>,
     getOverlayRoot(),
@@ -267,6 +272,30 @@ function growToContent(input: EditingTextInputHandle | null) {
   element.style.height = `${height}px`;
 }
 
+const ThemedVolumeMeter = withUnistyles(VolumeMeter, (theme) => ({
+  color: theme.colors.accent,
+}));
+const ThemedLoadingSpinner = withUnistyles(LoadingSpinner, (theme) => ({
+  color: theme.colors.foreground,
+}));
+
+function getTextareaSelection(input: EditingTextInputHandle | null, fallbackLength: number) {
+  const element = input?.getNativeRef();
+  if (element instanceof HTMLTextAreaElement) {
+    return {
+      start: element.selectionStart ?? fallbackLength,
+      end: element.selectionEnd ?? fallbackLength,
+    };
+  }
+  return { start: fallbackLength, end: fallbackLength };
+}
+
+function formatDictationDuration(seconds: number): string {
+  const mins = Math.floor(seconds / 60);
+  const secs = seconds % 60;
+  return `${mins.toString().padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
+}
+
 /**
  * The note for one annotation. Enter saves, Shift+Enter breaks the line, Escape cancels, and a
  * press outside keeps whatever was typed.
@@ -316,11 +345,14 @@ export function AnnotationNoteEditor({
     },
     [onClose],
   );
-  const keepChangedNote = useCallback(() => {
-    const current = noteRef.current.trim();
-    const changed = current !== savedNote.trim();
-    if (changed) session.saveNote(current);
-  }, [savedNote, session]);
+  const keepChangedNote = useCallback(
+    (override?: string) => {
+      const current = (override ?? noteRef.current).trim();
+      const changed = current !== savedNote.trim();
+      if (changed) session.saveNote(current);
+    },
+    [savedNote, session],
+  );
   const keepChangedNoteRef = useRef(keepChangedNote);
   keepChangedNoteRef.current = keepChangedNote;
   // The owning surface can go away under an open editor, as when its tab closes.
@@ -333,24 +365,98 @@ export function AnnotationNoteEditor({
 
   const changeNote = useCallback((text: string) => {
     setNote(text);
+    noteRef.current = text;
     growToContent(input.current);
   }, []);
 
+  const applyDictatedNote = useCallback(
+    (text: string, selection?: { start: number; end: number }) => {
+      setNote(text);
+      noteRef.current = text;
+      input.current?.replaceText(text, selection);
+      growToContent(input.current);
+    },
+    [],
+  );
+
+  const finishAndSave = useCallback(
+    (finalText?: string) => {
+      keepChangedNote(finalText);
+      close("saved");
+    },
+    [close, keepChangedNote],
+  );
+
+  const dictation = useAnnotationDictation({
+    source: session.attachment.source,
+    getText: () => input.current?.getText() ?? noteRef.current,
+    getSelection: () => getTextareaSelection(input.current, noteRef.current.length),
+    applyText: applyDictatedNote,
+    onFinalizedAndSave: finishAndSave,
+  });
+  const isDictatingActive =
+    dictation.isRecording || dictation.isProcessing || dictation.status === "failed";
+
   const save = useCallback(() => {
-    keepChangedNote();
-    close("saved");
-  }, [close, keepChangedNote]);
+    if (dictation.isRecording) {
+      void dictation.confirm(true);
+      return;
+    }
+    if (dictation.isProcessing) return;
+    finishAndSave();
+  }, [dictation, finishAndSave]);
 
   const cancel = useCallback(() => {
+    if (dictation.isRecording) {
+      void dictation.cancel();
+      return;
+    }
+    if (dictation.status === "failed") {
+      dictation.discard();
+      return;
+    }
     if (session.isNew) session.remove();
     close("cancelled");
-  }, [close, session]);
+  }, [close, dictation, session]);
+
+  const handleMicPress = useCallback(() => {
+    if (dictation.isRecording) {
+      void dictation.confirm(false);
+      return;
+    }
+    void dictation.start();
+  }, [dictation]);
+
+  const handleDictationDone = useCallback(() => {
+    void (async () => {
+      await dictation.confirm(false);
+      requestAnimationFrame(() => input.current?.focus());
+    })();
+  }, [dictation]);
+
+  const handleDictationCancel = useCallback(() => {
+    if (dictation.status === "failed") {
+      dictation.discard();
+      return;
+    }
+    void (async () => {
+      await dictation.cancel();
+      requestAnimationFrame(() => input.current?.focus());
+    })();
+  }, [dictation]);
+
+  const handleDictationRetry = useCallback(() => {
+    void dictation.retry();
+  }, [dictation]);
 
   // Adapted from T3 Code apps/web/src/components/chat/assistantCitationCommentDismissal.ts (MIT, © 2026 T3 Tools Inc.).
   const dismiss = useCallback(() => {
+    if (dictation.isRecording) {
+      void dictation.cancel();
+    }
     keepChangedNote();
     close("dismissed");
-  }, [close, keepChangedNote]);
+  }, [close, dictation, keepChangedNote]);
 
   useImperativeHandle(handleRef, () => ({ dismiss: () => dismiss() }), [dismiss]);
 
@@ -373,14 +479,18 @@ export function AnnotationNoteEditor({
         cancel();
         return true;
       }
-      if (event.key === "Enter" && !event.shiftKey && input.current?.isFocused()) {
+      if (
+        event.key === "Enter" &&
+        !event.shiftKey &&
+        (input.current?.isFocused() || dictation.isRecording)
+      ) {
         event.preventDefault();
         save();
         return true;
       }
       return false;
     },
-    [cancel, save],
+    [cancel, dictation.isRecording, save],
   );
   const scope = useOverlayRegistration({
     active: true,
@@ -389,6 +499,114 @@ export function AnnotationNoteEditor({
     onKeyDown: keyDown,
     manageFocus: false,
   });
+
+  let footerContent: ReactNode;
+  if (isDictatingActive) {
+    const isFailed = dictation.status === "failed";
+    let statusText: string | null = null;
+    if (isFailed) statusText = dictation.error ?? "Dictation failed";
+    else if (dictation.isProcessing) statusText = "Finalizing…";
+    else if (!dictation.hasTranscript) statusText = "Listening…";
+
+    let primaryControl: ReactNode;
+    if (dictation.isProcessing) {
+      primaryControl = (
+        <View style={styles.spinnerSlot}>
+          <ThemedLoadingSpinner size="small" />
+        </View>
+      );
+    } else if (isFailed) {
+      primaryControl = (
+        <Button
+          size="xs"
+          variant="accent"
+          leftIcon={RefreshCcw}
+          onPress={handleDictationRetry}
+          accessibilityLabel={t("message.dictation.retry")}
+          testID="annotation-dictation-retry"
+        />
+      );
+    } else {
+      primaryControl = (
+        <>
+          <Button
+            size="xs"
+            variant="secondary"
+            leftIcon={Check}
+            onPress={handleDictationDone}
+            accessibilityLabel={t("message.dictation.insert")}
+            testID="annotation-dictation-done"
+          />
+          <Button size="sm" variant="accent" onPress={save} testID="annotation-save">
+            {t("common.actions.save")}
+          </Button>
+        </>
+      );
+    }
+
+    footerContent = (
+      <View style={styles.dictationFooter} testID="annotation-dictation-bar">
+        <View style={styles.dictationStatusGroup}>
+          {!isFailed ? (
+            <>
+              <View style={styles.liveDot} />
+              <ThemedVolumeMeter
+                volume={dictation.volume}
+                isMuted={false}
+                isSpeaking={false}
+                orientation="horizontal"
+                variant="compact"
+              />
+              <Text style={styles.dictationTimer}>
+                {formatDictationDuration(dictation.duration)}
+              </Text>
+            </>
+          ) : null}
+          {statusText ? (
+            <Text
+              numberOfLines={1}
+              style={[styles.dictationStatus, isFailed && styles.dictationError]}
+            >
+              {statusText}
+            </Text>
+          ) : null}
+        </View>
+        <View style={styles.dictationActions}>
+          <Button
+            size="xs"
+            variant="ghost"
+            leftIcon={X}
+            onPress={handleDictationCancel}
+            disabled={dictation.isProcessing}
+            accessibilityLabel={t("message.dictation.cancel")}
+            testID="annotation-dictation-cancel"
+          />
+          {primaryControl}
+        </View>
+      </View>
+    );
+  } else {
+    footerContent = (
+      <View style={styles.footer}>
+        <Text style={styles.hint}>↵ to save</Text>
+        <Button
+          size="xs"
+          variant="ghost"
+          leftIcon={Mic}
+          onPress={handleMicPress}
+          disabled={!dictation.available}
+          accessibilityLabel={t("composer.voice.dictate")}
+          testID="annotation-dictate"
+        />
+        <Button size="sm" variant="ghost" onPress={cancel} testID="annotation-cancel">
+          {t("common.actions.cancel")}
+        </Button>
+        <Button size="sm" variant="accent" onPress={save} testID="annotation-save">
+          {t("common.actions.save")}
+        </Button>
+      </View>
+    );
+  }
 
   return (
     <AnchoredSurface
@@ -408,6 +626,7 @@ export function AnnotationNoteEditor({
         <EditingTextInput
           ref={input}
           multiline
+          editable={!dictation.isRecording && !dictation.isProcessing}
           initialValue={savedNote}
           onChangeText={changeNote}
           style={styles.input}
@@ -416,15 +635,7 @@ export function AnnotationNoteEditor({
           placeholder={t("chips.notePlaceholder")}
           testID="annotation-note-input"
         />
-        <View style={styles.footer}>
-          <Text style={styles.hint}>↵ to save</Text>
-          <Button size="sm" variant="ghost" onPress={cancel} testID="annotation-cancel">
-            {t("common.actions.cancel")}
-          </Button>
-          <Button size="sm" variant="accent" onPress={save} testID="annotation-save">
-            {t("common.actions.save")}
-          </Button>
-        </View>
+        {footerContent}
       </View>
     </AnchoredSurface>
   );
@@ -432,7 +643,15 @@ export function AnnotationNoteEditor({
 
 const styles = StyleSheet.create((theme) => ({
   highlight: { color: theme.colors.accent },
-  toolbarButton: { ...theme.shadow.sm },
+  toolbarSurface: {
+    backgroundColor: theme.colors.popover,
+    borderRadius: theme.borderRadius.lg,
+    overflow: "hidden",
+    ...theme.shadow.md,
+  },
+  toolbarButton: {
+    borderColor: theme.colors.borderAccent,
+  },
   editor: {
     backgroundColor: theme.colors.popover,
     borderWidth: theme.borderWidth[1],
@@ -465,5 +684,50 @@ const styles = StyleSheet.create((theme) => ({
     paddingHorizontal: theme.spacing[1],
     color: theme.colors.foregroundMuted,
     fontSize: theme.fontSize.sm,
+  },
+  dictationFooter: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: theme.spacing[2],
+  },
+  dictationStatusGroup: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[1],
+  },
+  liveDot: {
+    width: 7,
+    height: 7,
+    borderRadius: theme.borderRadius.full,
+    backgroundColor: theme.colors.destructive,
+  },
+  dictationTimer: {
+    fontSize: theme.fontSize.sm,
+    fontWeight: theme.fontWeight.semibold,
+    fontVariant: ["tabular-nums"],
+    color: theme.colors.foreground,
+  },
+  dictationStatus: {
+    flexShrink: 1,
+    fontSize: theme.fontSize.sm,
+    color: theme.colors.foregroundMuted,
+  },
+  dictationError: {
+    color: theme.colors.destructive,
+  },
+  dictationActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[1],
+    flexShrink: 0,
+  },
+  spinnerSlot: {
+    width: 28,
+    height: 28,
+    alignItems: "center",
+    justifyContent: "center",
   },
 }));
