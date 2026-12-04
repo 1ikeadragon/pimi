@@ -504,3 +504,235 @@ const overlayStyles = StyleSheet.create((theme) => ({
 }));
 
 const OVERLAY_ACCEPT_BUTTON_BG = { backgroundColor: "rgba(255, 255, 255, 0.25)" };
+
+const inlineSecondaryStyle = ({ pressed }: { pressed: boolean }) => [
+  inlineBarStyles.secondaryButton,
+  pressed && inlineBarStyles.buttonPressed,
+];
+
+const inlinePrimaryStyle = ({ pressed }: { pressed: boolean }) => [
+  inlineBarStyles.primaryButton,
+  pressed && inlineBarStyles.buttonPressed,
+];
+
+/**
+ * Compact inline dictation bar that replaces the composer's bottom toolbar while keeping
+ * the text editor visible so live transcription streams directly into the draft.
+ */
+export function DictationInlineBar({
+  volume,
+  duration,
+  hasTranscript,
+  isRecording,
+  isProcessing,
+  status,
+  errorText,
+  onCancel,
+  onAccept,
+  onAcceptAndSend,
+  onRetry,
+  onDiscard,
+}: Omit<DictationControlsProps, "onStart" | "disabled" | "transcript" | "onAcceptAndSend"> & {
+  hasTranscript: boolean;
+  errorText?: string;
+  onAcceptAndSend?: () => void;
+}) {
+  const { theme } = useUnistyles();
+  const { t } = useTranslation();
+  const isFailed = status === "failed";
+  const showActiveState = isRecording || isProcessing || isFailed;
+  const actionsDisabled = isProcessing;
+  const handleCancel = isFailed && onDiscard ? onDiscard : onCancel;
+  const cancelDisabled = actionsDisabled && !isFailed;
+
+  const liveDotStyle = useMemo(
+    () => [inlineBarStyles.liveDot, isProcessing && inlineBarStyles.liveDotProcessing],
+    [isProcessing],
+  );
+  const statusTextStyle = useMemo(
+    () => [inlineBarStyles.statusText, isFailed && inlineBarStyles.errorText],
+    [isFailed],
+  );
+  const cancelStyle = useMemo(
+    () =>
+      cancelDisabled
+        ? [inlineBarStyles.secondaryButton, inlineBarStyles.buttonDisabled]
+        : inlineSecondaryStyle,
+    [cancelDisabled],
+  );
+
+  if (!showActiveState) {
+    return null;
+  }
+
+  let statusLabel: string | null = null;
+  if (isFailed) {
+    statusLabel = errorText
+      ? t("message.dictation.failed", { error: errorText })
+      : t("message.dictation.failedRetry");
+  } else if (isProcessing) {
+    statusLabel = "Finalizing…";
+  } else if (status === "paused") {
+    statusLabel = t("message.dictation.paused");
+  } else if (!hasTranscript) {
+    statusLabel = "Listening…";
+  }
+
+  let primaryActions: React.ReactNode;
+  if (actionsDisabled) {
+    primaryActions = (
+      <View style={inlineBarStyles.loadingSlot}>
+        <LoadingSpinner size="small" color={theme.colors.foreground} />
+      </View>
+    );
+  } else if (isFailed) {
+    primaryActions = (
+      <Pressable
+        onPress={onRetry}
+        accessibilityRole="button"
+        accessibilityLabel={t("message.dictation.retry")}
+        style={inlinePrimaryStyle}
+      >
+        <RefreshCcw size={15} color={theme.colors.accentForeground} strokeWidth={2.25} />
+      </Pressable>
+    );
+  } else {
+    primaryActions = (
+      <>
+        <Pressable
+          onPress={onAccept}
+          accessibilityRole="button"
+          accessibilityLabel={t("message.dictation.insert")}
+          style={inlineSecondaryStyle}
+        >
+          <Check size={15} color={theme.colors.foreground} strokeWidth={2.5} />
+        </Pressable>
+        {onAcceptAndSend ? (
+          <Pressable
+            onPress={onAcceptAndSend}
+            accessibilityRole="button"
+            accessibilityLabel={t("message.dictation.insertAndSend")}
+            style={inlinePrimaryStyle}
+          >
+            <ArrowUp size={15} color={theme.colors.accentForeground} strokeWidth={2.5} />
+          </Pressable>
+        ) : null}
+      </>
+    );
+  }
+
+  return (
+    <View style={inlineBarStyles.container} testID="dictation-inline-bar">
+      <View style={inlineBarStyles.statusGroup}>
+        {!isFailed ? (
+          <>
+            <View style={liveDotStyle} />
+            <VolumeMeter
+              volume={volume}
+              isMuted={false}
+              isSpeaking={false}
+              orientation="horizontal"
+              variant="compact"
+              color={theme.colors.accent}
+            />
+            <Text style={inlineBarStyles.timerText}>{formatDuration(duration)}</Text>
+          </>
+        ) : null}
+        {statusLabel ? (
+          <Text numberOfLines={1} style={statusTextStyle}>
+            {statusLabel}
+          </Text>
+        ) : null}
+      </View>
+
+      <View style={inlineBarStyles.actionsGroup}>
+        <Pressable
+          onPress={handleCancel}
+          disabled={cancelDisabled}
+          accessibilityRole="button"
+          accessibilityLabel={t("message.dictation.cancel")}
+          style={cancelStyle}
+        >
+          <X size={15} color={theme.colors.foregroundMuted} strokeWidth={2.25} />
+        </Pressable>
+        {primaryActions}
+      </View>
+    </View>
+  );
+}
+
+const inlineBarStyles = StyleSheet.create((theme) => ({
+  container: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: theme.spacing[3],
+    minHeight: 32,
+  },
+  statusGroup: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[2],
+  },
+  liveDot: {
+    width: 8,
+    height: 8,
+    borderRadius: theme.borderRadius.full,
+    backgroundColor: theme.colors.destructive,
+  },
+  liveDotProcessing: {
+    backgroundColor: theme.colors.accent,
+    opacity: 0.7,
+  },
+  timerText: {
+    fontSize: theme.fontSize.sm,
+    fontWeight: theme.fontWeight.semibold,
+    fontVariant: ["tabular-nums"],
+    color: theme.colors.foreground,
+  },
+  statusText: {
+    flexShrink: 1,
+    fontSize: theme.fontSize.sm,
+    color: theme.colors.foregroundMuted,
+  },
+  errorText: {
+    color: theme.colors.destructive,
+  },
+  actionsGroup: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[2],
+    flexShrink: 0,
+  },
+  secondaryButton: {
+    width: 30,
+    height: 30,
+    borderRadius: theme.borderRadius.full,
+    backgroundColor: theme.colors.surface2,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  primaryButton: {
+    width: 30,
+    height: 30,
+    borderRadius: theme.borderRadius.full,
+    backgroundColor: theme.colors.accent,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  loadingSlot: {
+    width: 30,
+    height: 30,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  buttonDisabled: {
+    opacity: 0.45,
+  },
+  buttonPressed: {
+    opacity: 0.75,
+  },
+}));

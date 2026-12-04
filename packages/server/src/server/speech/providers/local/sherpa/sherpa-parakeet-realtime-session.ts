@@ -19,15 +19,22 @@ export class SherpaParakeetRealtimeTranscriptionSession
 
   private pcm16: Buffer = Buffer.alloc(0);
   private lastDecodeAt = 0;
+  private lastDecodeDurationMs = 0;
   private decoding = false;
   private pendingDecode = false;
   private readonly minDecodeIntervalMs: number;
+  private readonly silencePeakThreshold: number;
 
-  constructor(params: { engine: SherpaOfflineRecognizerEngine; minDecodeIntervalMs?: number }) {
+  constructor(params: {
+    engine: SherpaOfflineRecognizerEngine;
+    minDecodeIntervalMs?: number;
+    silencePeakThreshold?: number;
+  }) {
     super();
     this.engine = params.engine;
     this.requiredSampleRate = this.engine.sampleRate;
-    this.minDecodeIntervalMs = params.minDecodeIntervalMs ?? 350;
+    this.minDecodeIntervalMs = params.minDecodeIntervalMs ?? 300;
+    this.silencePeakThreshold = params.silencePeakThreshold ?? 300;
   }
 
   async connect(): Promise<void> {
@@ -58,20 +65,27 @@ export class SherpaParakeetRealtimeTranscriptionSession
       return;
     }
 
+    // Snapshot and rotate synchronously so audio arriving while decoding this segment
+    // belongs to the next segment instead of being wiped afterwards.
+    const segmentId = this.currentSegmentId;
+    const previousSegmentId = this.previousSegmentId;
+    const committedPcm16 = this.pcm16;
+    const fallbackText = this.lastPartialText;
+
+    this.previousSegmentId = segmentId;
+    this.currentSegmentId = randomUUID();
+    this.lastPartialText = "";
+    this.pcm16 = Buffer.alloc(0);
+
     void (async () => {
       try {
-        await this.maybeDecode(true);
-        const finalText = this.lastPartialText;
-        const segmentId = this.currentSegmentId!;
-        const previousSegmentId = this.previousSegmentId;
-
+        const finalText =
+          committedPcm16.length > 0 ? await this.decodeBuffer(committedPcm16) : fallbackText;
+        if (!this.connected) {
+          return;
+        }
         this.emit("committed", { segmentId, previousSegmentId });
         this.emit("transcript", { segmentId, transcript: finalText, isFinal: true });
-
-        this.previousSegmentId = segmentId;
-        this.currentSegmentId = randomUUID();
-        this.lastPartialText = "";
-        this.pcm16 = Buffer.alloc(0);
       } catch (err) {
         this.emit("error", err instanceof Error ? err : new Error(String(err)));
       }
@@ -99,7 +113,11 @@ export class SherpaParakeetRealtimeTranscriptionSession
     }
 
     const now = Date.now();
-    if (!force && now - this.lastDecodeAt < this.minDecodeIntervalMs) {
+    const effectiveIntervalMs = Math.max(
+      this.minDecodeIntervalMs,
+      Math.min(2000, Math.round(this.lastDecodeDurationMs * 1.5)),
+    );
+    if (!force && now - this.lastDecodeAt < effectiveIntervalMs) {
       return;
     }
 
@@ -109,13 +127,18 @@ export class SherpaParakeetRealtimeTranscriptionSession
     }
 
     this.decoding = true;
+    const segmentId = this.currentSegmentId;
+    const snapshot = this.pcm16;
+    const startedAt = Date.now();
     try {
-      const text = await this.decodeNow();
-      this.lastDecodeAt = Date.now();
-      if (text !== this.lastPartialText) {
+      const text = await this.decodeBuffer(snapshot);
+      const finishedAt = Date.now();
+      this.lastDecodeAt = finishedAt;
+      this.lastDecodeDurationMs = Math.max(0, finishedAt - startedAt);
+      if (this.connected && this.currentSegmentId === segmentId && text !== this.lastPartialText) {
         this.lastPartialText = text;
         this.emit("transcript", {
-          segmentId: this.currentSegmentId,
+          segmentId,
           transcript: text,
           isFinal: false,
         });
@@ -124,17 +147,22 @@ export class SherpaParakeetRealtimeTranscriptionSession
       this.decoding = false;
       if (this.pendingDecode) {
         this.pendingDecode = false;
-        await this.maybeDecode(true);
+        if (this.connected && this.pcm16.length > 0) {
+          await this.maybeDecode(true);
+        }
       }
     }
   }
 
-  private async decodeNow(): Promise<string> {
-    if (this.pcm16.length === 0) {
+  private async decodeBuffer(pcm16: Buffer): Promise<string> {
+    if (pcm16.length === 0) {
       return "";
     }
 
-    const peak = pcm16lePeakAbs(this.pcm16);
+    const peak = pcm16lePeakAbs(pcm16);
+    if (peak < this.silencePeakThreshold) {
+      return "";
+    }
     const peakFloat = peak / 32768.0;
     const targetPeak = 0.6;
     const maxGain = 50;
@@ -143,7 +171,7 @@ export class SherpaParakeetRealtimeTranscriptionSession
 
     const stream = this.engine.createStream();
     try {
-      const floatSamples = pcm16leToFloat32(this.pcm16, gain);
+      const floatSamples = pcm16leToFloat32(pcm16, gain);
       this.engine.acceptWaveform(stream, this.engine.sampleRate, floatSamples);
       this.engine.recognizer.decode(stream);
       const result = this.engine.recognizer.getResult(stream);

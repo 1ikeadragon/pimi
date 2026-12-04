@@ -208,7 +208,7 @@ async function openMicrophone(continuous: boolean) {
 
 export function useDictationAudioSource(config: DictationAudioSourceConfig): DictationAudioSource {
   const [volume, setVolume] = useState(0);
-  const { segmentDurationMs } = config;
+  const { segmentDurationMs, continuous = false } = config;
 
   const onPcmSegmentRef = useRef(config.onPcmSegment);
   const onErrorRef = useRef(config.onError);
@@ -276,7 +276,7 @@ export function useDictationAudioSource(config: DictationAudioSourceConfig): Dic
   }, []);
 
   const start = useCallback(async () => {
-    const { context, stream } = await openMicrophone(Boolean(segmentDurationMs));
+    const { context, stream } = await openMicrophone(continuous);
 
     try {
       const source = context.createMediaStreamSource(stream);
@@ -285,7 +285,9 @@ export function useDictationAudioSource(config: DictationAudioSourceConfig): Dic
       gain.gain.value = 0;
 
       const outputRate = 16000;
-      const chunkSamples = segmentDurationMs ? (outputRate * segmentDurationMs) / 1000 : outputRate;
+      const chunkSamples = segmentDurationMs
+        ? Math.max(1, Math.round((outputRate * segmentDurationMs) / 1000))
+        : outputRate;
 
       refs.current.started = true;
       refs.current.mode = "pcm";
@@ -296,7 +298,7 @@ export function useDictationAudioSource(config: DictationAudioSourceConfig): Dic
         }
         const input = event.inputBuffer.getChannelData(0);
 
-        if (!segmentDurationMs) setVolume(meterVolume(input));
+        if (!continuous) setVolume(meterVolume(input));
 
         const next = resampleToPcm16(input, context.sampleRate, outputRate);
         refs.current.pending = concatInt16(refs.current.pending, next);
@@ -304,10 +306,7 @@ export function useDictationAudioSource(config: DictationAudioSourceConfig): Dic
         while (refs.current.pending.length >= chunkSamples) {
           const chunk = refs.current.pending.slice(0, chunkSamples);
           refs.current.pending = refs.current.pending.slice(chunkSamples);
-          onPcmSegmentRef.current(
-            int16ToBase64(chunk),
-            segmentDurationMs ? pcmVolume(chunk) : undefined,
-          );
+          onPcmSegmentRef.current(int16ToBase64(chunk), continuous ? pcmVolume(chunk) : undefined);
         }
       };
 
@@ -325,14 +324,14 @@ export function useDictationAudioSource(config: DictationAudioSourceConfig): Dic
         pending: new Int16Array(0),
         started: true,
       };
-      if (segmentDurationMs) {
+      if (continuous) {
         for (const track of stream.getAudioTracks()) {
           track.addEventListener("ended", () => onInterruptionRef.current?.(), { once: true });
         }
       }
       return;
     } catch (error) {
-      if (segmentDurationMs) {
+      if (continuous) {
         stream.getTracks().forEach((track) => track.stop());
         await context.close();
         throw error;
@@ -405,7 +404,7 @@ export function useDictationAudioSource(config: DictationAudioSourceConfig): Dic
       mode: "recorder",
       recorder: recorderRefs,
     };
-  }, [segmentDurationMs]);
+  }, [continuous, segmentDurationMs]);
 
   const stop = useCallback(async () => {
     refs.current.started = false;
@@ -471,7 +470,7 @@ export function useDictationAudioSource(config: DictationAudioSourceConfig): Dic
   return useMemo(
     () => ({
       start: async () => {
-        if (!segmentDurationMs) dictationCaptures.add(refs);
+        if (!continuous) dictationCaptures.add(refs);
         try {
           await start();
         } catch (err) {
@@ -485,6 +484,6 @@ export function useDictationAudioSource(config: DictationAudioSourceConfig): Dic
       volume,
       isPaused: false,
     }),
-    [segmentDurationMs, start, stop, volume],
+    [continuous, start, stop, volume],
   );
 }

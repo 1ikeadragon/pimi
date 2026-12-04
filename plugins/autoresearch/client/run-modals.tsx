@@ -1,5 +1,5 @@
 import { Modal, SettingsInput } from "@pimi/plugin/client/ui";
-import { useCallback, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { Text } from "react-native";
 import type { RunConfig, SteerConfig } from "../shared/contracts.js";
 import { ActionButton } from "./action-button.js";
@@ -79,7 +79,24 @@ export function SteerModal(props: {
   const generations = useRef(String(props.config.generations));
   const evalParallelism = useRef(String(props.config.evalParallelism));
   const timeoutSec = useRef(String(props.config.evaluator.timeoutSec));
-  const { config, onConfirm } = props;
+  const maxCostUsd = useRef(
+    props.config.budget.maxCostUsd === undefined ? "" : String(props.config.budget.maxCostUsd),
+  );
+  const { config, open, onConfirm } = props;
+  useEffect(() => {
+    if (!open) return;
+    generations.current = String(config.generations);
+    evalParallelism.current = String(config.evalParallelism);
+    timeoutSec.current = String(config.evaluator.timeoutSec);
+    maxCostUsd.current =
+      config.budget.maxCostUsd === undefined ? "" : String(config.budget.maxCostUsd);
+  }, [
+    open,
+    config.generations,
+    config.evalParallelism,
+    config.evaluator.timeoutSec,
+    config.budget.maxCostUsd,
+  ]);
   const onGuidance = useCallback((text: string) => {
     guidance.current = text;
   }, []);
@@ -91,6 +108,9 @@ export function SteerModal(props: {
   }, []);
   const onTimeout = useCallback((text: string) => {
     timeoutSec.current = text;
+  }, []);
+  const onMaxCostUsd = useCallback((text: string) => {
+    maxCostUsd.current = text;
   }, []);
   const onApply = useCallback(() => {
     const patch: SteerConfig = {};
@@ -106,13 +126,28 @@ export function SteerModal(props: {
     if (Number.isInteger(timeout) && timeout >= 1 && timeout !== config.evaluator.timeoutSec) {
       patch.timeoutSec = timeout;
     }
+    const rawBudget = maxCostUsd.current.trim();
+    if (rawBudget === "" && config.budget.maxCostUsd !== undefined) {
+      patch.budget = { maxCostUsd: null };
+    } else if (rawBudget !== "") {
+      const parsedUsd = Number(rawBudget);
+      if (Number.isFinite(parsedUsd) && parsedUsd > 0 && parsedUsd !== config.budget.maxCostUsd) {
+        patch.budget = { maxCostUsd: parsedUsd };
+      }
+    }
     const text = guidance.current.trim();
     onConfirm({
       guidance: text || undefined,
       config: Object.keys(patch).length > 0 ? patch : undefined,
     });
     guidance.current = "";
-  }, [config.generations, config.evalParallelism, config.evaluator.timeoutSec, onConfirm]);
+  }, [
+    config.generations,
+    config.evalParallelism,
+    config.evaluator.timeoutSec,
+    config.budget.maxCostUsd,
+    onConfirm,
+  ]);
 
   return (
     <Modal title="Steer run" open={props.open} onOpenChange={props.onOpenChange}>
@@ -125,6 +160,14 @@ export function SteerModal(props: {
           label="Guidance for researcher"
           hint="Pinned at the top of the researcher prompt on every future generation"
           onChangeText={onGuidance}
+        />
+        <SettingsInput
+          label="Budget ($ USD)"
+          hint="Leave blank for no USD cap"
+          initialValue={
+            config.budget.maxCostUsd === undefined ? "" : String(config.budget.maxCostUsd)
+          }
+          onChangeText={onMaxCostUsd}
         />
         <SettingsInput
           label="Generations"

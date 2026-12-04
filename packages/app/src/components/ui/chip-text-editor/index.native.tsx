@@ -24,6 +24,7 @@ export const ComposerEditor = forwardRef<EditingTextInputHandle, ComposerEditorP
       onRenderedLinesChange: _onRenderedLinesChange,
       onElementChange: _onElementChange,
       chips: _chips,
+      pendingRange: _pendingRange,
       ...input
     } = props;
     const inner = useRef<EditingTextInputHandle>(null);

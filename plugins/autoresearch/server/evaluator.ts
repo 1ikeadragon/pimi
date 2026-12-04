@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, readdir, readFile, rm } from "node:fs/promises";
+import { chmod, lstat, mkdir, readdir, readFile, readlink, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import {
@@ -22,6 +22,7 @@ const OutputSchema = z.object({
   summary: z.string().optional(),
   valid: z.boolean().optional(),
   failure: z.string().optional(),
+  costUsd: z.number().finite().min(0).optional(),
 });
 
 type ParsedOutput =
@@ -79,12 +80,35 @@ async function listFiles(directory: string, base = ""): Promise<string[]> {
   return files.sort();
 }
 
-/** One sha256 over every file's path and bytes in the folder. */
+export const INLINE_EVALUATOR_FILENAME = "run_eval";
+
+/** Writes an inline evaluator script into `<evaluatorDir>/run_eval` and marks it executable. */
+export async function writeInlineEvaluatorScript(
+  evaluatorDirectory: string,
+  script: string,
+): Promise<string> {
+  await mkdir(evaluatorDirectory, { recursive: true });
+  const target = path.join(evaluatorDirectory, INLINE_EVALUATOR_FILENAME);
+  const content = script.startsWith("#!")
+    ? script
+    : `#!/usr/bin/env bash\nset -euo pipefail\n${script}\n`;
+  await writeFile(target, content, "utf8");
+  await chmod(target, 0o755);
+  return target;
+}
+
+/** One sha256 over every file's path and bytes (or symlink target) in the folder. */
 export async function fingerprintDirectory(directory: string): Promise<string> {
   const hash = createHash("sha256");
   for (const file of await listFiles(directory)) {
+    const full = path.join(directory, file);
+    const info = await lstat(full);
     hash.update(`${file}\0`);
-    hash.update(await readFile(path.join(directory, file)));
+    if (info.isSymbolicLink()) {
+      hash.update(`symlink:${await readlink(full)}`);
+    } else {
+      hash.update(await readFile(full));
+    }
     hash.update("\0");
   }
   return hash.digest("hex");
@@ -120,9 +144,81 @@ export interface EvaluateOptions {
   parentArtifactsDir: string | null;
   /** Mean evaluation time per repeat of the parent, for the ETA before steps are known. */
   parentEvalMs: number | null;
+  /** Remaining USD budget when known, passed as $PIMI_BUDGET_REMAINING_USD so benchmarks can self-throttle. */
+  budgetRemainingUsd: number | null;
   paths: EvalPaths;
   live: LiveHub;
   signal: AbortSignal;
+}
+
+function buildEvalOutcome(params: {
+  shell: Awaited<ReturnType<typeof runShell>>;
+  timeoutSec: number;
+  parsed: ParsedOutput;
+  mergedMetrics: Record<string, number>;
+}): {
+  valid: boolean;
+  objective?: number;
+  reason?: string;
+  summary: string | null;
+  metrics: Record<string, number>;
+  costUsd: number;
+} {
+  const { shell, timeoutSec, parsed, mergedMetrics } = params;
+  const output = parsed.ok ? parsed.data : null;
+  const costUsd = output?.costUsd ?? 0;
+  const summary = output?.summary ?? null;
+  if (shell.timedOut) {
+    return {
+      valid: false,
+      reason: `Evaluator timed out after ${timeoutSec}s`,
+      summary,
+      metrics: mergedMetrics,
+      costUsd,
+    };
+  }
+  if (shell.exitCode !== 0) {
+    const reason = output?.failure
+      ? `Evaluator exited with code ${shell.exitCode}: ${output.failure}`
+      : `Evaluator exited with code ${shell.exitCode}`;
+    return {
+      valid: false,
+      reason,
+      objective: output?.objective ?? undefined,
+      summary,
+      metrics: mergedMetrics,
+      costUsd,
+    };
+  }
+  if (!parsed.ok || !output) {
+    return {
+      valid: false,
+      reason: parsed.ok ? "Evaluator wrote no output file" : parsed.reason,
+      summary: null,
+      metrics: mergedMetrics,
+      costUsd,
+    };
+  }
+  if (output.valid === false) {
+    return {
+      valid: false,
+      reason: output.failure ?? "Evaluator reported valid: false",
+      objective: output.objective ?? undefined,
+      summary,
+      metrics: mergedMetrics,
+      costUsd,
+    };
+  }
+  if (output.objective === undefined || output.objective === null) {
+    return {
+      valid: false,
+      reason: "Evaluator output is missing a finite objective",
+      summary,
+      metrics: mergedMetrics,
+      costUsd,
+    };
+  }
+  return { valid: true, objective: output.objective, summary, metrics: mergedMetrics, costUsd };
 }
 
 /**
@@ -138,7 +234,7 @@ export async function evaluateOnce(options: EvaluateOptions): Promise<EvalRecord
   await mkdir(options.paths.artifacts, { recursive: true });
   const outputPath = path.join(
     options.scratchDirectory,
-    `output-${options.attempt}-${options.repeat}.json`,
+    `output-${options.candidateId}-${options.attempt}-${options.repeat}.json`,
   );
   await rm(outputPath, { force: true });
   const startedAt = Date.now();
@@ -176,6 +272,9 @@ export async function evaluateOnce(options: EvaluateOptions): Promise<EvalRecord
         PIMI_ATTEMPT: String(options.attempt),
         PIMI_REPEAT: String(options.repeat),
         PIMI_SLOT: String(options.slot),
+        ...(options.budgetRemainingUsd !== null
+          ? { PIMI_BUDGET_REMAINING_USD: options.budgetRemainingUsd.toFixed(4) }
+          : {}),
       },
       timeoutMs: options.timeoutSec * 1000,
       signal: options.signal,
@@ -197,6 +296,7 @@ export async function evaluateOnce(options: EvaluateOptions): Promise<EvalRecord
     reason?: string;
     summary?: string | null;
     metrics?: Record<string, number>;
+    costUsd?: number;
   }): EvalRecord => ({
     attempt: options.attempt,
     repeat: options.repeat,
@@ -217,50 +317,34 @@ export async function evaluateOnce(options: EvaluateOptions): Promise<EvalRecord
     progressDropped: collected.dropped,
     stdoutTail: shell.stdoutTail,
     stderrTail: shell.stderrTail,
+    costUsd: parts.costUsd ?? 0,
   });
-  const invalid = (
-    reason: string,
-    extra: { objective?: number; summary?: string | null; metrics?: Record<string, number> } = {},
-  ): EvalRecord => record({ valid: false, reason, ...extra });
-  if (shell.aborted) return invalid("Evaluation was cancelled");
-  // The evaluator ran in the candidate's checkout. It must leave the commit and tracked files alone.
-  if (
-    (await headOf(options.worktree)) !== headBefore ||
-    (await trackedStatus(options.worktree)) !== statusBefore
-  ) {
-    return invalid("Evaluator modified the candidate");
+  if (shell.aborted) return record({ valid: false, reason: "Evaluation was cancelled" });
+  const headAfter = await headOf(options.worktree);
+  const statusAfter = await trackedStatus(options.worktree);
+  if (headAfter !== headBefore || statusAfter !== statusBefore) {
+    const detail =
+      headAfter !== headBefore
+        ? `HEAD moved from ${headBefore.slice(0, 10)} to ${headAfter.slice(0, 10)}`
+        : statusAfter.split("\n").filter(Boolean).slice(0, 8).join(", ");
+    return record({
+      valid: false,
+      reason: `Evaluator modified the candidate (${detail || "tracked files changed"})`,
+    });
   }
   await assertEvaluatorIntact(options.evaluatorDirectory, options.fingerprint);
-  if (shell.timedOut) return invalid(`Evaluator timed out after ${options.timeoutSec}s`);
-  if (shell.exitCode !== 0) return invalid(`Evaluator exited with code ${shell.exitCode}`);
+  // Read $PIMI_OUTPUT even on non-zero exit or timeout so structured failure reasons, metrics,
+  // samples, and evaluator-reported costUsd are never lost.
   const parsed = await readEvaluatorOutput(outputPath);
-  if (!parsed.ok) return invalid(parsed.reason);
-  const output = parsed.data;
-  // Merge final diagnostics even when valid: false so failed/diverged runs keep params, samples, checkpoints, and metrics.
-  collected.addParams(output.params);
-  collected.addSamples(output.samples, tailer.step);
-  collected.addCheckpoints(output.checkpoints, tailer.step);
-  const mergedMetrics = {
-    ...fallbackMetrics,
-    ...collected.cleanMetrics(nonNullMetrics(output.metrics)),
-  };
-  if (output.valid === false) {
-    return invalid(output.failure ?? "Evaluator reported valid: false", {
-      objective: output.objective ?? undefined,
-      summary: output.summary ?? null,
-      metrics: mergedMetrics,
-    });
+  let mergedMetrics = fallbackMetrics;
+  if (parsed.ok) {
+    collected.addParams(parsed.data.params);
+    collected.addSamples(parsed.data.samples, tailer.step);
+    collected.addCheckpoints(parsed.data.checkpoints, tailer.step);
+    mergedMetrics = {
+      ...fallbackMetrics,
+      ...collected.cleanMetrics(nonNullMetrics(parsed.data.metrics)),
+    };
   }
-  if (output.objective === undefined || output.objective === null) {
-    return invalid("Evaluator output is missing a finite objective", {
-      summary: output.summary ?? null,
-      metrics: mergedMetrics,
-    });
-  }
-  return record({
-    valid: true,
-    objective: output.objective,
-    summary: output.summary ?? null,
-    metrics: mergedMetrics,
-  });
+  return record(buildEvalOutcome({ shell, timeoutSec: options.timeoutSec, parsed, mergedMetrics }));
 }

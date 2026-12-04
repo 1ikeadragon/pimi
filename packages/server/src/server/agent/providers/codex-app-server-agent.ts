@@ -1,4 +1,5 @@
 import { probeHarnessInstallation } from "../harness-updates.js";
+import { requestCostUsd } from "../../usage/prices.js";
 import {
   CodexBackgroundInventory,
   readCodexBackgroundProcessId,
@@ -1195,7 +1196,31 @@ function filterCodexThreadsByCwd(
   );
 }
 
-export function toAgentUsage(tokenUsage: unknown): AgentUsage | undefined {
+function estimateCodexCostUsd(
+  model: string | null | undefined,
+  inputTokens: number | undefined,
+  cachedInputTokens: number | undefined,
+  outputTokens: number | undefined,
+  reasoningOutputTokens: number | undefined,
+): number | null {
+  if (!model) return null;
+  if (inputTokens === undefined && cachedInputTokens === undefined && outputTokens === undefined) {
+    return null;
+  }
+  return requestCostUsd({
+    provider: "codex",
+    model,
+    input: inputTokens ?? 0,
+    cacheRead: cachedInputTokens ?? 0,
+    cacheWrite: 0,
+    cacheWrite1h: 0,
+    output: (outputTokens ?? 0) + (reasoningOutputTokens ?? 0),
+    speed: "standard",
+    usGeo: false,
+  });
+}
+
+export function toAgentUsage(tokenUsage: unknown, model?: string | null): AgentUsage | undefined {
   const usage = toObjectRecord(tokenUsage);
   if (!usage) return undefined;
   const last = toObjectRecord(usage.last);
@@ -1204,19 +1229,31 @@ export function toAgentUsage(tokenUsage: unknown): AgentUsage | undefined {
   const count = (value: unknown) => (typeof value === "number" ? value : undefined);
   const input = count(total?.inputTokens);
   const cachedInputTokens = count(total?.cachedInputTokens);
+  const inputTokens =
+    input === undefined ? undefined : Math.max(0, input - (cachedInputTokens ?? 0));
+  const outputTokens = count(total?.outputTokens);
+  const reasoningOutputTokens = count(total?.reasoningOutputTokens);
   const contextWindowMaxTokens = firstPositiveFiniteNumber(
     usage.model_context_window,
     usage.modelContextWindow,
   );
   const contextWindowUsedTokens = firstPositiveFiniteNumber(last?.total_tokens, last?.totalTokens);
+  const estimatedCost = estimateCodexCostUsd(
+    model,
+    inputTokens,
+    cachedInputTokens,
+    outputTokens,
+    reasoningOutputTokens,
+  );
   return {
     reportScope: "session",
     // Codex counts cache reads inside its input; Pimi's inputTokens leaves them out.
-    inputTokens: input === undefined ? undefined : Math.max(0, input - (cachedInputTokens ?? 0)),
+    inputTokens,
     cachedInputTokens,
-    outputTokens: count(total?.outputTokens),
-    reasoningOutputTokens: count(total?.reasoningOutputTokens),
+    outputTokens,
+    reasoningOutputTokens,
     reportedTotalTokens: count(total?.totalTokens),
+    ...(estimatedCost !== null ? { totalCostUsd: estimatedCost } : {}),
     ...(contextWindowMaxTokens !== undefined ? { contextWindowMaxTokens } : {}),
     ...(contextWindowUsedTokens !== undefined ? { contextWindowUsedTokens } : {}),
   };
@@ -6819,7 +6856,7 @@ export class CodexAppServerAgentSession implements AgentSession {
   private handleTokenUsageUpdatedNotification(
     parsed: Extract<ParsedCodexNotification, { kind: "token_usage_updated" }>,
   ): void {
-    this.latestUsage = toAgentUsage(parsed.tokenUsage);
+    this.latestUsage = toAgentUsage(parsed.tokenUsage, this.config.model ?? null);
     if (this.latestUsage) {
       this.notifySubscribers({
         type: "usage_updated",

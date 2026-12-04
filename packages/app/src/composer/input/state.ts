@@ -55,29 +55,94 @@ interface SendActionContext {
   handleQueueMessage: () => void;
 }
 
+export interface DictationAnchor {
+  prefix: string;
+  suffix: string;
+  replaced: string;
+  selection: { start: number; end: number };
+  padBefore: string;
+  padAfter: string;
+}
+
+export function createDictationAnchor(
+  text: string,
+  selection: { start: number; end: number },
+): DictationAnchor {
+  const start = Math.max(0, Math.min(selection.start, text.length));
+  const end = Math.max(start, Math.min(selection.end, text.length));
+  const prefix = text.slice(0, start);
+  const replaced = text.slice(start, end);
+  const suffix = text.slice(end);
+  const padBefore = prefix.length > 0 && !/\s$/.test(prefix) ? " " : "";
+  const padAfter = suffix.length > 0 && !/^\s/.test(suffix) ? " " : "";
+  return { prefix, suffix, replaced, selection: { start, end }, padBefore, padAfter };
+}
+
+export function spliceDictationAnchor(
+  anchor: DictationAnchor,
+  transcript: string,
+): { nextText: string; caret: number; insertedStart: number; insertedEnd: number } {
+  const trimmed = transcript.trim();
+  if (!trimmed) {
+    const restored = `${anchor.prefix}${anchor.replaced}${anchor.suffix}`;
+    return {
+      nextText: restored,
+      caret: anchor.selection.end,
+      insertedStart: anchor.prefix.length,
+      insertedEnd: anchor.prefix.length,
+    };
+  }
+  const insertedStart = anchor.prefix.length + anchor.padBefore.length;
+  const insertedEnd = insertedStart + trimmed.length;
+  const nextText = `${anchor.prefix}${anchor.padBefore}${trimmed}${anchor.padAfter}${anchor.suffix}`;
+  return {
+    nextText,
+    caret: insertedEnd,
+    insertedStart,
+    insertedEnd,
+  };
+}
+
 interface DictationTranscriptContext {
   value: string;
+  anchor?: DictationAnchor | null;
   defaultSendBehavior: SendBehavior;
   isAgentRunning: boolean;
   onQueue: ((payload: MessagePayload) => void) | undefined;
   onSubmit: (payload: MessagePayload) => void;
-  replaceText: (text: string) => void;
+  replaceText: (text: string, selection?: { start: number; end: number }) => void;
   attachments: MessagePayload["attachments"];
   cwd: string;
   autoSend: boolean;
 }
 
 export function applyDictationTranscript(text: string, ctx: DictationTranscriptContext): void {
-  if (!text) return;
-  const shouldPad = ctx.value.length > 0 && !/\s$/.test(ctx.value);
-  const nextValue = `${ctx.value}${shouldPad ? " " : ""}${text}`;
-
-  if (!ctx.autoSend) {
-    ctx.replaceText(nextValue);
+  const trimmed = text.trim();
+  if (!trimmed) {
+    if (ctx.anchor) {
+      const restored = `${ctx.anchor.prefix}${ctx.anchor.replaced}${ctx.anchor.suffix}`;
+      ctx.replaceText(restored, ctx.anchor.selection);
+    }
     return;
   }
 
-  ctx.replaceText(nextValue);
+  let nextValue: string;
+  let nextSelection: { start: number; end: number } | undefined;
+  if (ctx.anchor) {
+    const spliced = spliceDictationAnchor(ctx.anchor, trimmed);
+    nextValue = spliced.nextText;
+    nextSelection = { start: spliced.caret, end: spliced.caret };
+  } else {
+    const shouldPad = ctx.value.length > 0 && !/\s$/.test(ctx.value);
+    nextValue = `${ctx.value}${shouldPad ? " " : ""}${trimmed}`;
+  }
+
+  if (!ctx.autoSend) {
+    ctx.replaceText(nextValue, nextSelection);
+    return;
+  }
+
+  ctx.replaceText(nextValue, nextSelection);
 
   if (ctx.defaultSendBehavior === "queue" && ctx.isAgentRunning && ctx.onQueue) {
     ctx.onQueue({ text: nextValue, attachments: ctx.attachments, cwd: ctx.cwd });
@@ -210,7 +275,6 @@ export function runMessageInputKeyboardAction(
   }
   if (action === "dictation-toggle") {
     if (actions.isDictationRecording()) {
-      actions.markTranscriptForSend();
       void actions.confirmDictation();
     } else {
       void actions.startDictation();

@@ -2,10 +2,16 @@ import { i18n } from "@/i18n/i18next";
 
 export type DictationStatus = "idle" | "recording" | "paused" | "uploading" | "failed";
 
+export interface PartialTranscriptMeta {
+  requestId: string;
+  committedText: string;
+  pendingText: string;
+}
+
 export interface UseDictationOptions {
   client: import("@pimi/client/internal/daemon-client").DaemonClient | null;
   onTranscript: (text: string, meta: { requestId: string }) => void;
-  onPartialTranscript?: (text: string, meta: { requestId: string }) => void;
+  onPartialTranscript?: (text: string, meta: PartialTranscriptMeta) => void;
   onError?: (error: Error) => void;
   onPermanentFailure?: (error: Error, context: { requestId: string }) => void;
   canStart?: () => boolean;
@@ -18,6 +24,8 @@ export interface UseDictationResult {
   isRecordingActive: () => boolean;
   isProcessing: boolean;
   partialTranscript: string;
+  committedTranscript: string;
+  pendingTranscript: string;
   volume: number;
   duration: number;
   error: string | null;

@@ -5,10 +5,19 @@ import { z } from "zod";
 export const MAX_LISTED_RUNS = 100;
 
 const AgentSelectionSchema = z.object({
-  /** `provider/model` (for example `claude/sonnet` or `opencode/<provider>/<model>`), or a bare provider id whose default model is resolved before starting. */
-  provider: z.string().trim().min(1),
-  /** Defaults to the provider's unattended mode. */
-  modeId: z.string().trim().min(1).optional(),
+  provider: z
+    .string()
+    .trim()
+    .min(1)
+    .describe(
+      'Provider and model ("claude/sonnet", "codex/gpt-5.4", "opencode/<provider>/<model>"), or a bare provider id whose default model is resolved automatically.',
+    ),
+  modeId: z
+    .string()
+    .trim()
+    .min(1)
+    .optional()
+    .describe("Optional provider permission mode id; defaults to the provider's unattended mode."),
 });
 
 function isRepoPath(value: string): boolean {
@@ -32,51 +41,207 @@ export const ConstraintSchema = z.object({
 });
 export type MetricConstraint = z.infer<typeof ConstraintSchema>;
 
+export const EvaluatorKindSchema = z.enum(["command", "agent", "hybrid"]);
+export type EvaluatorKind = z.infer<typeof EvaluatorKindSchema>;
+
+export const EvaluatorConfigSchema = z
+  .object({
+    kind: EvaluatorKindSchema.default("command").describe(
+      '"command": shell command writes JSON to $PIMI_OUTPUT; "agent": a Pimi judge agent inspects the candidate and scores it against rubric/goal using autoresearch_score; "hybrid": runs command first, then the judge agent scores the candidate using the command output and rubric.',
+    ),
+    command: z
+      .string()
+      .trim()
+      .min(1)
+      .optional()
+      .describe(
+        'Shell command run in the candidate checkout (optional when kind="agent" or when script is provided; defaults to "$PIMI_EVALUATOR/run_eval" when script is set). Receives $PIMI_OUTPUT, $PIMI_PROGRESS, $PIMI_ARTIFACTS, $PIMI_BUDGET_REMAINING_USD, etc.',
+      ),
+    script: z
+      .string()
+      .min(1)
+      .optional()
+      .describe(
+        "Optional inline evaluator script written directly into the run's frozen evaluator folder ($PIMI_EVALUATOR/run_eval, executable) so you do not have to commit an eval script into the user's git branch.",
+      ),
+    rubric: z
+      .string()
+      .trim()
+      .min(1)
+      .optional()
+      .describe(
+        'Grading criteria / instructions for "agent" or "hybrid" judge evaluations (what makes a candidate score higher, secondary metrics to record, edge cases to penalize).',
+      ),
+    judge: AgentSelectionSchema.optional().describe(
+      'Optional provider/model for the judge agent when kind is "agent" or "hybrid" (defaults to researcher).',
+    ),
+    files: z
+      .array(RepoPathSchema)
+      .default([])
+      .describe(
+        "Repo-relative files or folders copied into the frozen $PIMI_EVALUATOR folder. Read from baseRef commit if present, or copied from the working tree if uncommitted.",
+      ),
+    direction: z
+      .enum(["maximize", "minimize"])
+      .default("maximize")
+      .describe('Whether higher ("maximize") or lower ("minimize") objective values are better.'),
+    repeats: z
+      .number()
+      .int()
+      .min(1)
+      .max(20)
+      .default(1)
+      .describe(
+        "Number of evaluation repeats per attempt (1 for deterministic/expensive runs, 3+ for noisy benchmarks).",
+      ),
+    timeoutSec: z
+      .number()
+      .int()
+      .min(1)
+      .default(3600)
+      .describe("Max seconds per evaluation repeat before timing out."),
+  })
+  .refine(
+    (value) => value.kind === "agent" || Boolean(value.command?.trim() || value.script?.trim()),
+    'Evaluator requires "command" or "script" unless kind is "agent".',
+  );
+
 export const RunConfigSchema = z.object({
-  name: z.string().trim().min(1).max(80),
-  /** Git repository root, or any path inside it. */
-  directory: z.string().trim().min(1),
-  /** Resolved to a commit sha when the run starts. That commit is the baseline. */
-  baseRef: z.string().trim().min(1).default("HEAD"),
-  goal: z.string().trim().min(1),
-  evaluator: z.object({
-    command: z.string().trim().min(1),
-    /** Repo-relative files or folders the evaluator needs. Copied out of the baseline commit. */
-    files: z.array(RepoPathSchema).default([]),
-    direction: z.enum(["maximize", "minimize"]),
-    repeats: z.number().int().min(1).max(20).default(1),
-    timeoutSec: z.number().int().min(1).default(3600),
-  }),
-  /** Repo-relative path prefixes a candidate must not change. Evaluator files are added. */
-  protectedPaths: z.array(RepoPathSchema).default([]),
-  /** Untracked or ignored repo-relative paths copied fresh into every worktree and never committed. */
-  inputs: z.array(RepoPathSchema).default([]),
-  /** Untracked or ignored repo-relative paths symlinked into every worktree without copying (datasets, weights, venvs). */
-  sharedPaths: z.array(RepoPathSchema).default([]),
-  /** Hard metric guardrails. An attempt violating any constraint is marked invalid while keeping its metrics and curves. */
-  constraints: z.array(ConstraintSchema).default([]),
+  name: z
+    .string()
+    .trim()
+    .min(1)
+    .max(80)
+    .describe("Short human-readable run name (auto-derived from goal when omitted)."),
+  directory: z
+    .string()
+    .trim()
+    .min(1)
+    .describe("Repository directory to optimize (defaults to caller workspace cwd)."),
+  baseRef: z
+    .string()
+    .trim()
+    .min(1)
+    .default("HEAD")
+    .describe(
+      'Baseline git ref/commit (default "HEAD"). Pass "WORKTREE" to snapshot uncommitted working-tree changes as the baseline without touching the user\'s branch.',
+    ),
+  goal: z
+    .string()
+    .trim()
+    .min(1)
+    .describe("Plain-English research objective, domain context, and what success looks like."),
+  evaluator: EvaluatorConfigSchema,
+  protectedPaths: z
+    .array(RepoPathSchema)
+    .default([])
+    .describe(
+      "Repo-relative paths candidates must never modify (evaluator.files are added automatically).",
+    ),
+  inputs: z
+    .array(RepoPathSchema)
+    .default([])
+    .describe(
+      "Untracked/ignored repo-relative files copied fresh into worktrees before every eval repeat and never committed.",
+    ),
+  sharedPaths: z
+    .array(RepoPathSchema)
+    .default([])
+    .describe(
+      "Large untracked/ignored repo-relative paths symlinked into worktrees without copying (datasets, weights, venvs, caches).",
+    ),
+  constraints: z
+    .array(ConstraintSchema)
+    .default([])
+    .describe(
+      'Hard secondary metric guardrails, e.g. [{ metric: "cost_per_task", op: "<=", value: 0.5 }].',
+    ),
   checks: z
     .array(z.object({ name: z.string().trim().min(1), command: z.string().trim().min(1) }))
-    .default([]),
-  researcher: AgentSelectionSchema,
-  executor: AgentSelectionSchema,
-  generations: z.number().int().min(1).default(5),
-  candidatesPerGeneration: z.number().int().min(1).default(3),
-  parallelism: z.number().int().min(1).default(2),
-  /** Concurrent evaluations allowed across workers. Defaults to 1 to avoid GPU OOM and benchmark contention. */
-  evalParallelism: z.number().int().min(1).default(1),
-  attemptsPerCandidate: z.number().int().min(1).default(3),
-  /** When true, an executor retries even after a clean valid evaluation scores worse than its parent. Crashes and check failures always retry up to attemptsPerCandidate. */
-  retryScored: z.boolean().default(false),
-  minGain: z.number().min(0).default(0),
-  noiseFactor: z.number().min(0).default(2),
+    .default([])
+    .describe(
+      "Fast sanity checks (typecheck, unit tests) run before scoring; failures return feedback to the executor.",
+    ),
+  researcher: AgentSelectionSchema.describe(
+    "Agent that analyzes results and designs hypotheses each generation.",
+  ),
+  executor: AgentSelectionSchema.describe(
+    "Agent that implements each hypothesis in an isolated worktree.",
+  ),
+  generations: z
+    .number()
+    .int()
+    .min(1)
+    .default(5)
+    .describe(
+      "Max generations to run. When a budget is set in autoresearch_start and generations is omitted, defaults to 100 so the budget drives stopping.",
+    ),
+  candidatesPerGeneration: z
+    .number()
+    .int()
+    .min(1)
+    .default(3)
+    .describe("Max hypotheses planned and tested per generation."),
+  parallelism: z
+    .number()
+    .int()
+    .min(1)
+    .default(2)
+    .describe("Max candidate executors running concurrently."),
+  evalParallelism: z
+    .number()
+    .int()
+    .min(1)
+    .default(1)
+    .describe(
+      "Max evaluations running concurrently (1 avoids GPU OOM / CPU benchmark contention; pinned via $PIMI_SLOT).",
+    ),
+  attemptsPerCandidate: z
+    .number()
+    .int()
+    .min(1)
+    .default(3)
+    .describe("Max implementation/fix attempts per candidate before giving up."),
+  retryScored: z
+    .boolean()
+    .default(false)
+    .describe("When true, retry even after a valid score that did not beat its parent."),
+  minGain: z
+    .number()
+    .min(0)
+    .default(0)
+    .describe("Minimum objective improvement required to promote a candidate."),
+  noiseFactor: z
+    .number()
+    .min(0)
+    .default(2)
+    .describe("Required gain multiple over repeat stdev for promotion when repeats > 1."),
   budget: z
     .object({
-      maxAgentTurns: z.number().int().min(1).optional(),
-      maxCostUsd: z.number().positive().optional(),
-      maxMinutes: z.number().int().min(1).optional(),
+      maxAgentTurns: z
+        .number()
+        .int()
+        .min(1)
+        .optional()
+        .describe("Stop after this many agent turns."),
+      maxCostUsd: z
+        .number()
+        .positive()
+        .optional()
+        .describe(
+          "Total USD budget across researcher, executor, judge, and evaluator-reported costUsd.",
+        ),
+      maxMinutes: z.number().int().min(1).optional().describe("Active wall-clock minute cap."),
+      maxCandidateCostUsd: z
+        .number()
+        .positive()
+        .optional()
+        .describe(
+          "Optional soft cap on USD spent on a single candidate before stopping further retries.",
+        ),
     })
-    .default({}),
+    .default({})
+    .describe("Optional stopping budgets (USD, active minutes, agent turns)."),
 });
 export type RunConfig = z.output<typeof RunConfigSchema>;
 
@@ -105,13 +270,13 @@ export const ScoreSchema = z.object({
   values: z.array(z.number()),
   mean: z.number(),
   /** Sample standard deviation; 0 for a single repeat. */
-  stdev: z.number(),
+  stdev: z.number().default(0),
   /** Mean of each reported metric over the repeats that reported it. */
-  metrics: z.record(z.string(), z.number()),
+  metrics: z.record(z.string(), z.number()).default({}),
 });
 export type Score = z.infer<typeof ScoreSchema>;
 
-export const SpendSchema = z.object({ turns: z.number(), usd: z.number() });
+export const SpendSchema = z.object({ turns: z.number().default(0), usd: z.number().default(0) });
 export type Spend = z.infer<typeof SpendSchema>;
 
 export const EvidenceSchema = z.object({
@@ -185,21 +350,21 @@ export const NodeSchema = z.object({
   spawns: z.number().int(),
   failure: z.string().nullable(),
   /** What a running candidate is doing. Null unless status is pending or running. */
-  phase: CandidatePhaseSchema.nullable(),
-  phaseAt: z.number().nullable(),
+  phase: CandidatePhaseSchema.nullable().default(null),
+  phaseAt: z.number().nullable().default(null),
   /** The attempt in progress, 1-based. */
-  attempt: z.number().int().nullable(),
-  startedAt: z.number().nullable(),
-  finishedAt: z.number().nullable(),
-  spent: SpendSchema,
+  attempt: z.number().int().nullable().default(null),
+  startedAt: z.number().nullable().default(null),
+  finishedAt: z.number().nullable().default(null),
+  spent: SpendSchema.default({ turns: 0, usd: 0 }),
   /** Params of the kept attempt. */
-  params: z.record(z.string(), ScalarSchema),
+  params: z.record(z.string(), ScalarSchema).default({}),
   /** The noise the candidate was compared against at commit. */
-  noise: z.number().nullable(),
+  noise: z.number().nullable().default(null),
   /** One sentence: why it was promoted or not. Set at commit. */
-  verdict: z.string().nullable(),
+  verdict: z.string().nullable().default(null),
   /** Mean evalMs per repeat of the kept attempt. ETA source for children. */
-  evalMs: z.number().nullable(),
+  evalMs: z.number().nullable().default(null),
 });
 export type CandidateNode = z.infer<typeof NodeSchema>;
 
@@ -216,11 +381,11 @@ export const GenerationSchema = z.object({
   researcherAgentId: z.string().nullable(),
   spawns: z.number().int(),
   /** The researcher's reasoning for the whole plan. */
-  reasoning: z.string().nullable(),
-  startedAt: z.number(),
-  finishedAt: z.number().nullable(),
+  reasoning: z.string().nullable().default(null),
+  startedAt: z.number().default(0),
+  finishedAt: z.number().nullable().default(null),
   /** Researcher spend only. Candidate spend is on the nodes. */
-  spent: SpendSchema,
+  spent: SpendSchema.default({ turns: 0, usd: 0 }),
 });
 export type Generation = z.infer<typeof GenerationSchema>;
 
@@ -234,6 +399,12 @@ export const RunStateSchema = z.object({
   baselineSha: z.string(),
   /** sha256 over the frozen evaluator folder. */
   evaluatorFingerprint: z.string(),
+  /** Incremented whenever the evaluator command/script/rubric is steered mid-run. */
+  evaluatorVersion: z.number().int().min(1).default(1),
+  /** Set when evaluator changes mid-run so the incumbent is re-scored on the new evaluator before comparing new candidates. */
+  incumbentNeedsRescore: z.boolean().default(false),
+  /** Concrete hypotheses injected by user/chat via autoresearch_enqueue for upcoming generations. */
+  queuedHypotheses: z.array(HypothesisSchema).default([]),
   status: RunStatusSchema,
   /** Why a completed, stopped or failed run ended. */
   reason: z.string().nullable(),
@@ -243,9 +414,10 @@ export const RunStateSchema = z.object({
   spent: z.object({
     turns: z.number(),
     usd: z.number(),
+    evalUsd: z.number().default(0),
     activeMs: z.number(),
     /** When activeMs was last computed while running; null otherwise. Client shows activeMs + (now - at). */
-    at: z.number().nullable(),
+    at: z.number().nullable().default(null),
   }),
   createdAt: z.number(),
   updatedAt: z.number(),
@@ -306,6 +478,8 @@ export const EvalRecordSchema = z.object({
   progressDropped: z.number().int(),
   stdoutTail: z.string(),
   stderrTail: z.string(),
+  /** Optional USD cost reported by the evaluator ($PIMI_OUTPUT.costUsd) or spent by an agentic judge. */
+  costUsd: z.number().default(0),
 });
 export type EvalRecord = z.infer<typeof EvalRecordSchema>;
 
@@ -361,30 +535,111 @@ export const resumeRun = defineRpc({ name: "autoresearch.run.resume", input: run
 export const stopRun = defineRpc({ name: "autoresearch.run.stop", input: runId, output: ok });
 export const deleteRun = defineRpc({ name: "autoresearch.run.delete", input: runId, output: ok });
 export const SteerConfigSchema = z.object({
-  goal: z.string().trim().min(1).optional(),
-  generations: z.number().int().min(1).optional(),
-  candidatesPerGeneration: z.number().int().min(1).optional(),
-  parallelism: z.number().int().min(1).optional(),
-  evalParallelism: z.number().int().min(1).optional(),
-  attemptsPerCandidate: z.number().int().min(1).optional(),
-  retryScored: z.boolean().optional(),
-  minGain: z.number().min(0).optional(),
-  noiseFactor: z.number().min(0).optional(),
-  repeats: z.number().int().min(1).max(20).optional(),
-  timeoutSec: z.number().int().min(1).optional(),
-  constraints: z.array(ConstraintSchema).optional(),
+  goal: z
+    .string()
+    .trim()
+    .min(1)
+    .optional()
+    .describe("Updated research goal for upcoming generations."),
+  generations: z.number().int().min(1).optional().describe("Updated max generation limit."),
+  candidatesPerGeneration: z
+    .number()
+    .int()
+    .min(1)
+    .optional()
+    .describe("Updated hypotheses per generation."),
+  parallelism: z.number().int().min(1).optional().describe("Updated concurrent executor limit."),
+  evalParallelism: z
+    .number()
+    .int()
+    .min(1)
+    .optional()
+    .describe("Updated concurrent evaluator limit."),
+  attemptsPerCandidate: z
+    .number()
+    .int()
+    .min(1)
+    .optional()
+    .describe("Updated retry attempts per candidate."),
+  retryScored: z
+    .boolean()
+    .optional()
+    .describe("Whether to retry valid candidates that did not beat their parent."),
+  minGain: z.number().min(0).optional().describe("Minimum improvement required for promotion."),
+  noiseFactor: z
+    .number()
+    .min(0)
+    .optional()
+    .describe("Stdev multiplier for multi-repeat promotion."),
+  repeats: z
+    .number()
+    .int()
+    .min(1)
+    .max(20)
+    .optional()
+    .describe("Updated evaluation repeats per attempt."),
+  timeoutSec: z
+    .number()
+    .int()
+    .min(1)
+    .optional()
+    .describe("Updated per-repeat evaluation timeout in seconds."),
+  researcher: AgentSelectionSchema.optional().describe(
+    "Switch researcher provider/model for future generations.",
+  ),
+  executor: AgentSelectionSchema.optional().describe(
+    "Switch executor provider/model for future candidates.",
+  ),
+  evaluator: z
+    .object({
+      kind: EvaluatorKindSchema.optional(),
+      command: z.string().trim().min(1).optional(),
+      script: z.string().min(1).optional(),
+      rubric: z.string().trim().min(1).optional(),
+      judge: AgentSelectionSchema.optional(),
+    })
+    .optional()
+    .describe(
+      "Update the evaluator mid-run (bumps evaluatorVersion and automatically re-scores the current best so comparisons stay apples-to-apples).",
+    ),
+  constraints: z.array(ConstraintSchema).optional().describe("Replace hard metric guardrails."),
   checks: z
     .array(z.object({ name: z.string().trim().min(1), command: z.string().trim().min(1) }))
-    .optional(),
-  sharedPaths: z.array(RepoPathSchema).optional(),
-  protectedPaths: z.array(RepoPathSchema).optional(),
+    .optional()
+    .describe("Replace pre-scoring checks."),
+  sharedPaths: z.array(RepoPathSchema).optional().describe("Replace symlinked sharedPaths."),
+  protectedPaths: z.array(RepoPathSchema).optional().describe("Replace protectedPaths."),
   budget: z
     .object({
-      maxAgentTurns: z.number().int().min(1).nullable().optional(),
-      maxCostUsd: z.number().positive().nullable().optional(),
-      maxMinutes: z.number().int().min(1).nullable().optional(),
+      maxAgentTurns: z
+        .number()
+        .int()
+        .min(1)
+        .nullable()
+        .optional()
+        .describe("Agent turn cap (null to clear)."),
+      maxCostUsd: z
+        .number()
+        .positive()
+        .nullable()
+        .optional()
+        .describe("Total USD cap (null to clear)."),
+      maxMinutes: z
+        .number()
+        .int()
+        .min(1)
+        .nullable()
+        .optional()
+        .describe("Active minutes cap (null to clear)."),
+      maxCandidateCostUsd: z
+        .number()
+        .positive()
+        .nullable()
+        .optional()
+        .describe("Per-candidate USD cap (null to clear)."),
     })
-    .optional(),
+    .optional()
+    .describe("Update or clear stopping budgets."),
 });
 export type SteerConfig = z.infer<typeof SteerConfigSchema>;
 
