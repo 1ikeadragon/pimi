@@ -2,6 +2,10 @@
 
 [Upstream release history and contributor credits](https://github.com/1ikeadragon/pimi/blob/9eb9f9e9fe879845e4c398b066ef03a60ecc74d9/CHANGELOG.md#0153---2026-11-06)
 
+## 0.17.94 - 2026-12-05
+
+- Fix Antigravity ACP (`agy acp --stdio`) turns failing during toolbox construction: replace the PCRE negative-lookahead regex on Autoresearch's `RepoPathSchema` with an equivalent Zod `.refine()` validator so `mcp_pimi_autoresearch_start` and `mcp_pimi_autoresearch_steer` emit Draft-07 / Go RE2-compatible JSON Schemas, and add a defensive RE2 sanitizer in plugin and Pimi tool schema serialization so non-RE2 regex patterns (lookarounds, backreferences) are never advertised to Go-based ACP/MCP clients while Zod continues enforcing full runtime validation.
+
 ## 0.17.93 - 2026-12-04
 
 - Fix Autoresearch runs failing before the first researcher turn (#5): allow a plugin's `agent.open.before` hook tools to specialize/shadow its own global `staticTools` for scoped agents without colliding (while keeping cross-plugin collision checks intact), omit `runId` from run-scoped `autoresearch_steer`, validate and resolve `provider/model` (including bare provider IDs, OpenCode `<provider>/<model>` sub-ids, and caller model fallbacks in `autoresearch_start` and the New Run screen) before persisting a run or scoring the baseline.
