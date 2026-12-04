@@ -40,12 +40,33 @@ export interface PluginAgentToolsRuntime {
   ): Promise<AgentToolResult>;
 }
 
+// Go's RE2 regex engine (used by Antigravity ACP and other Go MCP clients when validating
+// Draft-07 tool schemas) rejects PCRE lookarounds and backreferences. Drop incompatible
+// `pattern` annotations from advertised JSON Schema; Zod still validates the full schema at call time.
+const NON_RE2_PATTERN = /\(\?(?:[=!]|<[=!])|\\[1-9]/;
+
+function sanitizeJsonSchemaForRe2(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sanitizeJsonSchemaForRe2);
+  if (!value || typeof value !== "object") return value;
+  const out: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (key === "pattern" && typeof entry === "string" && NON_RE2_PATTERN.test(entry)) {
+      continue;
+    }
+    out[key] = sanitizeJsonSchemaForRe2(entry);
+  }
+  return out;
+}
+
 export function serializeAgentTool(tool: AgentToolDefinition): AgentToolMetadata {
+  const inputSchema = sanitizeJsonSchemaForRe2(
+    toJsonSchemaCompat(tool.input, { strictUnions: true, pipeStrategy: "input" }),
+  ) as Record<string, unknown>;
   return agentToolMetadataSchema.parse({
     name: tool.name,
     title: tool.title,
     description: tool.description,
-    inputSchema: toJsonSchemaCompat(tool.input, { strictUnions: true, pipeStrategy: "input" }),
+    inputSchema,
   });
 }
 
