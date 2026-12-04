@@ -2,6 +2,11 @@
 
 [Upstream release history and contributor credits](https://github.com/1ikeadragon/pimi/blob/9eb9f9e9fe879845e4c398b066ef03a60ecc74d9/CHANGELOG.md#0153---2026-11-06)
 
+## 0.17.96 - 2026-12-05
+
+- Make the floating `Annotate` selection button solid opaque (`theme.colors.popover` surface behind the button) so underlying text never bleeds through on dark themes such as Dark Peachy.
+- Add a Mic button with real-time live voice dictation inside both the desktop/web `AnnotationNoteEditor` popover and the compact/mobile `AnnotationSheet`, streaming words live at the cursor with inline volume meter, timer, cancel/restore, done-editing, and Enter-to-save controls.
+
 ## 0.17.95 - 2026-12-05
 
 - Stream real-time live voice transcription directly into the chat composer as you speak: keep the editor visible while dictating with a compact inline dictation toolbar (`DictationInlineBar`), splice live partials at the cursor without losing existing draft text or chips (rendering committed phrases solid and trailing provisional words subtly muted, with clean `Esc` draft restore and single-step undo), drop client audio chunking from 1000ms to 250ms, add pause-aware phrase auto-commits (`dictation-stream-manager.ts`), and fix silence gating, commit buffer-rotation race, and adaptive decode throttling in `SherpaParakeetRealtimeTranscriptionSession`.
