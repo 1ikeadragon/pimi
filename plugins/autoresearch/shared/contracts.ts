@@ -11,15 +11,19 @@ const AgentSelectionSchema = z.object({
   modeId: z.string().trim().min(1).optional(),
 });
 
+function isRepoPath(value: string): boolean {
+  if (!value || value.startsWith("/") || value.startsWith("\\") || /^[a-zA-Z]:/.test(value)) {
+    return false;
+  }
+  return !value.split(/[\\/]/).includes("..");
+}
+
 /** A path inside the repository: relative, `/`-separated, no `..`. */
 const RepoPathSchema = z
   .string()
   .trim()
   .min(1)
-  .regex(
-    /^(?![\\/])(?![a-zA-Z]:)(?!.*(^|[\\/])\.\.([\\/]|$)).+$/,
-    "Use a path inside the repository",
-  );
+  .refine(isRepoPath, "Use a path inside the repository");
 
 export const ConstraintSchema = z.object({
   metric: z.string().trim().min(1),

@@ -63,6 +63,21 @@ export function addModelVisibleStructuredContent(result: PimiToolResult): PimiTo
   };
 }
 
+const NON_RE2_PATTERN = /\(\?(?:[=!]|<[=!])|\\[1-9]/;
+
+function sanitizeJsonSchemaForRe2(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sanitizeJsonSchemaForRe2);
+  if (!value || typeof value !== "object") return value;
+  const out: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (key === "pattern" && typeof entry === "string" && NON_RE2_PATTERN.test(entry)) {
+      continue;
+    }
+    out[key] = sanitizeJsonSchemaForRe2(entry);
+  }
+  return out;
+}
+
 export function serializePimiToolInputParameters(
   tool: PimiToolDefinition,
 ): Record<string, unknown> {
@@ -70,9 +85,11 @@ export function serializePimiToolInputParameters(
     tool.inputSchema as AnySchema | ZodRawShapeCompat | undefined,
   );
   return schema
-    ? toJsonSchemaCompat(schema, {
-        strictUnions: true,
-        pipeStrategy: "input",
-      })
+    ? (sanitizeJsonSchemaForRe2(
+        toJsonSchemaCompat(schema, {
+          strictUnions: true,
+          pipeStrategy: "input",
+        }),
+      ) as Record<string, unknown>)
     : { ...EMPTY_OBJECT_JSON_SCHEMA };
 }
