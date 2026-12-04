@@ -48,4 +48,6 @@ export interface ComposerEditorProps {
   /** Web only: the element that takes focus and key events, for listeners the composer adds. */
   onElementChange?: (element: HTMLElement | null) => void;
   chips?: ComposerEditorChips;
+  /** Web only: range of provisional live-dictation text rendered subtly muted until committed. */
+  pendingRange?: { from: number; to: number } | null;
 }

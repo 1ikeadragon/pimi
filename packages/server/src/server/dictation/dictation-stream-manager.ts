@@ -18,6 +18,8 @@ const PCM_CHANNELS = 1;
 const PCM_BITS_PER_SAMPLE = 16;
 const DEFAULT_DICTATION_FINAL_TIMEOUT_MS = 10000;
 const DEFAULT_DICTATION_AUTO_COMMIT_SECONDS = 15;
+const PAUSE_COMMIT_MIN_SPEECH_SECONDS = 2.5;
+const PAUSE_COMMIT_SILENCE_SECONDS = 0.5;
 const DICTATION_FINAL_TIMEOUT_MAX_MS = 5 * 60 * 1000;
 const DICTATION_FINAL_TIMEOUT_PER_PENDING_SEGMENT_MS = 15 * 1000;
 const DICTATION_FINAL_TIMEOUT_PER_PENDING_AUDIO_SECOND_MS = 1500;
@@ -84,7 +86,9 @@ interface DictationStreamState {
   autoCommitBytes: number;
   bytesSinceCommit: number;
   peakSinceCommit: number;
+  trailingSilenceBytes: number;
   committedSegmentIds: string[];
+  activePartialSegmentId: string | null;
   transcriptsBySegmentId: Map<string, string>;
   finalTranscriptSegmentIds: Set<string>;
   inFlightCommitCount: number;
@@ -101,7 +105,15 @@ export type DictationStreamOutboundMessage =
       type: "dictation_stream_finish_accepted";
       payload: { dictationId: string; timeoutMs: number };
     }
-  | { type: "dictation_stream_partial"; payload: { dictationId: string; text: string } }
+  | {
+      type: "dictation_stream_partial";
+      payload: {
+        dictationId: string;
+        text: string;
+        committedText?: string;
+        pendingText?: string;
+      };
+    }
   | {
       type: "dictation_stream_final";
       payload: { dictationId: string; text: string; debugRecordingPath?: string };
@@ -251,7 +263,9 @@ export class DictationStreamManager {
       autoCommitBytes,
       bytesSinceCommit: 0,
       peakSinceCommit: 0,
+      trailingSilenceBytes: 0,
       committedSegmentIds: [],
+      activePartialSegmentId: null,
       transcriptsBySegmentId: new Map(),
       finalTranscriptSegmentIds: new Set(),
       inFlightCommitCount: 0,
@@ -287,20 +301,35 @@ export class DictationStreamManager {
       state.transcriptsBySegmentId.set(segmentId, transcript);
       if (isFinal) {
         state.finalTranscriptSegmentIds.add(segmentId);
+        if (state.activePartialSegmentId === segmentId) {
+          state.activePartialSegmentId = null;
+        }
+      } else {
+        state.activePartialSegmentId = segmentId;
       }
 
       if (state.finishRequested && state.awaitingFinalCommit && isFinal) {
         state.awaitingFinalCommit = false;
       }
 
-      const orderedIds = state.committedSegmentIds.includes(segmentId)
-        ? state.committedSegmentIds
-        : [...state.committedSegmentIds, segmentId];
-      const partialText = orderedIds
+      const committedText = state.committedSegmentIds
         .map((id) => state.transcriptsBySegmentId.get(id) ?? "")
+        .filter((part) => part.length > 0)
         .join(" ")
         .trim();
-      this.emitDictationPartial(dictationId, partialText);
+      const pendingSegmentId =
+        state.activePartialSegmentId &&
+        !state.committedSegmentIds.includes(state.activePartialSegmentId)
+          ? state.activePartialSegmentId
+          : null;
+      const pendingText = pendingSegmentId
+        ? (state.transcriptsBySegmentId.get(pendingSegmentId) ?? "").trim()
+        : "";
+      const partialText = [committedText, pendingText]
+        .filter((part) => part.length > 0)
+        .join(" ")
+        .trim();
+      this.emitDictationPartial(dictationId, partialText, committedText, pendingText);
 
       this.maybeSealDictationStreamFinish(dictationId);
       this.maybeFinalizeDictationStream(dictationId);
@@ -374,10 +403,15 @@ export class DictationStreamManager {
 
       const resampled = state.resampler ? state.resampler.processChunk(pcm16) : pcm16;
       if (resampled.length > 0) {
+        const chunkPeak = pcm16lePeakAbs(resampled);
         state.stt.appendPcm16(resampled);
         state.debugAudioChunks.push(resampled);
         state.bytesSinceCommit += resampled.length;
-        state.peakSinceCommit = Math.max(state.peakSinceCommit, pcm16lePeakAbs(resampled));
+        state.peakSinceCommit = Math.max(state.peakSinceCommit, chunkPeak);
+        state.trailingSilenceBytes =
+          chunkPeak < DICTATION_SILENCE_PEAK_THRESHOLD
+            ? state.trailingSilenceBytes + resampled.length
+            : 0;
         try {
           this.maybeAutoCommitDictationSegment(state);
         } catch (error) {
@@ -491,8 +525,21 @@ export class DictationStreamManager {
     this.emit({ type: "dictation_stream_ack", payload: { dictationId, ackSeq } });
   }
 
-  private emitDictationPartial(dictationId: string, text: string): void {
-    this.emit({ type: "dictation_stream_partial", payload: { dictationId, text } });
+  private emitDictationPartial(
+    dictationId: string,
+    text: string,
+    committedText?: string,
+    pendingText?: string,
+  ): void {
+    this.emit({
+      type: "dictation_stream_partial",
+      payload: {
+        dictationId,
+        text,
+        ...(committedText !== undefined ? { committedText } : {}),
+        ...(pendingText !== undefined ? { pendingText } : {}),
+      },
+    });
   }
 
   private async maybePersistDictationStreamAudio(dictationId: string): Promise<string | null> {
@@ -620,13 +667,24 @@ export class DictationStreamManager {
     if (state.finishRequested) {
       return;
     }
-    if (state.autoCommitBytes <= 0 || state.bytesSinceCommit < state.autoCommitBytes) {
+    const bytesPerSecond = Math.max(1, state.outputRate * PCM_CHANNELS * (PCM_BITS_PER_SAMPLE / 8));
+    const pauseMinSpeechBytes = Math.round(bytesPerSecond * PAUSE_COMMIT_MIN_SPEECH_SECONDS);
+    const pauseSilenceBytes = Math.round(bytesPerSecond * PAUSE_COMMIT_SILENCE_SECONDS);
+    const hitNaturalPause =
+      state.bytesSinceCommit >= pauseMinSpeechBytes &&
+      state.trailingSilenceBytes >= pauseSilenceBytes &&
+      state.peakSinceCommit >= DICTATION_SILENCE_PEAK_THRESHOLD;
+    const hitHardLimit =
+      state.autoCommitBytes > 0 && state.bytesSinceCommit >= state.autoCommitBytes;
+
+    if (!hitNaturalPause && !hitHardLimit) {
       return;
     }
     if (state.peakSinceCommit < DICTATION_SILENCE_PEAK_THRESHOLD) {
       state.stt.clear();
       state.bytesSinceCommit = 0;
       state.peakSinceCommit = 0;
+      state.trailingSilenceBytes = 0;
       return;
     }
 
@@ -636,6 +694,7 @@ export class DictationStreamManager {
   private requestDictationCommit(state: DictationStreamState): void {
     state.bytesSinceCommit = 0;
     state.peakSinceCommit = 0;
+    state.trailingSilenceBytes = 0;
     state.inFlightCommitCount += 1;
     try {
       state.stt.commit();

@@ -12,7 +12,16 @@ import { createPortal } from "react-dom";
 import { Text } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
-import { Annotation, Compartment, EditorState, type Extension, Prec } from "@codemirror/state";
+import {
+  Annotation,
+  Compartment,
+  EditorState,
+  type Extension,
+  Prec,
+  StateEffect,
+  StateField,
+  Transaction,
+} from "@codemirror/state";
 import {
   Decoration,
   EditorView,
@@ -31,6 +40,32 @@ import type { ComposerEditorChips, ComposerEditorProps } from "./types";
 const COPY_MIME = "application/x-pimi-composer";
 /** Marks a change the owner made through the handle, which it already knows about. */
 const programmatic = Annotation.define<boolean>();
+
+type PendingRange = { from: number; to: number } | null;
+const setPendingRangeEffect = StateEffect.define<PendingRange>();
+const pendingTextMark = Decoration.mark({ class: "cm-dictation-pending" });
+
+const pendingRangeField = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(decorations, transaction) {
+    let next = decorations.map(transaction.changes);
+    for (const effect of transaction.effects) {
+      if (effect.is(setPendingRangeEffect)) {
+        const range = effect.value;
+        if (!range) {
+          next = Decoration.none;
+        } else {
+          const docLen = transaction.state.doc.length;
+          const from = Math.max(0, Math.min(range.from, docLen));
+          const to = Math.max(from, Math.min(range.to, docLen));
+          next = to > from ? Decoration.set([pendingTextMark.range(from, to)]) : Decoration.none;
+        }
+      }
+    }
+    return next;
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});
 
 function chipExtension(
   mount: (element: HTMLElement, slot: number) => void,
@@ -122,6 +157,7 @@ const editorTheme = EditorView.theme({
     display: "none",
   },
   ".cm-chip": { display: "inline-block", verticalAlign: "-4px", margin: "0 1px" },
+  ".cm-dictation-pending": { opacity: "0.52", transition: "opacity 120ms ease" },
 });
 
 function copyText(
@@ -235,7 +271,7 @@ const styles = StyleSheet.create({ host: { display: "flex", flexDirection: "colu
 
 export const ComposerEditor = forwardRef<EditingTextInputHandle, ComposerEditorProps>(
   function ComposerEditorWeb(props, ref) {
-    const { chips, editable, placeholder, accessibilityLabel, style } = props;
+    const { chips, editable, placeholder, accessibilityLabel, style, pendingRange } = props;
     const hostRef = useRef<Text>(null);
     const viewRef = useRef<EditorView | null>(null);
     const propsRef = useRef(props);
@@ -265,6 +301,7 @@ export const ComposerEditor = forwardRef<EditingTextInputHandle, ComposerEditorP
             history(),
             EditorView.lineWrapping,
             editorTheme,
+            pendingRangeField,
             chipExtension(mountChip, unmountChip),
             placeholderSlot.of(placeholderExtension(propsRef.current.placeholder)),
             keymap.of([...defaultKeymap, ...historyKeymap]),
@@ -318,6 +355,12 @@ export const ComposerEditor = forwardRef<EditingTextInputHandle, ComposerEditorP
       });
     }, [placeholder, placeholderSlot]);
 
+    useEffect(() => {
+      viewRef.current?.dispatch({
+        effects: setPendingRangeEffect.of(pendingRange ?? null),
+      });
+    }, [pendingRange]);
+
     useImperativeHandle(
       ref,
       () => ({
@@ -325,7 +368,7 @@ export const ComposerEditor = forwardRef<EditingTextInputHandle, ComposerEditorP
         blur: () => viewRef.current?.contentDOM.blur(),
         isFocused: () => viewRef.current?.hasFocus ?? false,
         getText: () => viewRef.current?.state.doc.toString() ?? "",
-        replaceText: (nextText, selection) => {
+        replaceText: (nextText, selection, options) => {
           const view = viewRef.current;
           if (!view) return;
           const current = view.state.doc.toString();
@@ -347,10 +390,15 @@ export const ComposerEditor = forwardRef<EditingTextInputHandle, ComposerEditorP
             endNext -= 1;
           }
           const caret = selection ?? { start: nextText.length, end: nextText.length };
+          const annotations =
+            options?.addToHistory === false
+              ? [programmatic.of(true), Transaction.addToHistory.of(false)]
+              : programmatic.of(true);
           view.dispatch({
             changes: { from: start, to: endCurrent, insert: nextText.slice(start, endNext) },
             selection: { anchor: caret.start, head: caret.end },
-            annotations: programmatic.of(true),
+            annotations,
+            ...(options?.scrollIntoView ? { scrollIntoView: true } : {}),
           });
         },
         setSelection: (selection) => {

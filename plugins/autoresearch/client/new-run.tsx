@@ -114,7 +114,7 @@ function draftFrom(config: RunConfig): Draft {
     directory: config.directory,
     baseRef: config.baseRef,
     goal: config.goal,
-    command: config.evaluator.command,
+    command: config.evaluator.command ?? "",
     files: config.evaluator.files.join(", "),
     repeats: String(config.evaluator.repeats),
     timeoutSec: String(config.evaluator.timeoutSec),

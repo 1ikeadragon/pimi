@@ -1,4 +1,4 @@
-import type { MetricConstraint } from "../shared/contracts.js";
+import type { EvaluatorKind, MetricConstraint } from "../shared/contracts.js";
 import { displayNumber } from "../shared/number.js";
 
 export interface ArchiveRow {
@@ -29,7 +29,9 @@ export interface GenerationSummary {
 
 export interface PromptContext {
   goal: string;
+  evaluatorKind: EvaluatorKind;
   evaluatorCommand: string;
+  evaluatorRubric?: string;
   repeats: number;
   direction: "maximize" | "minimize";
   protectedPaths: string[];
@@ -38,6 +40,7 @@ export interface PromptContext {
   history: GenerationSummary[];
   guidance: string[];
   notes: string[];
+  budgetSummary: string;
 }
 
 function shortNumber(value: number): string {
@@ -105,7 +108,9 @@ export const researcherReminder =
 export interface ResearcherPromptInput {
   goal: string;
   direction: "maximize" | "minimize";
+  evaluatorKind: EvaluatorKind;
   evaluatorCommand: string;
+  evaluatorRubric?: string;
   repeats: number;
   minGain: number;
   noiseFactor: number;
@@ -120,12 +125,15 @@ export interface ResearcherPromptInput {
   guidance: string[];
   notes: string;
   incumbentId: string;
+  budgetSummary?: string;
 }
 
 export interface ExecutorPromptInput {
   goal: string;
   direction: "maximize" | "minimize";
+  evaluatorKind: EvaluatorKind;
   evaluatorCommand: string;
+  evaluatorRubric?: string;
   repeats: number;
   protectedPaths: string[];
   constraints: MetricConstraint[];
@@ -134,6 +142,27 @@ export interface ExecutorPromptInput {
   parentId: string;
   parentScore: string;
   parentMetrics: string;
+  budgetSummary?: string;
+}
+
+export interface JudgePromptInput {
+  goal: string;
+  direction: "maximize" | "minimize";
+  rubric?: string;
+  candidateId: string;
+  parentId: string | null;
+  parentScore: string | null;
+  hypothesis: { title: string; rationale: string; instructions: string } | null;
+  diffSummary?: string;
+  commandOutput?: {
+    command: string;
+    exitCode: number | null;
+    timedOut: boolean;
+    metrics: Record<string, number>;
+    summary: string | null;
+    stdoutTail: string;
+    stderrTail: string;
+  };
 }
 
 export interface ExecutorFeedbackInput {
@@ -169,12 +198,41 @@ function promotionRuleLine(repeats: number, minGain: number, noiseFactor: number
   return `Scores have variance across repeats. A candidate replaces the current best only when its gain exceeds ${noiseFactor} x max(current best stdev, candidate stdev)${floor}. High-variance unstable candidates will not be promoted.`;
 }
 
+function describeEvaluationMethod(
+  kind: EvaluatorKind,
+  command: string,
+  rubric: string | undefined,
+  repeats: number,
+  direction: "maximize" | "minimize",
+): string {
+  const lines: string[] = [];
+  if (kind === "agent") {
+    lines.push(
+      `The controller spawns a read-only judge agent on each candidate ${timesOf(repeats)}. ${scoreRule(direction)}`,
+    );
+    if (rubric) lines.push(`Judge rubric:\n${rubric}`);
+  } else if (kind === "hybrid") {
+    lines.push(
+      `The controller runs this command on each candidate and then has a read-only judge agent score the checkout and output ${timesOf(repeats)}. ${scoreRule(direction)}`,
+    );
+    if (command) lines.push(`Command: ${command}`);
+    if (rubric) lines.push(`Judge rubric:\n${rubric}`);
+  } else {
+    lines.push(
+      `The controller runs this command on each candidate ${timesOf(repeats)}. ${scoreRule(direction)}`,
+    );
+    lines.push(command);
+  }
+  return lines.join("\n");
+}
+
 export function researcherPrompt(input: ResearcherPromptInput): string {
   const max = input.candidatesPerGeneration;
   const guidanceSection =
     input.guidance.length > 0
       ? `\nGuidance from the user (highest priority — follow these directions):\n${bulletList(input.guidance, "")}\n`
       : "";
+  const budgetSection = input.budgetSummary ? `\nBudget & spend:\n${input.budgetSummary}\n` : "";
   const constraintsText = formatConstraints(input.constraints);
   const constraintsSection = constraintsText
     ? `\nHard metric constraints (a candidate violating any of these is marked invalid regardless of objective):\n${constraintsText}\n`
@@ -182,16 +240,15 @@ export function researcherPrompt(input: ResearcherPromptInput): string {
   const historyText = formatHistory(input.history);
   const historySection = historyText ? `\nGeneration history:\n${historyText}\n` : "";
 
-  return `This is generation ${input.generation} of ${input.generations} of an automated research run on this repository. Your job in this turn is to analyze results so far and plan the next experiments. Other agents will implement each hypothesis in its own git worktree, and a controller will score them.
+  return `This is generation ${input.generation} of ${input.generations} of an automated research run on this repository. Your job in this turn is to analyze results so far and plan the next experiments. Other agents will implement each hypothesis in its own isolated git worktree, and the controller will evaluate them.
 
 Goal:
 ${input.goal}
-${guidanceSection}
+${guidanceSection}${budgetSection}
 How results are scored:
-The controller runs this command on each candidate ${timesOf(input.repeats)}. ${scoreRule(input.direction)}
-${input.evaluatorCommand}
+${describeEvaluationMethod(input.evaluatorKind, input.evaluatorCommand, input.evaluatorRubric, input.repeats, input.direction)}
 ${promotionRuleLine(input.repeats, input.minGain, input.noiseFactor)}
-The scoring files are frozen copies kept outside the repo. You can read the versions in this repo to understand what is measured, but nobody in the run can change them, and do not run the full scoring command yourself.
+The scoring files are frozen copies kept outside the repo. You can read the versions in this repo to understand what is measured, but nobody in the run can tamper with them, and do not run the full scoring command yourself.
 ${constraintsSection}
 Protected paths (a candidate that changes any of these is thrown out without a score):
 ${bulletList(input.protectedPaths, "(none)")}
@@ -203,19 +260,21 @@ Recent run notes:
 ${input.notes.trim() || "(none yet)"}
 
 Tools available to you:
-- autoresearch_inspect_candidate(candidateId): inspect any candidate's full metrics, params, step-by-step metric curves (start/min/max/end trajectory to spot divergence, overfitting, or undertraining), model/output samples, checkpoints, git diff, and evaluator stdout/stderr. Use this before guessing why a candidate won, stalled, or failed.
-- autoresearch_steer(config?, promoteCandidateId?): adjust run criteria and guardrails live (constraints, checks, sharedPaths, protectedPaths, repeats, timeoutSec, evalParallelism, generations, budget) when user guidance asks for it or when you discover missing shared paths/constraints.
+- autoresearch_inspect_candidate(candidateId): inspect any candidate's full metrics, params, step-by-step metric curves, samples, checkpoints, git diff, and evaluator stdout/stderr. Use this before guessing why a candidate won, stalled, or failed.
+- autoresearch_notes(limit?): read deeper run history and prior research notes.
+- autoresearch_steer(config?, promoteCandidateId?): adjust operational settings live (checks, sharedPaths, repeats, timeoutSec, evalParallelism) or promote a candidate when warranted.
 - autoresearch_submit_plan: submit 1 to ${max} hypotheses and your reasoning. This tool call is the only output that counts; a plan written in your reply is ignored.
 
 What to do:
 1. Read the repository in your working directory (a throwaway checkout of ${input.incumbentId}). Do not edit, create, or delete files here; nothing you change is kept.
-2. Inspect key candidates with autoresearch_inspect_candidate — especially the current best, recent near-misses, and any failed/invalid runs. Look at metric trajectories, secondary metrics, samples, diffs, and error logs, not just the final objective.
-3. Diagnose why failed or invalid candidates failed so you neither repeat dead ends nor discard a strong idea that only failed due to a fixable bug (OOM, NaN, shape mismatch, constraint miss, bad step size).
-4. Design 1 to ${max} hypotheses and call autoresearch_submit_plan. Sending more than ${max} is rejected.
+2. Inspect key candidates with autoresearch_inspect_candidate — especially the current best, recent near-misses, and any failed/invalid runs. Look at secondary metrics, samples, diffs, and logs, not just the final objective.
+3. Diagnose why failed or invalid candidates failed so you neither repeat dead ends nor discard a strong idea that only failed due to a fixable bug (syntax/type error, crash, timeout, resource limit, constraint miss, bad config).
+4. Adapt your exploration vs exploitation to the remaining budget: explore bold, structurally distinct ideas early; refine, combine winners, and verify carefully as budget tightens.
+5. Design 1 to ${max} hypotheses and call autoresearch_submit_plan. Sending more than ${max} is rejected.
 
 How to design strong hypotheses:
-- Diversify across hypotheses in a generation: test genuinely different levers (architecture, optimization/schedule, data/regularization, algorithmic/systems changes) rather than three tiny tweaks of one knob, unless you are deliberately running a focused sweep around a clear bottleneck.
-- Keep each hypothesis mechanistically coherent: focus on one clear idea together with any coupled parameters it requires (for example, rescaling learning rate and warmup when changing batch size, or pairing an optimizer change with appropriate weight decay and schedule). Do not bundle unrelated guesses.
+- Think freely and broadly: you are not limited to tiny parameter tweaks. Test genuinely different levers — architecture, prompts/workflows, algorithms, tooling, caching, error handling, schedules, data/context strategies, or structural refactors — unless a focused sweep is clearly the bottleneck.
+- Keep each hypothesis mechanistically coherent: focus on one clear idea together with any coupled changes it needs to work cleanly. Do not bundle unrelated guesses into one candidate.
 - Combine orthogonal wins: when two separate candidates each improved the objective independently, combining them is encouraged. Pick one as \`parent\` and describe the exact changes to port from the other (and name that candidate id in \`instructions\` so the executor can inspect its diff directly).
 - Branch strategically: use \`parent: "best"\` for the current best, \`"baseline"\` for the original commit, or any evaluated candidate id from the table — starting from a non-best candidate is worthwhile when it showed strong secondary metrics, cleaner samples, or headroom to refine.
 
@@ -223,10 +282,10 @@ Each hypothesis needs:
 - title: a few words.
 - rationale: why this should move the objective (and respect any constraints), grounded in what you observed.
 - parent: "best", "baseline", or an evaluated candidate id.
-- instructions: concrete instructions for the executor. The executor does not see the archive table or notes (though it can call autoresearch_inspect_candidate on any id you name), so name exact files, parameters, and invariants to preserve.
+- instructions: concrete instructions for the executor. The executor does not see the archive table or notes (though it can call autoresearch_inspect_candidate on any id you name), so name exact files, mechanisms, and invariants to preserve.
 - evidence (optional): items { kind: "path" | "candidate" | "note", ref, why } citing files, candidates, or notes this builds on.
 
-Also give reasoning: synthesize what previous generations established (naming candidates, metrics, and curve/sample observations) and why this batch of hypotheses follows from it.
+Also give reasoning: synthesize what previous generations established (naming candidates, metrics, and observations) and why this batch of hypotheses follows from it.
 
 If autoresearch_submit_plan returns an error, fix the listed items and call it again.`;
 }
@@ -246,13 +305,14 @@ Hard metric constraints (violating any of these invalidates the attempt):
 ${constraintsText}
 `
     : "";
+  const budgetSection = input.budgetSummary ? `\nBudget & spend:\n${input.budgetSummary}\n` : "";
   const metricsLine = input.parentMetrics ? `\nParent metrics: ${input.parentMetrics}` : "";
 
   return `This repository is one experiment in an automated research run. Implement the change below in the current directory. A controller then commits your work, runs checks and scoring, and sends you the result.
 
 Overall goal of the run:
 ${input.goal}
-
+${budgetSection}
 Your change: ${input.hypothesis.title}
 
 Why it is expected to help:
@@ -262,8 +322,7 @@ What to do:
 ${input.hypothesis.instructions}
 
 How it is scored:
-The controller runs this command on your checkout ${timesOf(input.repeats)}. ${scoreRule(input.direction)}
-${input.evaluatorCommand}
+${describeEvaluationMethod(input.evaluatorKind, input.evaluatorCommand, input.evaluatorRubric, input.repeats, input.direction)}
 Starting checkout (${input.parentId}) scored ${input.parentScore}.${metricsLine}
 ${constraintsSection}
 Protected paths. Do not change, add, or delete anything under these; a change there discards your work without a score:
@@ -273,11 +332,62 @@ Rules:
 - Implement the hypothesis cleanly and faithfully. Include any coupled adjustments required for the change to work properly, without making unrelated edits.
 - If the instructions reference another candidate id (for example, to port or combine a change), call autoresearch_inspect_candidate(candidateId) to inspect its exact diff and metrics.
 - If the instructions do not quite match the checkout (a file was renamed, a setting is already present), make the closest change that tests the same mechanism and explain what differed in your report. If the hypothesis is impossible or already fully implemented, call autoresearch_report with abandon: true and explain why.
-- Do not run the full scoring command or modify frozen scoring files. You SHOULD run quick local sanity checks (syntax/typecheck, unit tests, or a tiny 1-step/small-batch dry run) to catch import, shape, or memory bugs before finishing. Remove any temporary scratch files or artifacts you created during sanity checks.
+- Do not run the full scoring command or modify frozen scoring files. You SHOULD run quick local sanity checks (syntax/typecheck, unit tests, or a tiny dry run) to catch bugs before finishing. Remove any temporary scratch files or artifacts you created during sanity checks.
 - Do not leave large checkpoints, datasets, or log directories untracked in the working tree; the controller commits all unignored changes in the working tree when your turn ends.
-- If your change adds or renames a setting, keep the scoring command compatible and keep reported params/metrics accurate. Do not alter how the objective is computed or reported.
+- Keep reported params/metrics accurate and do not game or alter how the objective is computed.
 - Do not create branches or stash. You do not need to commit; the controller commits your working tree after your turn.
 - Before ending your turn, call autoresearch_report with a concise summary (2 to 4 sentences): what you changed, in which files, what sanity checks you ran, and anything that differed from the instructions.`;
+}
+
+export const judgeReminder =
+  "Your turn ended without submitting a score. Call the autoresearch_score tool now with your evaluation; a score written only in text is ignored.";
+
+export function judgePrompt(input: JudgePromptInput): string {
+  const sections = [
+    `You are an independent, read-only evaluator judge for an automated research run. Inspect the candidate checkout in your working directory and score it objectively. Do not edit, create, or delete files in the repository.`,
+    `Goal:\n${input.goal}\nDirection: ${scoreRule(input.direction)}`,
+  ];
+  if (input.rubric) {
+    sections.push(`Grading rubric:\n${input.rubric}`);
+  }
+  if (input.hypothesis) {
+    sections.push(
+      `Candidate ${input.candidateId} (parent ${input.parentId ?? "none"}${input.parentScore ? `, parent score ${input.parentScore}` : ""}):\nTitle: ${input.hypothesis.title}\nRationale: ${input.hypothesis.rationale}\nInstructions: ${input.hypothesis.instructions}`,
+    );
+  } else {
+    sections.push(`Candidate: ${input.candidateId} (baseline)`);
+  }
+  if (input.diffSummary) {
+    sections.push(`Diff against parent:\n${input.diffSummary}`);
+  }
+  if (input.commandOutput) {
+    const cmd = input.commandOutput;
+    const metricEntries = Object.entries(cmd.metrics)
+      .map(([k, v]) => `${k}=${displayNumber(v, 4)}`)
+      .join(", ");
+    sections.push(
+      [
+        `Command run (${cmd.command}): exit=${cmd.exitCode ?? "null"}${cmd.timedOut ? " (TIMED OUT)" : ""}`,
+        metricEntries ? `Reported metrics: ${metricEntries}` : "",
+        cmd.summary ? `Command summary: ${cmd.summary}` : "",
+        cmd.stdoutTail.trim() ? `Stdout tail:\n${cmd.stdoutTail.slice(-4000).trim()}` : "",
+        cmd.stderrTail.trim() ? `Stderr tail:\n${cmd.stderrTail.slice(-4000).trim()}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n"),
+    );
+  }
+  sections.push(
+    `Instructions:
+1. Inspect relevant files, diffs, tests, or artifacts in this checkout. You may run read-only verification commands if needed, without modifying tracked files.
+2. Call autoresearch_score with:
+   - objective: a finite numeric score consistent across candidates (${scoreRule(input.direction)})
+   - metrics: optional numeric sub-scores (e.g. correctness, simplicity, latency, robustness)
+   - summary: concise 1-3 sentence justification grounded in concrete evidence
+   - valid: set false (with failure reason) if the candidate is broken, cheats the rubric, or cannot be evaluated.
+You MUST call autoresearch_score before ending your turn.`,
+  );
+  return sections.join("\n\n");
 }
 
 export function executorFeedback(input: ExecutorFeedbackInput): string {

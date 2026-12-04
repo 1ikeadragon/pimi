@@ -187,6 +187,7 @@ export function usePimiVoiceListener({
 
   const audio = useDictationAudioSource({
     segmentDurationMs: SEGMENT_MS,
+    continuous: true,
     onPcmSegment: handleSegment,
     onInterruption: () => stop("Microphone disconnected."),
   });

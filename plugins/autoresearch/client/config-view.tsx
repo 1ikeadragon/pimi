@@ -64,10 +64,20 @@ export function ConfigView(props: { onCopy(): void }) {
       </SettingsSection>
       <SettingsSection title="Evaluator">
         <SettingsCard>
-          <SettingsRow label="Command">
-            <Value text={evaluator.command} styles={styles} mono />
-            <CopyButton label="Copy command" text={evaluator.command} styles={styles} />
+          <SettingsRow label="Mode">
+            <Value text={`${evaluator.kind} (v${state.evaluatorVersion})`} styles={styles} />
           </SettingsRow>
+          {evaluator.command ? (
+            <SettingsRow label="Command">
+              <Value text={evaluator.command} styles={styles} mono />
+              <CopyButton label="Copy command" text={evaluator.command} styles={styles} />
+            </SettingsRow>
+          ) : null}
+          {evaluator.rubric ? (
+            <SettingsRow label="Rubric">
+              <Value text={evaluator.rubric} styles={styles} />
+            </SettingsRow>
+          ) : null}
           <SettingsRow label="Direction">
             <Value text={evaluator.direction} styles={styles} />
           </SettingsRow>

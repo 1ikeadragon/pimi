@@ -6,6 +6,7 @@ import {
   type Attempt,
   type CandidateNode,
   type CandidatePhase,
+  type EvalRecord,
   type Generation,
   type Hypothesis,
   type Note,
@@ -25,6 +26,7 @@ import {
 import { assertEvaluatorIntact, evaluateOnce, EvaluatorDriftError } from "./evaluator.js";
 import {
   changedPaths,
+  diffBetween,
   firstUnderPrefix,
   git,
   gitSucceeds,
@@ -35,6 +37,8 @@ import {
   executorFeedback,
   executorPrompt,
   formatArchive,
+  judgePrompt,
+  judgeReminder,
   researcherPrompt,
   researcherReminder,
   type PromptContext,
@@ -84,7 +88,10 @@ export interface PlanInput {
 }
 
 function normalizeEvidencePath(ref: string): string {
-  const withoutLine = ref.trim().replace(/:\d+(?:-\d+)?$/, "");
+  const withoutLine = ref
+    .trim()
+    .replace(/#L\d+(?:-L?\d+)?$/i, "")
+    .replace(/:\d+(?:-\d+)?$/, "");
   return normalizeRepoPath(withoutLine);
 }
 
@@ -151,6 +158,14 @@ interface ExecutorReport {
   abandon: boolean;
 }
 
+export interface JudgeScore {
+  valid: boolean;
+  objective: number | null;
+  metrics: Record<string, number>;
+  summary: string;
+  failure: string | null;
+}
+
 type Evaluation =
   | {
       ok: true;
@@ -166,6 +181,7 @@ export class RunController {
   readonly done: Promise<void>;
   private readonly meter = new UsageMeter();
   private readonly reports = new Map<string, ExecutorReport>();
+  private readonly judgeScores = new Map<string, JudgeScore>();
   private readonly activeSlots = new Set<number>();
   private readonly slotWaiters: (() => void)[] = [];
   private interruptTo: "paused" | "stopped" | null = null;
@@ -282,6 +298,36 @@ export class RunController {
     if (this.abort.signal.aborted) throw new RunStopped();
   }
 
+  private budgetRemainingUsd(): number | null {
+    const { maxCostUsd } = this.config.budget;
+    if (maxCostUsd === undefined) return null;
+    return Math.max(0, maxCostUsd - this.state.spent.usd);
+  }
+
+  private budgetSummaryText(): string {
+    const parts: string[] = [
+      `Spent $${this.state.spent.usd.toFixed(2)}${this.state.spent.evalUsd > 0 ? ` ($${this.state.spent.evalUsd.toFixed(2)} in eval/judge)` : ""} across ${this.state.spent.turns} turns`,
+    ];
+    const { maxCostUsd, maxMinutes, maxAgentTurns, maxCandidateCostUsd } = this.config.budget;
+    if (maxCostUsd !== undefined) {
+      const left = Math.max(0, maxCostUsd - this.state.spent.usd);
+      parts.push(`$${left.toFixed(2)} of $${maxCostUsd.toFixed(2)} USD budget remaining`);
+    }
+    if (maxMinutes !== undefined) {
+      const usedMin = Math.round(this.elapsedMs() / 60_000);
+      parts.push(`${Math.max(0, maxMinutes - usedMin)} of ${maxMinutes} active minutes remaining`);
+    }
+    if (maxAgentTurns !== undefined) {
+      parts.push(
+        `${Math.max(0, maxAgentTurns - this.state.spent.turns)} of ${maxAgentTurns} turns remaining`,
+      );
+    }
+    if (maxCandidateCostUsd !== undefined) {
+      parts.push(`per-candidate cap $${maxCandidateCostUsd.toFixed(2)}`);
+    }
+    return parts.join("; ");
+  }
+
   private budgetReason(): string | null {
     const { maxAgentTurns, maxCostUsd, maxMinutes } = this.config.budget;
     if (maxAgentTurns !== undefined && this.state.spent.turns >= maxAgentTurns) {
@@ -303,6 +349,37 @@ export class RunController {
     return Math.max(60_000, Math.min(TURN_TIMEOUT_MS, remaining));
   }
 
+  private resetExecutingGeneration(
+    generation: Generation,
+    stale: { branch: string; deleteBranch: boolean }[],
+  ): void {
+    let resetSkipped = 0;
+    for (const id of generation.candidateIds) {
+      const node = this.state.nodes[id]!;
+      const isBudgetSkipped =
+        node.status === "failed" &&
+        Boolean(node.failure?.startsWith("Skipped:")) &&
+        !this.budgetReason();
+      if (node.status !== "pending" && node.status !== "running" && !isBudgetSkipped) continue;
+      if (isBudgetSkipped) resetSkipped += 1;
+      // Keep `spawns`, `branch`, and `spent`: never reuse a branch name or lose spend accounting.
+      const { spawns, branch, spent } = node;
+      if (branch) stale.push({ branch, deleteBranch: false });
+      Object.assign(node, newNode(node), { spawns, branch, spent });
+    }
+    // If resuming a run that previously failed because all candidates in this generation failed,
+    // close out this failed generation so the researcher gets a fresh generation to recover.
+    const allFailedNonSkipped =
+      resetSkipped === 0 &&
+      generation.candidateIds.length > 0 &&
+      generation.candidateIds.every((id) => this.state.nodes[id]?.status === "failed");
+    if (allFailedNonSkipped) {
+      generation.incumbentMean = this.state.nodes[this.state.incumbentId]?.score?.mean ?? null;
+      generation.status = "committed";
+      generation.finishedAt = Date.now();
+    }
+  }
+
   /** Resets unfinished work and returns the branches its agents were on, planner branches flagged for deletion. */
   private resetUnfinishedWork(): { branch: string; deleteBranch: boolean }[] {
     const stale: { branch: string; deleteBranch: boolean }[] = [];
@@ -321,14 +398,7 @@ export class RunController {
         stale.push({ branch: last === 0 ? base : `${base}-r${last}`, deleteBranch: true });
       }
       if (generation.status === "executing") {
-        for (const id of generation.candidateIds) {
-          const node = this.state.nodes[id]!;
-          if (node.status !== "pending" && node.status !== "running") continue;
-          // Keep `spawns` and `branch`: the next agent must not reuse a branch name.
-          const { spawns, branch } = node;
-          if (branch) stale.push({ branch, deleteBranch: false });
-          Object.assign(node, newNode(node), { spawns, branch });
-        }
+        this.resetExecutingGeneration(generation, stale);
       }
     }
     return stale;
@@ -376,6 +446,9 @@ export class RunController {
       await this.ensureBaseline();
       for (;;) {
         this.throwIfStopped();
+        if (this.state.incumbentNeedsRescore) {
+          await this.rescoreIncumbent();
+        }
         let generation = this.state.generations.at(-1);
         if (!generation || generation.status === "committed") {
           if (this.state.generations.length >= this.config.generations) {
@@ -400,18 +473,39 @@ export class RunController {
     }
   }
 
+  private cleanupActiveNodesOnStop(to: "paused" | "stopped" | "failed"): void {
+    const now = Date.now();
+    for (const node of Object.values(this.state.nodes)) {
+      if (node.status !== "running") continue;
+      node.phase = null;
+      node.phaseAt = null;
+      node.attempt = null;
+      node.finishedAt = now;
+      if (to === "paused") {
+        node.status = "pending";
+      } else if (to === "stopped") {
+        node.status = "failed";
+        node.failure ??= "Stopped by user";
+      }
+    }
+  }
+
   private async settle(error: unknown): Promise<void> {
     if (error instanceof BudgetStop) {
+      this.cleanupActiveNodesOnStop("stopped");
       await this.complete(error.message, "budget");
       return;
     }
     if (this.abort.signal.aborted) {
-      this.state.status = this.interruptTo ?? "stopped";
-      this.state.reason = this.interruptTo === "paused" ? "paused by user" : "stopped by user";
+      const target = this.interruptTo ?? "stopped";
+      this.cleanupActiveNodesOnStop(target);
+      this.state.status = target;
+      this.state.reason = target === "paused" ? "paused by user" : "stopped by user";
       await this.persist();
       return;
     }
     const message = error instanceof Error ? error.message : String(error);
+    this.cleanupActiveNodesOnStop("failed");
     this.state.status = "failed";
     this.state.reason = message;
     await this.note("system", `Run failed: ${message}`);
@@ -484,9 +578,63 @@ export class RunController {
     }
   }
 
+  /** Re-scores the current incumbent after the evaluator was updated mid-run so comparisons stay apples-to-apples. */
+  private async rescoreIncumbent(): Promise<void> {
+    const incumbent = this.state.nodes[this.state.incumbentId]!;
+    if (!incumbent.sha) {
+      this.state.incumbentNeedsRescore = false;
+      return;
+    }
+    const branchName = `autoresearch/${this.state.id}/rescore-v${this.state.evaluatorVersion}-${Date.now()}`;
+    const spawned = await spawnWorktree({
+      pimi: this.deps.pimi,
+      repoRoot: this.state.repoRoot,
+      baseSha: incumbent.sha,
+      branchName,
+      title: `${this.config.name}: rescore ${incumbent.id} (eval v${this.state.evaluatorVersion})`,
+    });
+    try {
+      await this.prepareWorktree(spawned.directory);
+      const attempt = Math.max(1, incumbent.attempts.length + 1);
+      const evaluation = await this.evaluate(incumbent, spawned.directory, attempt);
+      if (!evaluation.ok) {
+        throw new Error(
+          `Re-scoring ${incumbent.id} on evaluator v${this.state.evaluatorVersion} failed: ${evaluation.reason}`,
+        );
+      }
+      incumbent.score = evaluation.score;
+      incumbent.params = evaluation.params;
+      incumbent.evalMs = evaluation.repeatMs;
+      this.state.incumbentNeedsRescore = false;
+      await this.note(
+        "system",
+        `Re-scored incumbent ${incumbent.id} on evaluator v${this.state.evaluatorVersion}: ${evaluation.score.mean} (stdev ${displayNumber(evaluation.score.stdev, 4)})`,
+        incumbent.id,
+      );
+      await this.persist();
+    } finally {
+      await this.archive(spawned, branchName);
+    }
+  }
+
   // ---- planning ----
 
   private async plan(generation: Generation): Promise<void> {
+    if (!generation.plan && this.state.queuedHypotheses.length > 0) {
+      const batch = this.state.queuedHypotheses.splice(0, this.config.candidatesPerGeneration);
+      const resolvedBatch: Hypothesis[] = [];
+      for (const hypothesis of batch) {
+        const parentId =
+          hypothesis.parent === "best" || hypothesis.parent === "incumbent"
+            ? this.state.incumbentId
+            : hypothesis.parent;
+        const resolvedParent = this.state.nodes[parentId]?.sha ? parentId : this.state.incumbentId;
+        resolvedBatch.push({ ...hypothesis, parent: resolvedParent });
+      }
+      generation.plan = resolvedBatch;
+      generation.reasoning = "Testing hypotheses queued directly by user/chat.";
+      await this.persist();
+    }
     if (!generation.plan) {
       const incumbent = this.state.nodes[this.state.incumbentId]!;
       const branchBase = `autoresearch/${this.state.id}/plan-g${generation.n}`;
@@ -503,7 +651,7 @@ export class RunController {
         title: `${this.config.name}: plan generation ${generation.n}`,
         agent: {
           provider: this.config.researcher.provider,
-          modeId: this.config.researcher.modeId!,
+          modeId: this.config.researcher.modeId,
           labels: {
             "autoresearch/run": this.state.id,
             "autoresearch/role": "researcher",
@@ -514,11 +662,14 @@ export class RunController {
       generation.researcherAgentId = spawned.agent!.id;
       await this.persist();
       try {
+        await this.prepareWorktree(spawned.directory);
         const context = await this.promptContext();
         let prompt = researcherPrompt({
           goal: context.goal,
           direction: context.direction,
+          evaluatorKind: context.evaluatorKind,
           evaluatorCommand: context.evaluatorCommand,
+          evaluatorRubric: context.evaluatorRubric,
           repeats: context.repeats,
           minGain: this.config.minGain,
           noiseFactor: this.config.noiseFactor,
@@ -532,6 +683,7 @@ export class RunController {
           guidance: context.guidance,
           notes: context.notes.map((note) => `- ${note}`).join("\n"),
           incumbentId: this.state.incumbentId,
+          budgetSummary: context.budgetSummary,
         });
         for (let round = 0; round <= PLAN_RETRIES && !generation.plan; round++) {
           const turn = await this.turn(spawned.agent!, prompt, generation.spent);
@@ -620,42 +772,35 @@ export class RunController {
   }
 
   private async validateEvidence(
-    label: string,
+    _label: string,
     parent: CandidateNode | null,
     items: Hypothesis["evidence"],
-    problems: string[],
+    _problems: string[],
   ): Promise<Hypothesis["evidence"]> {
     const validated: Hypothesis["evidence"] = [];
     for (const item of items) {
       if (item.kind === "path") {
         const normalized = normalizeEvidencePath(item.ref);
-        if (!normalized) {
-          problems.push(`${label}: path evidence needs a repo-relative path in "ref".`);
-          continue;
-        }
-        const missing =
-          parent?.sha &&
-          !(await gitSucceeds(this.state.repoRoot, [
+        if (!normalized) continue;
+        const existsInCommit =
+          !parent?.sha ||
+          (await gitSucceeds(this.state.repoRoot, [
             "cat-file",
             "-e",
             `${parent.sha}:${normalized}`,
           ]));
-        if (missing) {
-          problems.push(`${label}: path "${item.ref}" does not exist in parent ${parent.id}.`);
-          continue;
-        }
+        // Also accept paths inside declared inputs/sharedPaths even though they are untracked.
+        const isDeclaredUntracked = Boolean(
+          firstUnderPrefix([normalized], [...this.config.inputs, ...this.config.sharedPaths]),
+        );
+        if (!existsInCommit && !isDeclaredUntracked) continue;
         validated.push({ ...item, ref: normalized });
       } else if (item.kind === "candidate") {
         const refId =
           item.ref === "best" || item.ref === "incumbent" ? this.state.incumbentId : item.ref;
-        if (!this.state.nodes[refId]) {
-          problems.push(`${label}: candidate "${item.ref}" does not exist.`);
-          continue;
-        }
+        if (!this.state.nodes[refId]) continue;
         validated.push({ ...item, ref: refId });
-      } else if (item.ref.trim() === "") {
-        problems.push(`${label}: a note needs text in "ref".`);
-      } else {
+      } else if (item.ref.trim() !== "") {
         validated.push(item);
       }
     }
@@ -759,7 +904,7 @@ export class RunController {
         title: `${this.config.name}: ${id} ${hypothesis.title}`,
         agent: {
           provider: this.config.executor.provider,
-          modeId: this.config.executor.modeId!,
+          modeId: this.config.executor.modeId,
           labels: {
             "autoresearch/run": this.state.id,
             "autoresearch/role": "executor",
@@ -830,7 +975,9 @@ export class RunController {
     let prompt = executorPrompt({
       goal: this.config.goal,
       direction: this.config.evaluator.direction,
-      evaluatorCommand: this.config.evaluator.command,
+      evaluatorKind: this.config.evaluator.kind,
+      evaluatorCommand: this.config.evaluator.command ?? "",
+      evaluatorRubric: this.config.evaluator.rubric,
       repeats: this.config.evaluator.repeats,
       protectedPaths: [...this.config.protectedPaths, ...this.config.evaluator.files],
       constraints: this.config.constraints,
@@ -843,13 +990,18 @@ export class RunController {
       parentId: parent.id,
       parentScore: formatScore(parentScore.mean, parentScore.stdev),
       parentMetrics: parentMetricsText,
+      budgetSummary: this.budgetSummaryText(),
     });
     for (let n = 1; n <= max; n++) {
       const stopped = n > 1 ? this.budgetReason() : null;
-      if (stopped) {
+      const candidateCap = this.config.budget.maxCandidateCostUsd;
+      const overCandidateCap =
+        n > 1 && candidateCap !== undefined && node.spent.usd >= candidateCap;
+      if (stopped || overCandidateCap) {
+        const why = stopped ?? `candidate cost cap of $${candidateCap} used`;
         await this.note(
           "budget",
-          `${node.id} got no attempt ${n}: ${stopped}`,
+          `${node.id} got no attempt ${n}: ${why}`,
           node.id,
           node.generation,
         );
@@ -1070,7 +1222,7 @@ export class RunController {
     const slot = await this.acquireEvalSlot();
     try {
       await this.setPhase(node, "evaluating", attempt);
-      const { repeats } = this.config.evaluator;
+      const { repeats, kind } = this.config.evaluator;
       const parentEvalMs = node.parentId ? (this.state.nodes[node.parentId]?.evalMs ?? null) : null;
       const parentArtifactsDir = this.parentArtifactsDir(node);
       const values: number[] = [];
@@ -1079,28 +1231,68 @@ export class RunController {
       let summary: string | null = null;
       let params: Record<string, Scalar> = {};
       for (let repeat = 1; repeat <= repeats; repeat++) {
-        const record = await evaluateOnce({
-          command: this.config.evaluator.command,
-          timeoutSec: this.config.evaluator.timeoutSec,
-          repoRoot: this.state.repoRoot,
-          worktree,
-          evaluatorDirectory: this.deps.store.evaluatorDir(this.state.id),
-          fingerprint: this.state.evaluatorFingerprint,
-          scratchDirectory: this.deps.store.scratchDir(this.state.id),
-          runId: this.state.id,
-          candidateId: node.id,
-          parentId: node.parentId,
-          generation: node.generation,
-          attempt,
-          repeat,
-          repeats,
-          slot,
-          parentArtifactsDir,
-          parentEvalMs,
-          paths: this.deps.store.evalPaths(this.state.id, node.id, attempt, repeat),
-          live: this.deps.live,
-          signal: this.abort.signal,
-        });
+        // Refresh mutable inputs before every repeat so repeat 1 cannot contaminate repeat 2+.
+        await this.copyInputs(worktree);
+        await this.linkSharedPaths(worktree);
+        let record: EvalRecord;
+        if (kind === "agent") {
+          record = await this.evaluateWithJudge(node, worktree, attempt, repeat, undefined);
+        } else if (kind === "hybrid") {
+          const cmdRecord = await evaluateOnce({
+            command: this.config.evaluator.command!,
+            timeoutSec: this.config.evaluator.timeoutSec,
+            repoRoot: this.state.repoRoot,
+            worktree,
+            evaluatorDirectory: this.deps.store.evaluatorDir(this.state.id),
+            fingerprint: this.state.evaluatorFingerprint,
+            scratchDirectory: this.deps.store.scratchDir(this.state.id),
+            runId: this.state.id,
+            candidateId: node.id,
+            parentId: node.parentId,
+            generation: node.generation,
+            attempt,
+            repeat,
+            repeats,
+            slot,
+            parentArtifactsDir,
+            parentEvalMs,
+            budgetRemainingUsd: this.budgetRemainingUsd(),
+            paths: this.deps.store.evalPaths(this.state.id, node.id, attempt, repeat),
+            live: this.deps.live,
+            signal: this.abort.signal,
+          });
+          this.throwIfStopped();
+          record = await this.evaluateWithJudge(node, worktree, attempt, repeat, cmdRecord);
+        } else {
+          record = await evaluateOnce({
+            command: this.config.evaluator.command!,
+            timeoutSec: this.config.evaluator.timeoutSec,
+            repoRoot: this.state.repoRoot,
+            worktree,
+            evaluatorDirectory: this.deps.store.evaluatorDir(this.state.id),
+            fingerprint: this.state.evaluatorFingerprint,
+            scratchDirectory: this.deps.store.scratchDir(this.state.id),
+            runId: this.state.id,
+            candidateId: node.id,
+            parentId: node.parentId,
+            generation: node.generation,
+            attempt,
+            repeat,
+            repeats,
+            slot,
+            parentArtifactsDir,
+            parentEvalMs,
+            budgetRemainingUsd: this.budgetRemainingUsd(),
+            paths: this.deps.store.evalPaths(this.state.id, node.id, attempt, repeat),
+            live: this.deps.live,
+            signal: this.abort.signal,
+          });
+        }
+        if (record.costUsd > 0) {
+          this.state.spent.evalUsd += record.costUsd;
+          this.state.spent.usd += record.costUsd;
+          node.spent.usd += record.costUsd;
+        }
         await this.deps.store.writeEval(this.state.id, node.id, record);
         this.throwIfStopped();
         if (!record.valid || record.objective === null) {
@@ -1115,17 +1307,202 @@ export class RunController {
         repeatTotal += record.finishedAt - record.startedAt;
         summary = record.summary;
         params = record.params;
+        if (repeat < repeats && this.budgetReason()) {
+          break;
+        }
       }
       return {
         ok: true,
         score: scoreOf(values, metrics),
         summary,
         params,
-        repeatMs: repeatTotal / repeats,
+        repeatMs: repeatTotal / Math.max(1, values.length),
       };
     } finally {
       this.releaseEvalSlot(slot);
     }
+  }
+
+  private async buildJudgeDiffSummary(
+    node: CandidateNode,
+    candidateSha: string,
+  ): Promise<string | undefined> {
+    if (!node.parentSha || candidateSha === node.parentSha) return undefined;
+    const diff = await diffBetween(this.state.repoRoot, node.parentSha, candidateSha).catch(
+      () => null,
+    );
+    if (!diff || diff.files.length === 0) return undefined;
+    const files = diff.files.map((f) => `${f.path} (+${f.added}/-${f.removed})`).join(", ");
+    return `Files: ${files}\n\n${diff.patch.slice(0, 12_000)}`;
+  }
+
+  private buildJudgeEvalRecord(params: {
+    attempt: number;
+    repeat: number;
+    startedAt: number;
+    artifactsDir: string;
+    commandRecord?: EvalRecord;
+    valid: boolean;
+    objective: number | null;
+    reason: string | null;
+    summary: string | null;
+    metrics?: Record<string, number>;
+  }): EvalRecord {
+    const base: EvalRecord = params.commandRecord ?? {
+      attempt: params.attempt,
+      repeat: params.repeat,
+      valid: false,
+      objective: null,
+      reason: null,
+      summary: null,
+      startedAt: params.startedAt,
+      finishedAt: params.startedAt,
+      metrics: {},
+      params: {},
+      samples: [],
+      checkpoints: [],
+      artifactsDir: params.artifactsDir,
+      finalStep: null,
+      totalSteps: null,
+      progressSkipped: 0,
+      progressDropped: 0,
+      stdoutTail: "",
+      stderrTail: "",
+      costUsd: 0,
+    };
+    return {
+      ...base,
+      attempt: params.attempt,
+      repeat: params.repeat,
+      valid: params.valid,
+      objective: params.objective,
+      reason: params.reason,
+      summary: params.summary,
+      startedAt: params.startedAt,
+      finishedAt: Date.now(),
+      artifactsDir: params.artifactsDir,
+      metrics: params.metrics ?? base.metrics,
+    };
+  }
+
+  private buildJudgePromptText(
+    node: CandidateNode,
+    diffSummary: string | undefined,
+    commandRecord: EvalRecord | undefined,
+  ): string {
+    const parent = node.parentId ? this.state.nodes[node.parentId] : null;
+    const commandOutput = commandRecord
+      ? {
+          command: this.config.evaluator.command ?? "",
+          exitCode: commandRecord.valid ? 0 : 1,
+          timedOut: Boolean(commandRecord.reason?.includes("timed out")),
+          metrics: commandRecord.metrics,
+          summary: commandRecord.summary,
+          stdoutTail: commandRecord.stdoutTail,
+          stderrTail: commandRecord.stderrTail,
+        }
+      : undefined;
+    return judgePrompt({
+      goal: this.config.goal,
+      direction: this.config.evaluator.direction,
+      rubric: this.config.evaluator.rubric,
+      candidateId: node.id,
+      parentId: node.parentId,
+      parentScore: parent?.score ? formatScore(parent.score.mean, parent.score.stdev) : null,
+      hypothesis: node.hypothesis
+        ? {
+            title: node.hypothesis.title,
+            rationale: node.hypothesis.rationale,
+            instructions: node.hypothesis.instructions,
+          }
+        : null,
+      diffSummary,
+      commandOutput,
+    });
+  }
+
+  /** Runs an independent read-only Pimi judge agent to score a candidate ("agent" or "hybrid" mode). */
+  private async evaluateWithJudge(
+    node: CandidateNode,
+    worktree: string,
+    attempt: number,
+    repeat: number,
+    commandRecord?: EvalRecord,
+  ): Promise<EvalRecord> {
+    const startedAt = commandRecord?.startedAt ?? Date.now();
+    const paths = this.deps.store.evalPaths(this.state.id, node.id, attempt, repeat);
+    await mkdir(paths.artifacts, { recursive: true });
+    const scoreKey = `${node.id}:${attempt}:${repeat}`;
+    this.judgeScores.delete(scoreKey);
+    const judgeAgentConfig = this.config.evaluator.judge ?? this.config.researcher;
+    const branchName = `autoresearch/${this.state.id}/judge-${node.id}-a${attempt}-r${repeat}-${Date.now()}`;
+    const candidateSha = await headOf(worktree);
+    const diffSummary = await this.buildJudgeDiffSummary(node, candidateSha);
+    const judgeSpend: Spend = { turns: 0, usd: 0 };
+    const spawned = await spawnWorktree({
+      pimi: this.deps.pimi,
+      repoRoot: this.state.repoRoot,
+      baseSha: candidateSha,
+      branchName,
+      title: `${this.config.name}: judge ${node.id} a${attempt} r${repeat}`,
+      agent: {
+        provider: judgeAgentConfig.provider,
+        modeId: judgeAgentConfig.modeId,
+        labels: {
+          "autoresearch/run": this.state.id,
+          "autoresearch/role": "judge",
+          "autoresearch/candidate": node.id,
+          "autoresearch/attempt": String(attempt),
+          "autoresearch/repeat": String(repeat),
+        },
+      },
+    });
+    const baseRecord = {
+      attempt,
+      repeat,
+      startedAt,
+      artifactsDir: paths.artifacts,
+      commandRecord,
+    };
+    try {
+      await this.prepareWorktree(spawned.directory);
+      let prompt = this.buildJudgePromptText(node, diffSummary, commandRecord);
+      let turnFailure: string | null = null;
+      for (let round = 0; round <= 1 && !this.judgeScores.has(scoreKey); round++) {
+        const turn = await this.turn(spawned.agent!, prompt, judgeSpend);
+        if (!turn.ok && !this.judgeScores.has(scoreKey)) {
+          turnFailure = `Judge agent failed: ${turn.reason}`;
+          break;
+        }
+        prompt = judgeReminder;
+      }
+      const judged = this.judgeScores.get(scoreKey);
+      this.judgeScores.delete(scoreKey);
+      if (judgeSpend.usd > 0) this.state.spent.evalUsd += judgeSpend.usd;
+      if (!judged) {
+        return this.buildJudgeEvalRecord({
+          ...baseRecord,
+          valid: false,
+          objective: null,
+          reason: turnFailure ?? "Judge agent ended without calling autoresearch_score",
+          summary: commandRecord?.summary ?? null,
+        });
+      }
+      return this.buildJudgeEvalRecord({
+        ...baseRecord,
+        valid: judged.valid && judged.objective !== null,
+        objective: judged.objective,
+        reason: judged.valid ? null : (judged.failure ?? "Judge marked candidate invalid"),
+        summary: judged.summary,
+        metrics: { ...commandRecord?.metrics, ...judged.metrics },
+      });
+    } finally {
+      await this.archive(spawned, branchName);
+    }
+  }
+
+  recordJudgeScore(candidateId: string, attempt: number, repeat: number, score: JudgeScore): void {
+    this.judgeScores.set(`${candidateId}:${attempt}:${repeat}`, score);
   }
 
   /** Copies declared inputs and symlinks shared paths into the worktree. `commitPathspec` keeps both out of commits. */
@@ -1219,11 +1596,11 @@ export class RunController {
     }
   }
 
-  recordReport(candidateId: string, summary: string, abandon = false): void {
+  async recordReport(candidateId: string, summary: string, abandon = false): Promise<void> {
     this.reports.set(candidateId, { summary, abandon });
     const node = this.state.nodes[candidateId];
     const text = abandon ? `[abandoned] ${summary}` : summary;
-    void this.note("executor", text, candidateId, node?.generation ?? null);
+    await this.note("executor", text, candidateId, node?.generation ?? null);
   }
 
   // ---- committing ----
@@ -1233,7 +1610,8 @@ export class RunController {
     const evaluated = generation.candidateIds
       .map((id) => this.state.nodes[id]!)
       .filter((node) => node.status === "evaluated" && node.score);
-    let best: { node: CandidateNode; promote: boolean } | null = null;
+    let bestOverall: CandidateNode | null = null;
+    let bestPromotable: CandidateNode | null = null;
     const comparisons = new Map<CandidateNode, Comparison>();
     for (const node of evaluated) {
       const comparison = compare(this.config, incumbent.score!, node.score!);
@@ -1242,29 +1620,33 @@ export class RunController {
       node.confidence = comparison.confidence;
       node.noise = comparison.noise;
       node.verdict = this.verdictOf(comparison);
-      if (!best || comparison.gain > best.node.gain!) {
-        best = { node, promote: comparison.promote };
+      if (!bestOverall || comparison.gain > bestOverall.gain!) {
+        bestOverall = node;
+      }
+      if (comparison.promote && (!bestPromotable || comparison.gain > bestPromotable.gain!)) {
+        bestPromotable = node;
       }
     }
+    const winner = bestPromotable;
     for (const node of evaluated) {
-      if (node !== best?.node && comparisons.get(node)?.promote) {
-        node.verdict = `Not promoted: ${best!.node.id} gained more this generation.`;
+      if (winner && node !== winner && comparisons.get(node)?.promote) {
+        node.verdict = `Not promoted: ${winner.id} gained more this generation.`;
       }
     }
-    generation.bestMean = best?.node.score!.mean ?? null;
-    if (best?.promote) {
-      best.node.status = "promoted";
-      this.state.incumbentId = best.node.id;
-      generation.promotedId = best.node.id;
+    generation.bestMean = bestOverall?.score!.mean ?? null;
+    if (winner) {
+      winner.status = "promoted";
+      this.state.incumbentId = winner.id;
+      generation.promotedId = winner.id;
       await this.note(
         "promotion",
-        `${best.node.id} "${best.node.hypothesis?.title}" promoted: ${incumbent.score!.mean} to ${best.node.score!.mean} (confidence ${confidenceText(best.node.confidence ?? null)})`,
-        best.node.id,
+        `${winner.id} "${winner.hypothesis?.title}" promoted: ${incumbent.score!.mean} to ${winner.score!.mean} (confidence ${confidenceText(winner.confidence ?? null)})`,
+        winner.id,
         generation.n,
       );
     } else {
-      const reason = best
-        ? `best candidate ${best.node.id} gained ${displayNumber(best.node.gain!, 4)}, which did not clear the noise rule`
+      const reason = bestOverall
+        ? `best candidate ${bestOverall.id} gained ${displayNumber(bestOverall.gain!, 4)}, which did not clear the noise rule`
         : "no candidate produced a score";
       await this.note(
         "system",
@@ -1322,7 +1704,9 @@ export class RunController {
       }));
     return {
       goal: this.config.goal,
-      evaluatorCommand: this.config.evaluator.command,
+      evaluatorKind: this.config.evaluator.kind,
+      evaluatorCommand: this.config.evaluator.command ?? "",
+      evaluatorRubric: this.config.evaluator.rubric,
       repeats: this.config.evaluator.repeats,
       direction: this.config.evaluator.direction,
       protectedPaths: [...this.config.protectedPaths, ...this.config.evaluator.files],
@@ -1336,6 +1720,7 @@ export class RunController {
           (entry) =>
             `${entry.kind}${entry.candidateId ? ` ${entry.candidateId}` : ""}: ${entry.text}`,
         ),
+      budgetSummary: this.budgetSummaryText(),
     };
   }
 }

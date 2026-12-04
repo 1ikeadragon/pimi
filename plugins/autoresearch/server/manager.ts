@@ -7,6 +7,7 @@ import {
   MAX_LISTED_RUNS,
   type CandidateNode,
   type EvalRecord,
+  type Hypothesis,
   type LiveEval,
   type Note,
   type RunConfig,
@@ -25,7 +26,11 @@ import {
   resolveCommit,
   type CommitDiff,
 } from "./git.js";
-import { fingerprintDirectory } from "./evaluator.js";
+import {
+  fingerprintDirectory,
+  INLINE_EVALUATOR_FILENAME,
+  writeInlineEvaluatorScript,
+} from "./evaluator.js";
 import type { LiveHub } from "./progress.js";
 import type { RunStore } from "./store.js";
 import { confidenceText } from "../shared/number.js";
@@ -74,6 +79,10 @@ function applyBudgetPatch(
   else if (patch.maxCostUsd !== undefined) budget.maxCostUsd = patch.maxCostUsd;
   if (patch.maxMinutes === null) delete budget.maxMinutes;
   else if (patch.maxMinutes !== undefined) budget.maxMinutes = patch.maxMinutes;
+  if (patch.maxCandidateCostUsd === null) delete budget.maxCandidateCostUsd;
+  else if (patch.maxCandidateCostUsd !== undefined) {
+    budget.maxCandidateCostUsd = patch.maxCandidateCostUsd;
+  }
 }
 
 function slugOf(name: string): string {
@@ -189,18 +198,22 @@ async function unattendedMode(
   repoRoot: string,
   selection: RunConfig["researcher"],
   role: string,
-): Promise<string> {
+): Promise<string | undefined> {
   if (selection.modeId) return selection.modeId;
   const providerId = selection.provider.split("/")[0]!;
   const result = await pimi.providers.listModes(providerId, { cwd: repoRoot });
   if (result.error) throw new Error(`Could not list modes of ${providerId}: ${result.error}`);
-  const mode = (result.modes ?? []).find((entry) => entry.isUnattended === true);
-  if (!mode) {
-    throw new Error(
-      `${providerId} has no unattended mode, so the ${role} would stop at the first permission prompt. Set modeId for the ${role}.`,
-    );
-  }
-  return mode.id;
+  const modes = result.modes ?? [];
+  if (modes.length === 0) return undefined;
+  const unattended = modes.find((entry) => entry.isUnattended === true);
+  if (unattended) return unattended.id;
+  // Providers like OpenCode expose edit modes ("build") without marking an isUnattended flag;
+  // pick the default non-plan mode instead of blocking the run.
+  const fallback = modes.find((entry) => entry.id !== "plan") ?? modes[0];
+  if (fallback) return fallback.id;
+  throw new Error(
+    `${providerId} has no usable mode for the ${role}. Set modeId explicitly for the ${role}.`,
+  );
 }
 
 /** Owns every run's state and the one controller allowed per run. */
@@ -264,26 +277,42 @@ export class RunManager {
       }
     }
     const modelsCache = new Map<string, Promise<ListModelsResult>>();
+    const researcher = await resolveAgentSelection(
+      pimi,
+      repoRoot,
+      config.researcher,
+      "researcher",
+      modelsCache,
+    );
+    const executor = await resolveAgentSelection(
+      pimi,
+      repoRoot,
+      config.executor,
+      "executor",
+      modelsCache,
+    );
+    const judge = config.evaluator.judge
+      ? await resolveAgentSelection(pimi, repoRoot, config.evaluator.judge, "judge", modelsCache)
+      : undefined;
+    const evaluatorCommand =
+      config.evaluator.command?.trim() ||
+      (config.evaluator.script ? `"$PIMI_EVALUATOR/${INLINE_EVALUATOR_FILENAME}"` : undefined);
     const resolved: RunConfig = {
       ...config,
-      researcher: await resolveAgentSelection(
-        pimi,
-        repoRoot,
-        config.researcher,
-        "researcher",
-        modelsCache,
-      ),
-      executor: await resolveAgentSelection(
-        pimi,
-        repoRoot,
-        config.executor,
-        "executor",
-        modelsCache,
-      ),
+      evaluator: {
+        ...config.evaluator,
+        ...(evaluatorCommand ? { command: evaluatorCommand } : {}),
+        ...(judge ? { judge } : {}),
+      },
+      researcher,
+      executor,
     };
     const id = randomUUID().slice(0, 8);
     const evaluatorDir = this.store.evaluatorDir(id);
     await exportFromCommit(repoRoot, baselineSha, resolved.evaluator.files, evaluatorDir);
+    if (resolved.evaluator.script) {
+      await writeInlineEvaluatorScript(evaluatorDir, resolved.evaluator.script);
+    }
     const now = Date.now();
     const baseline = newNode(
       {
@@ -305,12 +334,15 @@ export class RunManager {
       repoRoot,
       baselineSha,
       evaluatorFingerprint: await fingerprintDirectory(evaluatorDir),
+      evaluatorVersion: 1,
+      incumbentNeedsRescore: false,
+      queuedHypotheses: [],
       status: "paused",
       reason: null,
       incumbentId: BASELINE_ID,
       nodes: { [BASELINE_ID]: baseline },
       generations: [],
-      spent: { turns: 0, usd: 0, activeMs: 0, at: null },
+      spent: { turns: 0, usd: 0, evalUsd: 0, activeMs: 0, at: null },
       createdAt: now,
       updatedAt: now,
     };
@@ -322,8 +354,14 @@ export class RunManager {
 
   async resume(pimi: PimiApi, runId: string): Promise<void> {
     const state = this.stateOf(runId);
+    const hasSkippedCandidates = state.generations.some(
+      (gen) =>
+        gen.status === "executing" &&
+        gen.candidateIds.some((id) => state.nodes[id]?.failure?.startsWith("Skipped:")),
+    );
     const canContinueCompleted =
-      state.status === "completed" && state.generations.length < state.config.generations;
+      state.status === "completed" &&
+      (state.generations.length < state.config.generations || hasSkippedCandidates);
     if (state.status !== "paused" && state.status !== "failed" && !canContinueCompleted) {
       throw new Error(
         `Run ${runId} is ${state.status}; only a paused, failed, or extended completed run resumes`,
@@ -332,13 +370,126 @@ export class RunManager {
     await this.activate(pimi, state);
   }
 
+  /** Queues a concrete hypothesis directly for the next generation. */
+  async enqueueHypothesis(runId: string, hypothesis: Hypothesis): Promise<number> {
+    const state = this.stateOf(runId);
+    const parentId =
+      hypothesis.parent === "best" || hypothesis.parent === "incumbent"
+        ? state.incumbentId
+        : hypothesis.parent;
+    const parent = state.nodes[parentId];
+    if (!parent || !parent.sha) {
+      throw new Error(
+        `Parent "${hypothesis.parent}" does not exist or has no commit in run ${runId}`,
+      );
+    }
+    state.queuedHypotheses.push({ ...hypothesis, parent: parentId });
+    await this.store.appendNote(runId, {
+      at: Date.now(),
+      kind: "human",
+      text: `Enqueued hypothesis "${hypothesis.title}" (parent ${parentId}): ${hypothesis.rationale}`,
+      candidateId: null,
+      generation: state.generations.at(-1)?.n ?? null,
+    });
+    state.updatedAt = Date.now();
+    await this.store.save(state);
+    this.emit();
+    return state.queuedHypotheses.length;
+  }
+
+  private async assertPathsExist(repoRoot: string, paths: string[]): Promise<void> {
+    for (const entry of paths) {
+      try {
+        await stat(path.join(repoRoot, entry));
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+          throw new Error(`Path "${entry}" does not exist in ${repoRoot}`, { cause: error });
+        }
+        throw error;
+      }
+    }
+  }
+
+  private async applySteerEvaluatorPatch(
+    state: RunState,
+    ev: NonNullable<SteerConfig["evaluator"]>,
+    pimi: PimiApi | undefined,
+    modelsCache: Map<string, Promise<ListModelsResult>>,
+  ): Promise<void> {
+    let evalChanged = false;
+    if (ev.kind !== undefined && ev.kind !== state.config.evaluator.kind) {
+      state.config.evaluator.kind = ev.kind;
+      evalChanged = true;
+    }
+    if (ev.command !== undefined && ev.command !== state.config.evaluator.command) {
+      state.config.evaluator.command = ev.command;
+      evalChanged = true;
+    }
+    if (ev.rubric !== undefined && ev.rubric !== state.config.evaluator.rubric) {
+      state.config.evaluator.rubric = ev.rubric;
+      evalChanged = true;
+    }
+    if (ev.judge !== undefined) {
+      state.config.evaluator.judge = pimi
+        ? await resolveAgentSelection(pimi, state.repoRoot, ev.judge, "judge", modelsCache)
+        : ev.judge;
+      evalChanged = true;
+    }
+    if (ev.script !== undefined) {
+      state.config.evaluator.script = ev.script;
+      const evaluatorDir = this.store.evaluatorDir(state.id);
+      await writeInlineEvaluatorScript(evaluatorDir, ev.script);
+      if (!ev.command && !state.config.evaluator.command) {
+        state.config.evaluator.command = `"$PIMI_EVALUATOR/${INLINE_EVALUATOR_FILENAME}"`;
+      }
+      state.evaluatorFingerprint = await fingerprintDirectory(evaluatorDir);
+      evalChanged = true;
+    }
+    if (evalChanged) {
+      state.evaluatorVersion += 1;
+      state.incumbentNeedsRescore = true;
+    }
+  }
+
+  private async applySteerConfigPatch(
+    state: RunState,
+    patch: SteerConfig,
+    pimi: PimiApi | undefined,
+  ): Promise<void> {
+    const modelsCache = new Map<string, Promise<ListModelsResult>>();
+    applySteerConfig(state.config, patch);
+    if (patch.researcher) {
+      state.config.researcher = pimi
+        ? await resolveAgentSelection(
+            pimi,
+            state.repoRoot,
+            patch.researcher,
+            "researcher",
+            modelsCache,
+          )
+        : patch.researcher;
+    }
+    if (patch.executor) {
+      state.config.executor = pimi
+        ? await resolveAgentSelection(pimi, state.repoRoot, patch.executor, "executor", modelsCache)
+        : patch.executor;
+    }
+    if (patch.evaluator) {
+      await this.applySteerEvaluatorPatch(state, patch.evaluator, pimi, modelsCache);
+    }
+  }
+
   /** Appends human guidance, overrides incumbent, or live-tunes mutable run settings. */
   async steer(
     runId: string,
     input: { guidance?: string; promoteCandidateId?: string; config?: SteerConfig },
+    pimi?: PimiApi,
   ): Promise<void> {
     const state = this.stateOf(runId);
     const currentGen = state.generations.at(-1)?.n ?? null;
+    if (input.config?.sharedPaths) {
+      await this.assertPathsExist(state.repoRoot, input.config.sharedPaths);
+    }
     if (input.guidance) {
       await this.store.appendNote(runId, {
         at: Date.now(),
@@ -365,7 +516,7 @@ export class RunManager {
       });
     }
     if (input.config) {
-      applySteerConfig(state.config, input.config);
+      await this.applySteerConfigPatch(state, input.config, pimi);
       await this.store.appendNote(runId, {
         at: Date.now() + 2,
         kind: "system",
@@ -451,7 +602,6 @@ export class RunManager {
     candidateId?: string,
   ): Promise<{ branch: string; sha: string }> {
     const state = this.stateOf(runId);
-    if (this.controllers.has(runId)) throw new Error(`Run ${runId} is still running`);
     const targetId = candidateId ?? state.incumbentId;
     const target = this.nodeOf(state, targetId);
     const baseline = state.nodes[BASELINE_ID]!;
@@ -534,7 +684,12 @@ export class RunManager {
     } else {
       const attempt = this.keptAttempt(node) ?? node.attempts.at(-1)?.n ?? null;
       if (attempt !== null) {
-        const file = await this.store.readSeries(runId, resolvedId, attempt, 1);
+        const candidateEvals = evals.filter((e) => e.attempt === attempt);
+        const primaryRepeat =
+          candidateEvals.find((e) => !e.valid)?.repeat ?? candidateEvals.at(-1)?.repeat ?? 1;
+        const file =
+          (await this.store.readSeries(runId, resolvedId, attempt, primaryRepeat)) ??
+          (primaryRepeat !== 1 ? await this.store.readSeries(runId, resolvedId, attempt, 1) : null);
         series = file?.metrics ?? {};
       }
     }

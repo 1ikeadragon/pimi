@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { chmod, mkdir, symlink, writeFile } from "node:fs/promises";
+import { chmod, cp, mkdir, stat, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 
@@ -38,6 +38,12 @@ export async function repoRootOf(directory: string): Promise<string> {
 }
 
 export async function resolveCommit(repoRoot: string, ref: string): Promise<string> {
+  if (ref === "WORKTREE") {
+    // Creates a dangling commit object capturing current working-tree edits (tracked) without modifying HEAD or index.
+    const stashed = await git(repoRoot, ["stash", "create"]);
+    if (stashed) return stashed;
+    return git(repoRoot, ["rev-parse", "--verify", "HEAD^{commit}"]);
+  }
   return git(repoRoot, ["rev-parse", "--verify", `${ref}^{commit}`]);
 }
 
@@ -70,9 +76,9 @@ export function firstUnderPrefix(changed: string[], prefixes: string[]): string 
 }
 
 /**
- * Writes `paths` (files or folders) as they are in commit `sha` under `destination`. Reads blobs
- * straight from git, so nothing in the user's working tree leaks in. Fails on a path the commit
- * does not contain.
+ * Writes `paths` (files or folders) into `destination`. Prefers blobs from commit `sha` so
+ * baseline runs stay reproducible, and falls back to copying directly from `repoRoot` when a
+ * newly created evaluator file has not been committed onto the user's git branch yet.
  */
 export async function exportFromCommit(
   repoRoot: string,
@@ -85,7 +91,22 @@ export async function exportFromCommit(
     const listing = await git(repoRoot, ["ls-tree", "-r", "-z", sha, "--", requested]);
     const entries = listing.split("\0").filter(Boolean);
     if (entries.length === 0) {
-      throw new Error(`"${requested}" is not in commit ${sha.slice(0, 10)}`);
+      const worktreePath = path.join(repoRoot, requested);
+      try {
+        await stat(worktreePath);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+          throw new Error(
+            `"${requested}" is neither in commit ${sha.slice(0, 10)} nor in ${repoRoot}`,
+            { cause: error },
+          );
+        }
+        throw error;
+      }
+      const target = path.join(destination, requested);
+      await mkdir(path.dirname(target), { recursive: true });
+      await cp(worktreePath, target, { recursive: true });
+      continue;
     }
     for (const entry of entries) {
       const tab = entry.indexOf("\t");

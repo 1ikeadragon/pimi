@@ -30,6 +30,8 @@ export function useDictation(options: UseDictationOptions): UseDictationResult {
   const [isRecording, setIsRecording] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [partialTranscript, setPartialTranscript] = useState("");
+  const [committedTranscript, setCommittedTranscript] = useState("");
+  const [pendingTranscript, setPendingTranscript] = useState("");
   const [duration, setDuration] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<DictationStatus>("idle");
@@ -135,6 +137,8 @@ export function useDictation(options: UseDictationOptions): UseDictationResult {
     senderRef.current?.clearAll();
     latestPartialTranscriptRef.current = "";
     setPartialTranscript("");
+    setCommittedTranscript("");
+    setPendingTranscript("");
   }, []);
 
   const startNewStream = useCallback(async (reason: string) => {
@@ -179,9 +183,19 @@ export function useDictation(options: UseDictationOptions): UseDictationResult {
         return;
       }
       const next = message.payload.text ?? "";
+      const committedText = message.payload.committedText ?? "";
+      const pendingText =
+        message.payload.pendingText ??
+        (committedText ? next.slice(committedText.length).trim() : next);
       latestPartialTranscriptRef.current = next;
       setPartialTranscript(next);
-      onPartialTranscriptRef.current?.(next, { requestId: generateMessageId() });
+      setCommittedTranscript(committedText);
+      setPendingTranscript(pendingText);
+      onPartialTranscriptRef.current?.(next, {
+        requestId: generateMessageId(),
+        committedText,
+        pendingText,
+      });
     });
   }, [client]);
 
@@ -227,6 +241,7 @@ export function useDictation(options: UseDictationOptions): UseDictationResult {
   );
 
   const audio = useDictationAudioSource({
+    segmentDurationMs: 250,
     onPcmSegment: (audioData) => {
       senderRef.current?.enqueueSegment(audioData);
     },
@@ -458,6 +473,8 @@ export function useDictation(options: UseDictationOptions): UseDictationResult {
     isRecordingActive,
     isProcessing,
     partialTranscript,
+    committedTranscript,
+    pendingTranscript,
     volume: audio.volume,
     duration,
     error,

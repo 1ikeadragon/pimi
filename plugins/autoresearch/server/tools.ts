@@ -73,6 +73,61 @@ export function planTool(manager: RunManager, runId: string, generation: number)
   });
 }
 
+/** Judge only. Bound to one evaluation slot when an agent/hybrid judge opens. */
+export function scoreTool(
+  manager: RunManager,
+  runId: string,
+  candidateId: string,
+  attempt: number,
+  repeat: number,
+) {
+  return defineAgentTool({
+    name: "autoresearch_score",
+    description:
+      "Submit your objective evaluation score for this candidate. Required before ending your turn.",
+    input: z.object({
+      objective: z
+        .number()
+        .finite()
+        .nullable()
+        .optional()
+        .describe("Finite numeric objective score (required when valid is true)"),
+      metrics: z
+        .record(z.string(), z.number().finite())
+        .optional()
+        .describe("Optional numeric sub-scores and secondary metrics"),
+      summary: z
+        .string()
+        .min(1)
+        .describe("Concise 1-3 sentence justification grounded in evidence"),
+      valid: z
+        .boolean()
+        .optional()
+        .default(true)
+        .describe("Set false if the candidate is broken, cheats the rubric, or cannot be scored"),
+      failure: z.string().optional().describe("Short reason explaining why valid is false"),
+    }),
+    execute(input) {
+      const controller = manager.controllerOf(runId);
+      if (!controller) return { text: "This run is not active.", isError: true };
+      if (input.valid !== false && (input.objective === undefined || input.objective === null)) {
+        return {
+          text: "Provide a finite numeric objective when valid is true.",
+          isError: true,
+        };
+      }
+      controller.recordJudgeScore(candidateId, attempt, repeat, {
+        valid: input.valid !== false,
+        objective: input.objective ?? null,
+        metrics: input.metrics ?? {},
+        summary: input.summary,
+        failure: input.failure ?? null,
+      });
+      return { text: "Score recorded. End your turn.", structuredContent: { ok: true } };
+    },
+  });
+}
+
 /** Executor only. Optional; the summary shows in the candidate's attempt log and the run notes. */
 export function reportTool(manager: RunManager, runId: string, candidateId: string) {
   return defineAgentTool({
@@ -86,10 +141,10 @@ export function reportTool(manager: RunManager, runId: string, candidateId: stri
         .optional()
         .describe("Stop further attempts on this candidate without scoring or retrying"),
     }),
-    execute({ summary, abandon }) {
+    async execute({ summary, abandon }) {
       const controller = manager.controllerOf(runId);
       if (!controller) return { text: "This run is not active.", isError: true };
-      controller.recordReport(candidateId, summary, abandon ?? false);
+      await controller.recordReport(candidateId, summary, abandon ?? false);
       return { text: "Report saved.", structuredContent: { ok: true } };
     },
   });
@@ -132,10 +187,27 @@ function describeLive(live: LiveEval): string {
 function describeRun(state: RunState, live: LiveEval[]): string {
   const { config } = state;
   const incumbent = state.nodes[state.incumbentId];
+  const budgetParts: string[] = [];
+  if (config.budget.maxCostUsd !== undefined) {
+    const left = Math.max(0, config.budget.maxCostUsd - state.spent.usd);
+    budgetParts.push(`$${left.toFixed(2)} of $${config.budget.maxCostUsd.toFixed(2)} USD left`);
+  }
+  if (config.budget.maxMinutes !== undefined) {
+    const usedMin = Math.round(state.spent.activeMs / 60_000);
+    budgetParts.push(`${usedMin}/${config.budget.maxMinutes} min`);
+  }
+  if (config.budget.maxAgentTurns !== undefined) {
+    budgetParts.push(`${state.spent.turns}/${config.budget.maxAgentTurns} turns`);
+  }
+  const evalUsdNote =
+    state.spent.evalUsd > 0 ? ` (includes $${state.spent.evalUsd.toFixed(2)} eval/judge)` : "";
   const lines = [
     `Run ${state.id} "${config.name}": ${state.status}${state.reason ? ` (${state.reason})` : ""}`,
-    `Generation ${state.generations.length} of ${config.generations}; ${config.evaluator.direction} the objective; spent $${state.spent.usd.toFixed(2)} in ${state.spent.turns} agent turns`,
+    `Generation ${state.generations.length} of ${config.generations}; ${config.evaluator.direction} (${config.evaluator.kind} evaluator v${state.evaluatorVersion}); spent $${state.spent.usd.toFixed(2)}${evalUsdNote} in ${state.spent.turns} agent turns${budgetParts.length > 0 ? `; budget: ${budgetParts.join(", ")}` : ""}`,
     `Current best: ${state.incumbentId}${incumbent ? `, ${formatScore(incumbent)}` : ""}`,
+    ...(state.queuedHypotheses.length > 0
+      ? [`Queued user/chat hypotheses: ${state.queuedHypotheses.length}`]
+      : []),
     "Candidates:",
   ];
   for (const node of Object.values(state.nodes)) {
@@ -180,9 +252,20 @@ function formatSamplesSection(samples: EvalRecord["samples"]): string[] {
 
 function formatEvalDiagnostics(node: CandidateNode, evals: EvalRecord[]): string[] {
   const kept = node.attempts.find((a) => a.sha === node.sha)?.n;
-  const primary = evals.find((e) => e.attempt === kept && e.repeat === 1) ?? evals.at(-1);
+  const keptEvals = kept === undefined ? evals : evals.filter((e) => e.attempt === kept);
+  const failedRepeat = keptEvals.find((e) => !e.valid);
+  const primary = failedRepeat ?? keptEvals.at(-1) ?? evals.at(-1);
   if (!primary) return [];
   const lines: string[] = [];
+  if (keptEvals.length > 1) {
+    const summary = keptEvals
+      .map(
+        (e) =>
+          `r${e.repeat}=${e.valid && e.objective !== null ? displayNumber(e.objective, 4) : `invalid(${e.reason ?? "err"})`}`,
+      )
+      .join(", ");
+    lines.push(`Repeats (attempt ${primary.attempt}): ${summary}`);
+  }
   if (!node.score && Object.keys(primary.metrics).length > 0) {
     lines.push(`Last logged metrics: ${formatValues(primary.metrics)}`);
   }
@@ -351,33 +434,141 @@ export function statusTool(manager: RunManager, live: LiveHub, ready: Promise<vo
   });
 }
 
+/** Reads paginated research notes for a run. */
+export function notesTool(manager: RunManager, ready: Promise<void>, fixedRunId?: string) {
+  if (fixedRunId) {
+    return defineAgentTool({
+      name: "autoresearch_notes",
+      description:
+        "Read recent research notes, steering guidance, evaluation summaries, and promotion history for this run.",
+      input: z.object({
+        limit: z.number().int().min(1).max(100).optional().default(40),
+      }),
+      async execute({ limit }) {
+        try {
+          await ready;
+          const { notes, more } = await manager.notes(fixedRunId, undefined, limit);
+          if (notes.length === 0) return { text: "No notes yet." };
+          const text = notes
+            .toReversed()
+            .map(
+              (n) =>
+                `[${n.kind}${n.generation !== null ? ` g${n.generation}` : ""}${n.candidateId ? ` ${n.candidateId}` : ""}] ${n.text}`,
+            )
+            .join("\n");
+          return {
+            text: more ? `${text}\n(older notes exist)` : text,
+            structuredContent: { notes, more },
+          };
+        } catch (error) {
+          return { text: error instanceof Error ? error.message : String(error), isError: true };
+        }
+      },
+    });
+  }
+  return defineAgentTool({
+    name: "autoresearch_notes",
+    description:
+      "Read recent research notes, steering guidance, evaluation summaries, and promotion history for an autoresearch run.",
+    input: z.object({
+      runId: z.string().min(1),
+      limit: z.number().int().min(1).max(100).optional().default(40),
+    }),
+    async execute({ runId, limit }) {
+      try {
+        await ready;
+        const { notes, more } = await manager.notes(runId, undefined, limit);
+        if (notes.length === 0) return { text: "No notes yet." };
+        const text = notes
+          .toReversed()
+          .map(
+            (n) =>
+              `[${n.kind}${n.generation !== null ? ` g${n.generation}` : ""}${n.candidateId ? ` ${n.candidateId}` : ""}] ${n.text}`,
+          )
+          .join("\n");
+        return {
+          text: more ? `${text}\n(older notes exist)` : text,
+          structuredContent: { notes, more },
+        };
+      } catch (error) {
+        return { text: error instanceof Error ? error.message : String(error), isError: true };
+      }
+    },
+  });
+}
+
+/** Directly enqueue a concrete hypothesis into the next generation of an autoresearch run. */
+export function enqueueTool(manager: RunManager, ready: Promise<void>) {
+  return defineAgentTool({
+    name: "autoresearch_enqueue",
+    description:
+      "Queue a concrete hypothesis directly into an autoresearch run so the next generation tests it without waiting for the researcher to infer it from guidance.",
+    input: z.object({
+      runId: z.string().min(1),
+      title: z.string().trim().min(1).describe("Short name of the hypothesis"),
+      rationale: z.string().trim().min(1).describe("Why this should improve the objective"),
+      parent: z
+        .string()
+        .trim()
+        .min(1)
+        .default("best")
+        .describe('"best" (current incumbent), "baseline", or an evaluated candidate id'),
+      instructions: z
+        .string()
+        .trim()
+        .min(1)
+        .describe("Concrete implementation instructions for the executor"),
+    }),
+    async execute({ runId, title, rationale, parent, instructions }) {
+      try {
+        await ready;
+        const queued = await manager.enqueueHypothesis(runId, {
+          title,
+          rationale,
+          parent,
+          instructions,
+          evidence: [],
+        });
+        return {
+          text: `Queued hypothesis "${title}" for run ${runId} (${queued} queued total).`,
+          structuredContent: { ok: true, queued },
+        };
+      } catch (error) {
+        return { text: error instanceof Error ? error.message : String(error), isError: true };
+      }
+    },
+  });
+}
+
+const ResearcherSteerConfigSchema = SteerConfigSchema.pick({
+  checks: true,
+  sharedPaths: true,
+  repeats: true,
+  timeoutSec: true,
+  evalParallelism: true,
+  constraints: true,
+});
+
 /** Steer a running, paused, or completed run: send pinned guidance, promote a candidate, or tune settings. */
 export function steerTool(manager: RunManager, ready: Promise<void>, fixedRunId?: string) {
-  const sharedFields = {
-    guidance: z
-      .string()
-      .trim()
-      .min(1)
-      .optional()
-      .describe("Pinned instruction shown prominently to the researcher on future generations"),
-    promoteCandidateId: z
-      .string()
-      .trim()
-      .min(1)
-      .optional()
-      .describe("Set the current best to this evaluated candidate id (or baseline)"),
-    config: SteerConfigSchema.optional().describe("Live-updated run settings or budget limits"),
-  };
   if (fixedRunId) {
     return defineAgentTool({
       name: "autoresearch_steer",
       description:
-        "Steer this autoresearch run without restarting it: add pinned guidance, override the current best candidate, or update goal, constraints, checks, sharedPaths, protectedPaths, repeats, generations, parallelism, evalParallelism, timeoutSec, noise/gain rules, or budget.",
-      input: z.object(sharedFields),
-      async execute({ guidance, promoteCandidateId, config }) {
+        "Adjust operational settings for this run live (checks, sharedPaths, repeats, timeoutSec, evalParallelism, constraints) or override the current best candidate.",
+      input: z.object({
+        promoteCandidateId: z
+          .string()
+          .trim()
+          .min(1)
+          .optional()
+          .describe("Set the current best to this evaluated candidate id (or baseline)"),
+        config: ResearcherSteerConfigSchema.optional().describe("Operational settings to update"),
+      }),
+      async execute({ promoteCandidateId, config }, { pimi }) {
         try {
           await ready;
-          await manager.steer(fixedRunId, { guidance, promoteCandidateId, config });
+          await manager.steer(fixedRunId, { promoteCandidateId, config }, pimi);
           return { text: `Steered run ${fixedRunId}.`, structuredContent: { ok: true } };
         } catch (error) {
           return { text: error instanceof Error ? error.message : String(error), isError: true };
@@ -388,15 +579,29 @@ export function steerTool(manager: RunManager, ready: Promise<void>, fixedRunId?
   return defineAgentTool({
     name: "autoresearch_steer",
     description:
-      "Steer an autoresearch run without restarting it: add pinned guidance, override the current best candidate, or update goal, constraints, checks, sharedPaths, protectedPaths, repeats, generations, parallelism, evalParallelism, timeoutSec, noise/gain rules, or budget.",
+      "Steer an autoresearch run without restarting it: add pinned guidance, override the current best candidate, switch researcher/executor/judge models, update evaluator command/script/rubric (auto-rescoring incumbent), or update goal, constraints, checks, sharedPaths, protectedPaths, repeats, generations, parallelism, evalParallelism, timeoutSec, noise/gain rules, or budget.",
     input: z.object({
       runId: z.string().min(1),
-      ...sharedFields,
+      guidance: z
+        .string()
+        .trim()
+        .min(1)
+        .optional()
+        .describe("Pinned instruction shown prominently to the researcher on future generations"),
+      promoteCandidateId: z
+        .string()
+        .trim()
+        .min(1)
+        .optional()
+        .describe("Set the current best to this evaluated candidate id (or baseline)"),
+      config: SteerConfigSchema.optional().describe(
+        "Live-updated run settings, evaluator, providers, or budget limits",
+      ),
     }),
-    async execute({ runId, guidance, promoteCandidateId, config }) {
+    async execute({ runId, guidance, promoteCandidateId, config }, { pimi }) {
       try {
         await ready;
-        await manager.steer(runId, { guidance, promoteCandidateId, config });
+        await manager.steer(runId, { guidance, promoteCandidateId, config }, pimi);
         return { text: `Steered run ${runId}.`, structuredContent: { ok: true } };
       } catch (error) {
         return { text: error instanceof Error ? error.message : String(error), isError: true };

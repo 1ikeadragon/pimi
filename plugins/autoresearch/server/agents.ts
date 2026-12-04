@@ -22,7 +22,7 @@ export interface SpawnOptions {
   branchName: string;
   title: string;
   /** Omit to get a worktree with no agent, for evaluating the baseline. */
-  agent?: { provider: string; modeId: string; labels: Record<string, string> };
+  agent?: { provider: string; modeId?: string; labels: Record<string, string> };
 }
 
 /**
@@ -41,21 +41,29 @@ export async function spawnWorktree(options: SpawnOptions): Promise<SpawnedAgent
     background: true,
     title: options.title,
   });
-  const directory = workspace.directory;
-  if (!directory) throw new Error(`Workspace ${workspace.id} has no directory`);
-  const branch = await git(directory, ["rev-parse", "--abbrev-ref", "HEAD"]);
-  const head = await git(directory, ["rev-parse", "HEAD"]);
-  if (head !== options.baseSha) {
-    throw new Error(`Worktree ${directory} starts at ${head}, expected ${options.baseSha}`);
+  try {
+    const directory = workspace.directory;
+    if (!directory) throw new Error(`Workspace ${workspace.id} has no directory`);
+    const branch = await git(directory, ["rev-parse", "--abbrev-ref", "HEAD"]);
+    const head = await git(directory, ["rev-parse", "HEAD"]);
+    if (head !== options.baseSha) {
+      throw new Error(`Worktree ${directory} starts at ${head}, expected ${options.baseSha}`);
+    }
+    if (!options.agent) return { workspace, agent: null, directory, branch };
+    const agent = await workspace.agents.create({
+      config: {
+        provider: options.agent.provider,
+        ...(options.agent.modeId ? { modeId: options.agent.modeId } : {}),
+      },
+      labels: options.agent.labels,
+      title: options.title,
+      background: true,
+    });
+    return { workspace, agent, directory, branch };
+  } catch (error) {
+    await workspace.archive().catch(() => undefined);
+    throw error;
   }
-  if (!options.agent) return { workspace, agent: null, directory, branch };
-  const agent = await workspace.agents.create({
-    config: { provider: options.agent.provider, modeId: options.agent.modeId },
-    labels: options.agent.labels,
-    title: options.title,
-    background: true,
-  });
-  return { workspace, agent, directory, branch };
 }
 
 /** Rejects when `signal` aborts. The pending promise is left to finish on its own. */
@@ -111,11 +119,20 @@ export async function runTurn(options: {
   signal: AbortSignal;
   meter: UsageMeter;
 }): Promise<TurnOutcome> {
-  const result = await raceAbort(
-    options.agent.run(options.prompt, { timeoutMs: options.timeoutMs }),
-    options.signal,
-  );
+  let result: RunResult;
+  try {
+    result = await raceAbort(
+      options.agent.run(options.prompt, { timeoutMs: options.timeoutMs }),
+      options.signal,
+    );
+  } catch (error) {
+    await options.agent.reload().catch(() => undefined);
+    throw error;
+  }
   const usd = options.meter.cost(options.agent.id, result, options.agent.lastUsage);
   if (result.status === "idle") return { ok: true, usd, lastMessage: result.lastMessage };
+  if (result.status === "timeout" || result.status === "permission") {
+    await options.agent.reload().catch(() => undefined);
+  }
   return { ok: false, reason: failureReason(result), usd };
 }

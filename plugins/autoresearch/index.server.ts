@@ -21,12 +21,40 @@ import { RunManager } from "./server/manager.js";
 import { RunStore } from "./server/store.js";
 import {
   controlTool,
+  enqueueTool,
   inspectCandidateTool,
+  notesTool,
   planTool,
   reportTool,
+  scoreTool,
   statusTool,
   steerTool,
 } from "./server/tools.js";
+
+const BUDGET_DRIVEN_DEFAULT_GENERATIONS = 100;
+
+async function resolveCallerFallbackAgent(
+  pimi: import("@pimi/plugin/server").PimiApi,
+  agent: { id: string; provider: string },
+): Promise<{ provider: string }> {
+  const handle = pimi.agents.ref(agent.id);
+  await handle.refresh().catch(() => null);
+  const current = handle.current();
+  const callerModel = current?.runtimeInfo?.model ?? current?.model ?? null;
+  return { provider: callerModel ? `${agent.provider}/${callerModel}` : agent.provider };
+}
+
+function resolveStartGenerations(
+  requested: number | undefined,
+  budget: { maxCostUsd?: number; maxMinutes?: number; maxAgentTurns?: number } | undefined,
+): number {
+  if (requested !== undefined) return requested;
+  const hasBudget =
+    budget?.maxCostUsd !== undefined ||
+    budget?.maxMinutes !== undefined ||
+    budget?.maxAgentTurns !== undefined;
+  return hasBudget ? BUDGET_DRIVEN_DEFAULT_GENERATIONS : 5;
+}
 
 export default function contribute(server: PluginServerContext) {
   const live = new LiveHub((evals) => server.publish(liveTopic, { evals }));
@@ -55,9 +83,9 @@ export default function contribute(server: PluginServerContext) {
     await manager.stop(runId);
     return { ok: true as const };
   });
-  server.handle(steerRun, async ({ runId, guidance, promoteCandidateId, config }) => {
+  server.handle(steerRun, async ({ runId, guidance, promoteCandidateId, config }, { pimi }) => {
     await ready;
-    await manager.steer(runId, { guidance, promoteCandidateId, config });
+    await manager.steer(runId, { guidance, promoteCandidateId, config }, pimi);
     return { ok: true as const };
   });
   server.handle(deleteRun, async ({ runId }) => {
@@ -90,9 +118,64 @@ export default function contribute(server: PluginServerContext) {
     return manager.notes(runId, before, limit);
   });
 
+  const startTool = defineAgentTool({
+    name: "autoresearch_start",
+    description:
+      'Start an autoresearch run: researcher agents plan hypotheses, executors implement them in isolated git worktrees, and a frozen evaluator scores each candidate. Supports three evaluator modes: kind="command" (shell command or inline evaluator.script writing JSON to $PIMI_OUTPUT — no need to commit eval scripts to the user\'s branch), kind="agent" (read-only Pimi judge agent scoring against evaluator.rubric/goal — zero external API keys needed), or kind="hybrid" (runs command then judge agent). Pass baseRef="WORKTREE" to snapshot uncommitted edits without touching the user\'s branch. Omit name, directory, researcher, or executor to inherit your workspace/provider. When budget (maxCostUsd, maxMinutes, maxAgentTurns) is set and generations is omitted, defaults to 100 generations so the budget governs stopping. Evaluator env: $PIMI_OUTPUT, $PIMI_PROGRESS, $PIMI_ARTIFACTS, $PIMI_PARENT_ARTIFACTS, $PIMI_EVALUATOR, $PIMI_REPO, $PIMI_CANDIDATE, $PIMI_SLOT, $PIMI_REPEAT, $PIMI_BUDGET_REMAINING_USD. $PIMI_OUTPUT JSON: { objective, metrics?, params?, samples?, checkpoints?, summary?, valid?, failure?, costUsd? }.',
+    input: RunConfigSchema.partial({
+      name: true,
+      directory: true,
+      researcher: true,
+      executor: true,
+      generations: true,
+    }),
+    async execute(input, { agent, pimi }) {
+      try {
+        await ready;
+        const fallbackAgent =
+          !input.researcher || !input.executor
+            ? await resolveCallerFallbackAgent(pimi, agent)
+            : null;
+        const derivedName =
+          input.name?.trim() || input.goal.trim().split("\n")[0]!.slice(0, 72) || "Autoresearch";
+        const generations = resolveStartGenerations(input.generations, input.budget);
+        const runId = await manager.create(pimi, {
+          ...input,
+          name: derivedName,
+          directory: input.directory ?? agent.cwd,
+          researcher: input.researcher ?? fallbackAgent!,
+          executor: input.executor ?? fallbackAgent!,
+          generations,
+        });
+        const budgetSuffix = input.budget?.maxCostUsd ? `, budget $${input.budget.maxCostUsd}` : "";
+        return {
+          text: `Started run ${runId} (up to ${generations} generations${budgetSuffix}). Tell the user to open the Autoresearch screen (or type /autoresearch) to follow it.`,
+          structuredContent: { runId },
+        };
+      } catch (error) {
+        return { text: error instanceof Error ? error.message : String(error), isError: true };
+      }
+    },
+  });
+
+  const chatTools = [
+    startTool,
+    statusTool(manager, live, ready),
+    inspectCandidateTool(manager, ready),
+    steerTool(manager, ready),
+    controlTool(manager, ready),
+    notesTool(manager, ready),
+    enqueueTool(manager, ready),
+  ];
+
   server.addHook("agent.open.before", async ({ request }) => {
     const runId = request.labels["autoresearch/run"];
-    if (!runId) return;
+    if (!runId) {
+      return {
+        ...request,
+        tools: [...request.tools, ...chatTools],
+      };
+    }
     const role = request.labels["autoresearch/role"];
     if (role === "researcher") {
       const generation = Number(request.labels["autoresearch/generation"]);
@@ -102,6 +185,7 @@ export default function contribute(server: PluginServerContext) {
           ...request.tools,
           planTool(manager, runId, generation),
           inspectCandidateTool(manager, ready, runId),
+          notesTool(manager, ready, runId),
           steerTool(manager, ready, runId),
         ],
       };
@@ -117,56 +201,19 @@ export default function contribute(server: PluginServerContext) {
         ],
       };
     }
+    if (role === "judge" && candidateId) {
+      const attempt = Number(request.labels["autoresearch/attempt"]);
+      const repeat = Number(request.labels["autoresearch/repeat"]);
+      return {
+        ...request,
+        tools: [
+          ...request.tools,
+          scoreTool(manager, runId, candidateId, attempt, repeat),
+          inspectCandidateTool(manager, ready, runId),
+        ],
+      };
+    }
   });
-
-  server.registerAgentTool(
-    defineAgentTool({
-      name: "autoresearch_start",
-      description:
-        "Start an autoresearch run: agents propose and test changes against a frozen evaluator command and keep what beats the baseline. Omit name, directory, researcher, or executor to auto-derive from the goal and your current workspace/provider. Use sharedPaths to symlink large datasets, model weights, or venvs without copying; use evalParallelism (default 1) + $PIMI_SLOT for GPU pinning; use constraints for hard metric guardrails. The evaluator receives $PIMI_OUTPUT, $PIMI_PROGRESS, $PIMI_ARTIFACTS, $PIMI_PARENT_ARTIFACTS, $PIMI_REPO, $PIMI_SLOT, and $PIMI_REPEAT. See docs/autoresearch.md.",
-      input: RunConfigSchema.partial({
-        name: true,
-        directory: true,
-        researcher: true,
-        executor: true,
-      }),
-      async execute(input, { agent, pimi }) {
-        try {
-          await ready;
-          let fallbackAgent: { provider: string } | null = null;
-          if (!input.researcher || !input.executor) {
-            const handle = pimi.agents.ref(agent.id);
-            await handle.refresh().catch(() => null);
-            const current = handle.current();
-            const callerModel = current?.runtimeInfo?.model ?? current?.model ?? null;
-            fallbackAgent = {
-              provider: callerModel ? `${agent.provider}/${callerModel}` : agent.provider,
-            };
-          }
-          const derivedName =
-            input.name?.trim() || input.goal.trim().split("\n")[0]!.slice(0, 72) || "Autoresearch";
-          const runId = await manager.create(pimi, {
-            ...input,
-            name: derivedName,
-            directory: input.directory ?? agent.cwd,
-            researcher: input.researcher ?? fallbackAgent!,
-            executor: input.executor ?? fallbackAgent!,
-          });
-          return {
-            text: `Started run ${runId}. Tell the person to open the Autoresearch screen (or type /autoresearch) to follow it.`,
-            structuredContent: { runId },
-          };
-        } catch (error) {
-          return { text: error instanceof Error ? error.message : String(error), isError: true };
-        }
-      },
-    }),
-  );
-
-  server.registerAgentTool(statusTool(manager, live, ready));
-  server.registerAgentTool(inspectCandidateTool(manager, ready));
-  server.registerAgentTool(steerTool(manager, ready));
-  server.registerAgentTool(controlTool(manager, ready));
 
   return async () => {
     await ready;
