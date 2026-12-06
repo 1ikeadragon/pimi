@@ -51,6 +51,7 @@ import {
   Square,
 } from "lucide-react-native";
 import { getDesktopHost } from "@/desktop/host";
+import { isPimiAndroid } from "@/utils/pimi-mobile";
 import * as Haptics from "expo-haptics";
 import { useDictation } from "@/hooks/use-dictation";
 import { hasFinePointer } from "@/hooks/pointer-capabilities";
@@ -1778,7 +1779,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
       resetComposerHeight?.();
     }, [resetComposerHeight]);
 
-    const showPimiQueueControls = isPimiDesktop();
+    const showPimiQueueControls = isPimiDesktop() || isPimiAndroid();
     const handleSendMessage = useCallback(
       (activeTurnBehavior?: MessagePayload["activeTurnBehavior"]) => {
         const liveValue = textInputRef.current?.getText() ?? valueRef.current;
@@ -1843,19 +1844,10 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
         isAgentRunning,
         onQueue,
         handleSendMessage: () =>
-          handleSendMessage(
-            showPimiQueueControls && defaultSendBehavior === "queue" ? "steer" : undefined,
-          ),
+          handleSendMessage(defaultSendBehavior === "queue" ? "steer" : undefined),
         handleQueueMessage,
       });
-    }, [
-      defaultSendBehavior,
-      isAgentRunning,
-      handleSendMessage,
-      handleQueueMessage,
-      onQueue,
-      showPimiQueueControls,
-    ]);
+    }, [defaultSendBehavior, isAgentRunning, handleSendMessage, handleQueueMessage, onQueue]);
 
     const alternateSendAction = resolveAlternateSendAction({
       defaultSendBehavior,

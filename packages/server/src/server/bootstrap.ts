@@ -179,6 +179,7 @@ import { ChatSearchService } from "./agent/timeline-search/search-service.js";
 import { ChatIndexBackfill } from "./agent/timeline-search/backfill.js";
 import { FileAgentImageStore } from "./agent/agent-images.js";
 import { SqlSentAttachmentStore } from "./agent/sent-attachments.js";
+import { SqlQueuedMessageStore } from "./agent/queued-messages.js";
 import { attachAgentStoragePersistence } from "./persistence-hooks.js";
 import { createAgentMcpServer } from "./agent/mcp-server.js";
 import { ProjectMemory } from "./project-memory.js";
@@ -1159,6 +1160,7 @@ export async function createPimiDaemon(
     path.join(config.pimiHome, "agent-sent-attachments"),
     logger,
   );
+  const queuedMessages = new SqlQueuedMessageStore(pimiDatabase, logger);
   // One-time imports of the old JSON files; each is gated by a meta row in pimi.db.
   await agentImages.importLegacy();
   await sentAttachments.importLegacy();
@@ -1339,6 +1341,7 @@ export async function createPimiDaemon(
     timelineArchive,
     agentImages,
     sentAttachments,
+    queuedMessages,
     appendSystemPrompt: config.appendSystemPrompt,
     onWorkspaceStateMayHaveChanged: ({ cwd }) => {
       workspaceGitService.onWorkspaceStateMayHaveChanged(cwd);

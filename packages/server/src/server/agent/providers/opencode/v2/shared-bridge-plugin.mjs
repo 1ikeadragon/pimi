@@ -7,6 +7,43 @@ export async function registerSharedBridge(context) {
   const { bindings, definitions } = state.stateFor(context.location);
   const registrations = new Map();
   let updating = Promise.resolve();
+  // Refusal, timeout, or rejected credentials mean the previous daemon endpoint is dead or
+  // no longer owns this session. Bun's fetch throws top-level `TypeError: ECONNREFUSED`
+  // (or `error.code === "ECONNREFUSED"`) without nesting it under `error.cause`.
+  function isStaleBindingError(error) {
+    if (!error) return false;
+    if (error.status === 401 || error.status === 403 || error.status === 404) return true;
+    const staleCodes = new Set([
+      "ECONNREFUSED",
+      "ConnectionRefused",
+      "ECONNRESET",
+      "EHOSTUNREACH",
+      "ENETUNREACH",
+      "EPIPE",
+      "ETIMEDOUT",
+      "UND_ERR_CONNECT_TIMEOUT",
+      "UND_ERR_SOCKET",
+    ]);
+    const queue = [error];
+    const seen = new Set();
+    while (queue.length > 0) {
+      const current = queue.shift();
+      if (!current || typeof current !== "object" || seen.has(current)) continue;
+      seen.add(current);
+      if (current.name === "TimeoutError" || current.name === "AbortError") return true;
+      if (typeof current.code === "string" && staleCodes.has(current.code)) return true;
+      if (
+        typeof current.message === "string" &&
+        /ECONNREFUSED|ConnectionRefused|Unable to connect|fetch failed/i.test(current.message)
+      ) {
+        return true;
+      }
+      if (current.cause) queue.push(current.cause);
+      if (Array.isArray(current.errors)) queue.push(...current.errors);
+    }
+    return false;
+  }
+
   async function request(binding, pathname, body, allowMissing = false, signal) {
     const requestSignal = body === undefined ? AbortSignal.timeout(5_000) : signal;
     const response = await fetch(new URL(`/_internal/opencode${pathname}`, binding.baseUrl), {
@@ -128,14 +165,9 @@ export async function registerSharedBridge(context) {
                   true,
                 );
               } catch (error) {
-                // Refusal or rejected credentials mean this endpoint no longer
+                // Refusal, timeout, or rejected credentials mean this endpoint no longer
                 // serves the previous binding. Other failures are inconclusive.
-                if (
-                  error?.status !== 401 &&
-                  error?.cause?.code !== "ECONNREFUSED" &&
-                  error?.code !== "ConnectionRefused"
-                )
-                  throw error;
+                if (!isStaleBindingError(error)) throw error;
               }
               if (active)
                 return { error: "OpenCode session is already bound to another Pimi bridge" };
@@ -175,12 +207,23 @@ export async function registerSharedBridge(context) {
   );
   const filter = await context.session.hook("context", async (input) => {
     const binding = await find(input.sessionID);
-    const scope =
-      binding &&
-      (await request(
-        binding,
-        `${binding.path}/context?tools${binding.caller ? `&${binding.caller}` : ""}`,
-      ));
+    let scope = null;
+    if (binding) {
+      try {
+        scope = await request(
+          binding,
+          `${binding.path}/context?tools${binding.caller ? `&${binding.caller}` : ""}`,
+        );
+      } catch (error) {
+        if (!isStaleBindingError(error)) throw error;
+        // Clean up a dead daemon's stale binding instead of breaking OpenCode's session hook.
+        const stored = bindings.get(input.sessionID);
+        if (stored && stored.baseUrl === binding.baseUrl && stored.token === binding.token) {
+          bindings.delete(input.sessionID);
+        }
+        scope = null;
+      }
+    }
     const allowed = new Set((scope?.tools ?? []).map((name) => `pimi_${name}`));
     for (const name of Object.keys(input.tools)) {
       if (name.startsWith("pimi_") && name !== STRUCTURED_OUTPUT_TOOL && !allowed.has(name))

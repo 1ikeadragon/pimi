@@ -1528,6 +1528,17 @@ const AgentActiveTurnPayloadSchema = z.object({
   awaitingModelSince: z.string().optional(),
 });
 
+export const QueuedAgentMessageSchema = z.object({
+  id: z.string().min(1),
+  text: z.string(),
+  attachments: z.array(AgentAttachmentSchema).optional(),
+  images: z.array(AgentImageRefSchema).optional(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+export type QueuedAgentMessage = z.infer<typeof QueuedAgentMessageSchema>;
+
 export const AgentSnapshotPayloadSchema = z.object({
   id: z.string(),
   provider: AgentProviderSchema,
@@ -1572,6 +1583,8 @@ export const AgentSnapshotPayloadSchema = z.object({
   // The next prompt is waiting for the summary of this chat's history, written for a provider
   // switch. Set only while the wait lasts.
   handoffSummarising: z.boolean().optional(),
+  // Server-authoritative queued human messages for this chat, synced across all connected devices.
+  queuedMessages: z.array(QueuedAgentMessageSchema).optional(),
 });
 
 export type AgentSnapshotPayload = z.infer<typeof AgentSnapshotPayloadSchema>;
@@ -1948,6 +1961,31 @@ export const SendAgentMessageRequestSchema = z.object({
   activeTurnBehavior: ActiveTurnBehaviorSchema.optional(),
   images: z.array(ImageAttachmentSchema).optional(),
   attachments: AgentAttachmentsSchema,
+});
+
+export const QueueAgentMessageRequestSchema = z.object({
+  type: z.literal("queue_agent_message_request"),
+  requestId: z.string(),
+  agentId: z.string(),
+  text: z.string(),
+  messageId: z.string().min(1).optional(),
+  images: z.array(ImageAttachmentSchema).optional(),
+  attachments: AgentAttachmentsSchema,
+});
+
+export const RemoveQueuedAgentMessageRequestSchema = z.object({
+  type: z.literal("remove_queued_agent_message_request"),
+  requestId: z.string(),
+  agentId: z.string(),
+  queuedMessageId: z.string().min(1),
+});
+
+export const SendQueuedAgentMessageNowRequestSchema = z.object({
+  type: z.literal("send_queued_agent_message_now_request"),
+  requestId: z.string(),
+  agentId: z.string(),
+  queuedMessageId: z.string().min(1),
+  activeTurnBehavior: ActiveTurnBehaviorSchema.optional(),
 });
 
 export const WaitForFinishRequestSchema = z.object({
@@ -4365,6 +4403,9 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   WorkspaceArchiveUndoRequestSchema,
   SetVoiceModeMessageSchema,
   SendAgentMessageRequestSchema,
+  QueueAgentMessageRequestSchema,
+  RemoveQueuedAgentMessageRequestSchema,
+  SendQueuedAgentMessageNowRequestSchema,
   WaitForFinishRequestSchema,
   DaemonGetStatusRequestSchema,
   DaemonGetPairingOfferRequestSchema,
@@ -6056,6 +6097,38 @@ export const SendAgentMessageResponseMessageSchema = z.object({
     agentId: z.string(),
     accepted: z.boolean(),
     deliveryStatus: z.literal("queued").optional(),
+    error: z.string().nullable(),
+  }),
+});
+
+export const QueueAgentMessageResponseMessageSchema = z.object({
+  type: z.literal("queue_agent_message_response"),
+  payload: z.object({
+    requestId: z.string(),
+    agentId: z.string(),
+    accepted: z.boolean(),
+    queuedMessage: QueuedAgentMessageSchema.nullable().optional(),
+    dispatched: z.boolean().optional(),
+    error: z.string().nullable(),
+  }),
+});
+
+export const RemoveQueuedAgentMessageResponseMessageSchema = z.object({
+  type: z.literal("remove_queued_agent_message_response"),
+  payload: z.object({
+    requestId: z.string(),
+    agentId: z.string(),
+    removed: z.boolean(),
+    error: z.string().nullable(),
+  }),
+});
+
+export const SendQueuedAgentMessageNowResponseMessageSchema = z.object({
+  type: z.literal("send_queued_agent_message_now_response"),
+  payload: z.object({
+    requestId: z.string(),
+    agentId: z.string(),
+    status: z.enum(["submitted", "missing", "failed"]),
     error: z.string().nullable(),
   }),
 });
@@ -8784,6 +8857,9 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   PushRegisterHandleResponseSchema,
   PushUnregisterHandleResponseSchema,
   SendAgentMessageResponseMessageSchema,
+  QueueAgentMessageResponseMessageSchema,
+  RemoveQueuedAgentMessageResponseMessageSchema,
+  SendQueuedAgentMessageNowResponseMessageSchema,
   SetVoiceModeResponseMessageSchema,
   DaemonGetStatusResponseSchema,
   DaemonGetPairingOfferResponseSchema,
@@ -9136,6 +9212,15 @@ export type AgentTimelineListPromptsResponseMessage = z.infer<
 export type AgentForkContextResponseMessage = z.infer<typeof AgentForkContextResponseMessageSchema>;
 export type CancelAgentResponseMessage = z.infer<typeof CancelAgentResponseMessageSchema>;
 export type SendAgentMessageResponseMessage = z.infer<typeof SendAgentMessageResponseMessageSchema>;
+export type QueueAgentMessageResponseMessage = z.infer<
+  typeof QueueAgentMessageResponseMessageSchema
+>;
+export type RemoveQueuedAgentMessageResponseMessage = z.infer<
+  typeof RemoveQueuedAgentMessageResponseMessageSchema
+>;
+export type SendQueuedAgentMessageNowResponseMessage = z.infer<
+  typeof SendQueuedAgentMessageNowResponseMessageSchema
+>;
 export type SetVoiceModeResponseMessage = z.infer<typeof SetVoiceModeResponseMessageSchema>;
 export type SetAgentModeResponseMessage = z.infer<typeof SetAgentModeResponseMessageSchema>;
 export type SetAgentModelResponseMessage = z.infer<typeof SetAgentModelResponseMessageSchema>;
@@ -9292,6 +9377,11 @@ export type AgentProviderSwitchResponseMessage = z.infer<
   typeof AgentProviderSwitchResponseMessageSchema
 >;
 export type SendAgentMessageRequest = z.infer<typeof SendAgentMessageRequestSchema>;
+export type QueueAgentMessageRequest = z.infer<typeof QueueAgentMessageRequestSchema>;
+export type RemoveQueuedAgentMessageRequest = z.infer<typeof RemoveQueuedAgentMessageRequestSchema>;
+export type SendQueuedAgentMessageNowRequest = z.infer<
+  typeof SendQueuedAgentMessageNowRequestSchema
+>;
 export type WaitForFinishRequest = z.infer<typeof WaitForFinishRequestSchema>;
 export type DictationStreamStartMessage = z.infer<typeof DictationStreamStartMessageSchema>;
 export type DictationStreamChunkMessage = z.infer<typeof DictationStreamChunkMessageSchema>;

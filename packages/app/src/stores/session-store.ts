@@ -26,7 +26,6 @@ import {
 import type { PendingPermission } from "@/types/shared";
 import type { ComposerAttachment } from "@/attachments/types";
 import type { AgentLifecycleStatus } from "@pimi/protocol/agent-lifecycle";
-import type { AgentAttachment } from "@pimi/protocol/messages";
 import type {
   AgentPermissionRequest,
   AgentFeature,
@@ -37,12 +36,15 @@ import type {
   AgentPersistenceHandle,
 } from "@pimi/protocol/agent-types";
 import type {
+  AgentAttachment,
+  QueuedAgentMessage,
   ServerInfoStatusPayload,
   ProjectPlacementPayload,
   ServerCapabilities,
   WorkspaceDescriptorPayload,
   WorkspaceProjectDescriptorPayload,
 } from "@pimi/protocol/messages";
+import type { QueuedComposerMessage } from "@/composer/actions";
 import {
   normalizeWorkspaceOpaqueId,
   normalizeWorkspacePath,
@@ -111,6 +113,8 @@ export interface Agent {
   limitFallbackDisabled?: boolean;
   /** The next prompt is held while the history summary for a provider switch is written. */
   handoffSummarising?: boolean;
+  /** Server-authoritative queued human messages synced across connected devices. */
+  queuedMessages?: QueuedAgentMessage[];
   parentAgentId: string | null;
   labels: Record<string, string>;
   projectPlacement?: ProjectPlacementPayload | null;
@@ -470,10 +474,7 @@ export interface SessionState {
   fileExplorer: Map<string, AgentFileExplorerState>;
 
   // Queued messages
-  queuedMessages: Map<
-    string,
-    Array<{ id: string; text: string; attachments: ComposerAttachment[] }>
-  >;
+  queuedMessages: Map<string, QueuedComposerMessage[]>;
 }
 
 // Global store state

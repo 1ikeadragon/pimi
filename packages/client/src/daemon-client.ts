@@ -69,6 +69,7 @@ import {
   DaemonUpdateResponseSchema,
   SessionInboundMessageSchema,
   type ActiveTurnBehavior,
+  type QueuedAgentMessage,
   type ServerInfoStatusPayload,
 } from "@pimi/protocol/messages";
 import { validateWSOutboundMessage } from "@pimi/protocol/validation/ws-outbound";
@@ -4258,6 +4259,97 @@ export class DaemonClient {
     options?: SendMessageOptions,
   ): Promise<{ deliveryStatus?: "queued" }> {
     return this.sendAgentMessage(agentId, text, options);
+  }
+
+  async queueAgentMessage(
+    agentId: string,
+    text: string,
+    options: Pick<SendMessageOptions, "messageId" | "images" | "attachments"> = {},
+  ): Promise<{ queuedMessage: QueuedAgentMessage | null; dispatched: boolean }> {
+    const requestId = this.createRequestId();
+    const messageId = options.messageId ?? crypto.randomUUID();
+    const message = SessionInboundMessageSchema.parse({
+      type: "queue_agent_message_request",
+      requestId,
+      agentId,
+      text,
+      messageId,
+      images: options.images,
+      attachments: options.attachments,
+    });
+    const payload = await this.sendRequest({
+      requestId,
+      message,
+      options: { skipQueue: true },
+      select: (msg) => {
+        if (msg.type !== "queue_agent_message_response") return null;
+        if (msg.payload.requestId !== requestId) return null;
+        return msg.payload;
+      },
+    });
+    if (!payload.accepted) {
+      throw new Error(payload.error ?? "queueAgentMessage rejected");
+    }
+    return {
+      queuedMessage: payload.queuedMessage ?? null,
+      dispatched: payload.dispatched === true,
+    };
+  }
+
+  async removeQueuedAgentMessage(
+    agentId: string,
+    queuedMessageId: string,
+  ): Promise<{ removed: boolean }> {
+    const requestId = this.createRequestId();
+    const message = SessionInboundMessageSchema.parse({
+      type: "remove_queued_agent_message_request",
+      requestId,
+      agentId,
+      queuedMessageId,
+    });
+    const payload = await this.sendRequest({
+      requestId,
+      message,
+      options: { skipQueue: true },
+      select: (msg) => {
+        if (msg.type !== "remove_queued_agent_message_response") return null;
+        if (msg.payload.requestId !== requestId) return null;
+        return msg.payload;
+      },
+    });
+    if (payload.error) {
+      throw new Error(payload.error);
+    }
+    return { removed: payload.removed };
+  }
+
+  async sendQueuedAgentMessageNow(
+    agentId: string,
+    queuedMessageId: string,
+    options: { activeTurnBehavior?: ActiveTurnBehavior } = {},
+  ): Promise<{ status: "submitted" | "missing" | "failed"; error: string | null }> {
+    const requestId = this.createRequestId();
+    const message = SessionInboundMessageSchema.parse({
+      type: "send_queued_agent_message_now_request",
+      requestId,
+      agentId,
+      queuedMessageId,
+      ...(options.activeTurnBehavior ? { activeTurnBehavior: options.activeTurnBehavior } : {}),
+    });
+    const payload = await this.sendRequest({
+      requestId,
+      message,
+      options: { skipQueue: true },
+      select: (msg) => {
+        if (msg.type !== "send_queued_agent_message_now_response") return null;
+        if (msg.payload.requestId !== requestId) return null;
+        return msg.payload;
+      },
+    });
+    return {
+      status: payload.status,
+      error: payload.error,
+    };
   }
 
   async rewindAgent(

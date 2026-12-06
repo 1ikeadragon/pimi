@@ -2140,6 +2140,22 @@ export class Session {
           return;
         }
 
+        if (event.type === "agent_stored_state") {
+          void this.agentStorage
+            .get(event.agentId)
+            .then((record) => {
+              if (!record || record.internal) return undefined;
+              return this.agentUpdates.emitStoredRecord(record);
+            })
+            .catch((error) => {
+              this.sessionLogger.error(
+                { err: error, agentId: event.agentId },
+                "Failed to emit stored agent state update",
+              );
+            });
+          return;
+        }
+
         if (event.type === "agent_state") {
           this.sessionLogger.trace(
             {
@@ -2289,6 +2305,7 @@ export class Session {
 
   private async enrichAgentPayload(payload: AgentSnapshotPayload): Promise<AgentSnapshotPayload> {
     payload.backgroundWork = this.agentManager.getAgentBackgroundWorkSummary(payload.id);
+    payload.queuedMessages = this.agentManager.listQueuedMessages(payload.id);
     const storedRecord = await this.agentStorage.get(payload.id);
     payload.title = storedRecord?.title ?? null;
     payload.archivedAt = storedRecord?.archivedAt ?? null;
@@ -2304,7 +2321,9 @@ export class Session {
     record: StoredAgentRecord,
     registeredProviderIds = new Set(this.providerSnapshotManager.listRegisteredProviderIds()),
   ): AgentSnapshotPayload {
-    return buildStoredAgentPayload(record, registeredProviderIds);
+    const payload = buildStoredAgentPayload(record, registeredProviderIds);
+    payload.queuedMessages = this.agentManager.listQueuedMessages(record.id);
+    return payload;
   }
 
   private async buildProjectPlacementForWorkspace(
@@ -3213,7 +3232,7 @@ export class Session {
       case "clear_agent_attention":
         return this.handleClearAgentAttention(msg.agentId, msg.requestId);
       default:
-        return undefined;
+        return this.dispatchQueuedMessageRequest(msg);
     }
   }
 
@@ -9262,6 +9281,239 @@ export class Session {
           requestId: msg.requestId,
           agentId: resolved.agentId,
           accepted: false,
+          error: errorToFriendlyMessage(error),
+        },
+      });
+    }
+  }
+
+  private dispatchQueuedMessageRequest(msg: SessionInboundMessage): Promise<void> | undefined {
+    switch (msg.type) {
+      case "queue_agent_message_request":
+        return this.handleQueueAgentMessageRequest(msg);
+      case "remove_queued_agent_message_request":
+        return this.handleRemoveQueuedAgentMessageRequest(msg);
+      case "send_queued_agent_message_now_request":
+        return this.handleSendQueuedAgentMessageNowRequest(msg);
+      default:
+        return undefined;
+    }
+  }
+
+  private async handleQueueAgentMessageRequest(
+    msg: Extract<SessionInboundMessage, { type: "queue_agent_message_request" }>,
+  ): Promise<void> {
+    const resolved = await this.resolveAgentIdentifier(msg.agentId);
+    if (!resolved.ok) {
+      this.emit({
+        type: "queue_agent_message_response",
+        payload: {
+          requestId: msg.requestId,
+          agentId: msg.agentId,
+          accepted: false,
+          queuedMessage: null,
+          error: resolved.error,
+        },
+      });
+      return;
+    }
+
+    const agentId = resolved.agentId;
+    try {
+      const stored = await this.agentStorage.get(agentId);
+      if (stored?.workspaceId) {
+        const chat = await this.workspaceRegistry.get(stored.workspaceId);
+        if (chat?.archivedAt) {
+          this.emit({
+            type: "queue_agent_message_response",
+            payload: {
+              requestId: msg.requestId,
+              agentId,
+              accepted: false,
+              queuedMessage: null,
+              error: "Chat is archived",
+            },
+          });
+          return;
+        }
+      }
+
+      const live = this.agentManager.getAgent(agentId);
+      const shouldQueue =
+        this.agentManager.hasInFlightRun(agentId) ||
+        live?.lifecycle === "running" ||
+        (live?.pendingPermissions.size ?? 0) > 0 ||
+        this.agentManager.listQueuedMessages(agentId).length > 0;
+
+      if (!shouldQueue) {
+        // The agent went idle right before the queue request arrived: dispatch immediately so the
+        // message is never stranded in a queue for an idle chat.
+        const prompt = buildAgentPrompt(msg.text, msg.images, msg.attachments);
+        const result = await sendPromptToAgent({
+          agentManager: this.agentManager,
+          agentStorage: this.agentStorage,
+          agentId,
+          prompt,
+          messageId: msg.messageId,
+          activeTurnBehavior: "steer",
+          clearPendingPermissions: false,
+          logger: this.sessionLogger,
+        });
+        if (result.disposition === "turn_started") {
+          await waitForAgentRunStartWithTimeout(
+            this.agentManager,
+            agentId,
+            this.delivery.requestSignal,
+          );
+        }
+        this.emit({
+          type: "queue_agent_message_response",
+          payload: {
+            requestId: msg.requestId,
+            agentId,
+            accepted: true,
+            queuedMessage: null,
+            dispatched: true,
+            error: null,
+          },
+        });
+        return;
+      }
+
+      const queuedMessage = await this.agentManager.enqueueQueuedMessage(agentId, {
+        id: msg.messageId,
+        text: msg.text,
+        images: msg.images,
+        attachments: msg.attachments,
+      });
+
+      this.emit({
+        type: "queue_agent_message_response",
+        payload: {
+          requestId: msg.requestId,
+          agentId,
+          accepted: true,
+          queuedMessage,
+          dispatched: false,
+          error: null,
+        },
+      });
+    } catch (error) {
+      if (this.delivery.requestSignal.aborted) return;
+      this.emit({
+        type: "queue_agent_message_response",
+        payload: {
+          requestId: msg.requestId,
+          agentId,
+          accepted: false,
+          queuedMessage: null,
+          error: errorToFriendlyMessage(error),
+        },
+      });
+    }
+  }
+
+  private async handleRemoveQueuedAgentMessageRequest(
+    msg: Extract<SessionInboundMessage, { type: "remove_queued_agent_message_request" }>,
+  ): Promise<void> {
+    const resolved = await this.resolveAgentIdentifier(msg.agentId);
+    if (!resolved.ok) {
+      this.emit({
+        type: "remove_queued_agent_message_response",
+        payload: {
+          requestId: msg.requestId,
+          agentId: msg.agentId,
+          removed: false,
+          error: resolved.error,
+        },
+      });
+      return;
+    }
+
+    const agentId = resolved.agentId;
+    const removed = this.agentManager.removeQueuedMessage(agentId, msg.queuedMessageId);
+    this.emit({
+      type: "remove_queued_agent_message_response",
+      payload: {
+        requestId: msg.requestId,
+        agentId,
+        removed: Boolean(removed),
+        error: null,
+      },
+    });
+  }
+
+  private async handleSendQueuedAgentMessageNowRequest(
+    msg: Extract<SessionInboundMessage, { type: "send_queued_agent_message_now_request" }>,
+  ): Promise<void> {
+    const resolved = await this.resolveAgentIdentifier(msg.agentId);
+    if (!resolved.ok) {
+      this.emit({
+        type: "send_queued_agent_message_now_response",
+        payload: {
+          requestId: msg.requestId,
+          agentId: msg.agentId,
+          status: "failed",
+          error: resolved.error,
+        },
+      });
+      return;
+    }
+
+    const agentId = resolved.agentId;
+    const claimed = this.agentManager.claimQueuedMessage(agentId, msg.queuedMessageId);
+    if (!claimed) {
+      this.emit({
+        type: "send_queued_agent_message_now_response",
+        payload: {
+          requestId: msg.requestId,
+          agentId,
+          status: "missing",
+          error: null,
+        },
+      });
+      return;
+    }
+
+    try {
+      const images = await this.agentManager.hydrateQueuedMessageImages(agentId, claimed.images);
+      const prompt = buildAgentPrompt(claimed.text, images, claimed.attachments);
+      const result = await sendPromptToAgent({
+        agentManager: this.agentManager,
+        agentStorage: this.agentStorage,
+        agentId,
+        prompt,
+        messageId: claimed.id,
+        activeTurnBehavior: msg.activeTurnBehavior ?? "steer",
+        clearPendingPermissions: true,
+        logger: this.sessionLogger,
+      });
+      if (result.disposition === "turn_started") {
+        await waitForAgentRunStartWithTimeout(
+          this.agentManager,
+          agentId,
+          this.delivery.requestSignal,
+        );
+      }
+      this.emit({
+        type: "send_queued_agent_message_now_response",
+        payload: {
+          requestId: msg.requestId,
+          agentId,
+          status: "submitted",
+          error: null,
+        },
+      });
+    } catch (error) {
+      this.agentManager.prependQueuedMessage(agentId, claimed);
+      if (this.delivery.requestSignal.aborted) return;
+      this.handleAgentRunError(agentId, error, "Failed to send queued agent message");
+      this.emit({
+        type: "send_queued_agent_message_now_response",
+        payload: {
+          requestId: msg.requestId,
+          agentId,
+          status: "failed",
           error: errorToFriendlyMessage(error),
         },
       });

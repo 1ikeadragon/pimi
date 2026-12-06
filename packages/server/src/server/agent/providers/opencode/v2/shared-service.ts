@@ -8,7 +8,7 @@ import type { OpenCodeBridge } from "../bridge.js";
 import { resolveOpenCodeHomeDir } from "../paths.js";
 import { openCodeConfigDirectory, provisionLocalBridge } from "./bridge-provisioning.js";
 import { createGuardedFetch } from "./guarded-fetch.js";
-import { awaitPimiPlugin } from "./readiness.js";
+import { awaitPimiPlugin, OpenCodeLocationReadyTimeoutError } from "./readiness.js";
 import {
   compatibleVersion,
   isLocalOpenCodeHost,
@@ -135,6 +135,32 @@ function validateBridgeAddress(
     );
 }
 
+function formatBindError(error: unknown, pluginDirectory: string | undefined): Error {
+  const message = error instanceof Error ? error.message : String(error);
+  if (error instanceof OpenCodeLocationReadyTimeoutError) {
+    if (error.bridgeStatus === "missing") {
+      return new Error(
+        `Cannot connect the Pimi tool bridge to OpenCode: ${message}. Install the plugin from ${pluginDirectory ?? "Pimi's runtime directory"} (or restart OpenCode if it was just provisioned) and verify the bridge URL.`,
+        { cause: error },
+      );
+    }
+    return new Error(
+      `Timed out waiting for OpenCode to activate the Pimi tool bridge: ${message}. Reload the agent to retry.`,
+      { cause: error },
+    );
+  }
+  if (/ECONNREFUSED|ConnectionRefused|already bound|stale/i.test(message)) {
+    return new Error(
+      `OpenCode still holds a stale Pimi tool bridge binding (${message}). Reload the agent or restart the OpenCode service to clear it.`,
+      { cause: error },
+    );
+  }
+  return new Error(
+    `Cannot connect the Pimi tool bridge to OpenCode. Install the plugin from ${pluginDirectory ?? "Pimi's runtime directory"} and configure a reachable bridge URL: ${message}`,
+    { cause: error },
+  );
+}
+
 export function bridgeBindings(
   client: ReturnType<typeof OpenCode.make>,
   bridge: OpenCodeBridge | undefined,
@@ -145,23 +171,41 @@ export function bridgeBindings(
     bindSession: async (sessionId, cwd) => {
       if (!bridge) return;
       const location = { directory: cwd };
+      const bindInput = { sessionID: sessionId, ...bridge.sharedV2Connection(advertised) };
       let result: Awaited<ReturnType<typeof client.rpc.call>>;
       try {
-        await awaitPimiPlugin({ client, location });
-        result = await client.rpc.call({
-          location,
-          rpcID: "pimi.bridge",
-          method: "bind",
-          input: { sessionID: sessionId, ...bridge.sharedV2Connection(advertised) },
-        });
+        let ready = false;
+        try {
+          await awaitPimiPlugin({ client, location });
+          ready = true;
+        } catch (readinessError) {
+          // If plugin inventory polling lagged behind actual RPC registration, attempt one direct
+          // bind call before failing so an already-loaded bridge recovers transparently.
+          if (
+            readinessError instanceof OpenCodeLocationReadyTimeoutError &&
+            readinessError.bridgeStatus !== "missing"
+          ) {
+            result = await client.rpc.call(
+              { location, rpcID: "pimi.bridge", method: "bind", input: bindInput },
+              { signal: AbortSignal.timeout(5_000) },
+            );
+          } else {
+            throw readinessError;
+          }
+        }
+        if (ready) {
+          result = await client.rpc.call({
+            location,
+            rpcID: "pimi.bridge",
+            method: "bind",
+            input: bindInput,
+          });
+        }
       } catch (error) {
-        throw new Error(
-          `Cannot connect the Pimi tool bridge to OpenCode. Install the plugin from ${pluginDirectory ?? "Pimi's runtime directory"} and configure a reachable bridge URL: ${error instanceof Error ? error.message : String(error)}`,
-          { cause: error },
-        );
+        throw formatBindError(error, pluginDirectory);
       }
-      if (result.output && typeof result.output === "object" && "error" in result.output)
-        throw new Error(String(result.output.error));
+      if (result!.output && typeof result!.output === "object" && "error" in result!.output)
+        throw new Error(String(result!.output.error));
     },
     unbindSession: async (sessionId, cwd) => {
       if (bridge)

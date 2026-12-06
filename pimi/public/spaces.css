@@ -30,12 +30,18 @@ body:has(#spaces:not([hidden])) {
   background-size: var(--spaces-dot) var(--spaces-dot);
 }
 .spaces-viewport[data-tool="hand"],
-.spaces-viewport.spaces-space-held {
-  cursor: grab;
+.spaces-viewport[data-tool="hand"] *,
+.spaces-viewport.spaces-space-held,
+.spaces-viewport.spaces-space-held * {
+  cursor: grab !important;
 }
 .spaces-viewport.spaces-panning,
 .spaces-viewport.spaces-panning * {
   cursor: grabbing !important;
+}
+.spaces-viewport.spaces-marquee-active,
+.spaces-viewport.spaces-marquee-active * {
+  cursor: crosshair !important;
 }
 /* An iframe under the pointer would take the drag away from the page. */
 .spaces-viewport:is(.spaces-panning, .spaces-dragging, [data-tool="hand"], .spaces-space-held)
@@ -321,6 +327,10 @@ body:has(#spaces:not([hidden])) {
 .spaces-card:focus-within {
   border-color: var(--focus);
 }
+.spaces-card.spaces-selected:not(.spaces-frame) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
 
 .spaces-card-body {
   display: block;
@@ -577,9 +587,11 @@ body:has(#spaces:not([hidden])) {
   background: none;
   box-shadow: none;
 }
-.spaces-world > .spaces-frame:hover,
-.spaces-world > .spaces-frame.spaces-selected {
+.spaces-world > .spaces-frame:hover {
   border-color: var(--line);
+}
+.spaces-world > .spaces-frame.spaces-selected {
+  border-color: color-mix(in srgb, var(--focus) 65%, var(--line));
 }
 .spaces-world > .spaces-frame:focus-within {
   border-color: var(--line);
@@ -607,11 +619,13 @@ body:has(#spaces:not([hidden])) {
   opacity: 1;
   pointer-events: auto;
 }
-.spaces-viewport[data-tool]:not([data-tool="select"]):not([data-tool="hand"]) {
-  cursor: crosshair;
+.spaces-viewport[data-tool]:not([data-tool="select"]):not([data-tool="hand"]),
+.spaces-viewport[data-tool]:not([data-tool="select"]):not([data-tool="hand"]) * {
+  cursor: crosshair !important;
 }
-.spaces-viewport[data-tool="text"] {
-  cursor: text;
+.spaces-viewport[data-tool="text"],
+.spaces-viewport[data-tool="text"] * {
+  cursor: text !important;
 }
 
 .draw-ink {
@@ -688,6 +702,13 @@ body:has(#spaces:not([hidden])) {
   fill: var(--canvas);
   stroke: var(--focus);
   stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+.draw-port {
+  fill: color-mix(in srgb, var(--focus) 18%, var(--canvas));
+  stroke: var(--focus);
+  stroke-width: 1.5;
+  opacity: 0.78;
   vector-effect: non-scaling-stroke;
 }
 .draw-snap-target {
