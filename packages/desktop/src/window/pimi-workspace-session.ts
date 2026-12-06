@@ -67,7 +67,7 @@ const arxivDocumentCsp = [
   `font-src ${PIMI_ARXIV_EMBED_ORIGIN} ${arxivStaticOrigin}`,
   "base-uri 'none'",
   "form-action 'none'",
-  "sandbox",
+  "sandbox allow-popups allow-popups-to-escape-sandbox",
 ].join("; ");
 
 function arxivStaticAsset(url: URL, resource: string): boolean {
@@ -156,6 +156,16 @@ export function createPimiWorkspaceSession(origin: string): Electron.Session {
   ) => {
     const frame = details.frame;
     if (frame && !frame.parent && frameUrl?.origin === origin) return true;
+    // Dedicated Web Workers (PDF.js worker & same-origin PDF fetches) have no frame.
+    if (!frame) {
+      const refOrigin = details.referrer ? URL.parse(details.referrer)?.origin : null;
+      if (!refOrigin || refOrigin === origin) {
+        return (
+          details.method === "GET" &&
+          (url.pathname === "/pdf.worker.min.mjs" || url.pathname === "/api/spaces/pdf")
+        );
+      }
+    }
     return (
       details.method === "GET" &&
       url.pathname === "/api/spaces/pdf" &&

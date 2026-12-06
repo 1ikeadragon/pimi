@@ -9295,6 +9295,8 @@ export class Session {
         return this.handleRemoveQueuedAgentMessageRequest(msg);
       case "send_queued_agent_message_now_request":
         return this.handleSendQueuedAgentMessageNowRequest(msg);
+      case "reorder_queued_agent_messages_request":
+        return this.handleReorderQueuedAgentMessagesRequest(msg);
       default:
         return undefined;
     }
@@ -9438,6 +9440,36 @@ export class Session {
         requestId: msg.requestId,
         agentId,
         removed: Boolean(removed),
+        error: null,
+      },
+    });
+  }
+
+  private async handleReorderQueuedAgentMessagesRequest(
+    msg: Extract<SessionInboundMessage, { type: "reorder_queued_agent_messages_request" }>,
+  ): Promise<void> {
+    const resolved = await this.resolveAgentIdentifier(msg.agentId);
+    if (!resolved.ok) {
+      this.emit({
+        type: "reorder_queued_agent_messages_response",
+        payload: {
+          requestId: msg.requestId,
+          agentId: msg.agentId,
+          queuedMessages: [],
+          error: resolved.error,
+        },
+      });
+      return;
+    }
+
+    const agentId = resolved.agentId;
+    const queuedMessages = this.agentManager.reorderQueuedMessages(agentId, msg.messageIds);
+    this.emit({
+      type: "reorder_queued_agent_messages_response",
+      payload: {
+        requestId: msg.requestId,
+        agentId,
+        queuedMessages,
         error: null,
       },
     });

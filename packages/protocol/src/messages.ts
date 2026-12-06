@@ -1988,6 +1988,13 @@ export const SendQueuedAgentMessageNowRequestSchema = z.object({
   activeTurnBehavior: ActiveTurnBehaviorSchema.optional(),
 });
 
+export const ReorderQueuedAgentMessagesRequestSchema = z.object({
+  type: z.literal("reorder_queued_agent_messages_request"),
+  requestId: z.string(),
+  agentId: z.string(),
+  messageIds: z.array(z.string().min(1)),
+});
+
 export const WaitForFinishRequestSchema = z.object({
   type: z.literal("wait_for_finish_request"),
   requestId: z.string(),
@@ -4406,6 +4413,7 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   QueueAgentMessageRequestSchema,
   RemoveQueuedAgentMessageRequestSchema,
   SendQueuedAgentMessageNowRequestSchema,
+  ReorderQueuedAgentMessagesRequestSchema,
   WaitForFinishRequestSchema,
   DaemonGetStatusRequestSchema,
   DaemonGetPairingOfferRequestSchema,
@@ -6129,6 +6137,16 @@ export const SendQueuedAgentMessageNowResponseMessageSchema = z.object({
     requestId: z.string(),
     agentId: z.string(),
     status: z.enum(["submitted", "missing", "failed"]),
+    error: z.string().nullable(),
+  }),
+});
+
+export const ReorderQueuedAgentMessagesResponseMessageSchema = z.object({
+  type: z.literal("reorder_queued_agent_messages_response"),
+  payload: z.object({
+    requestId: z.string(),
+    agentId: z.string(),
+    queuedMessages: z.array(QueuedAgentMessageSchema),
     error: z.string().nullable(),
   }),
 });
@@ -8860,6 +8878,7 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   QueueAgentMessageResponseMessageSchema,
   RemoveQueuedAgentMessageResponseMessageSchema,
   SendQueuedAgentMessageNowResponseMessageSchema,
+  ReorderQueuedAgentMessagesResponseMessageSchema,
   SetVoiceModeResponseMessageSchema,
   DaemonGetStatusResponseSchema,
   DaemonGetPairingOfferResponseSchema,
@@ -9221,6 +9240,9 @@ export type RemoveQueuedAgentMessageResponseMessage = z.infer<
 export type SendQueuedAgentMessageNowResponseMessage = z.infer<
   typeof SendQueuedAgentMessageNowResponseMessageSchema
 >;
+export type ReorderQueuedAgentMessagesResponseMessage = z.infer<
+  typeof ReorderQueuedAgentMessagesResponseMessageSchema
+>;
 export type SetVoiceModeResponseMessage = z.infer<typeof SetVoiceModeResponseMessageSchema>;
 export type SetAgentModeResponseMessage = z.infer<typeof SetAgentModeResponseMessageSchema>;
 export type SetAgentModelResponseMessage = z.infer<typeof SetAgentModelResponseMessageSchema>;
@@ -9381,6 +9403,9 @@ export type QueueAgentMessageRequest = z.infer<typeof QueueAgentMessageRequestSc
 export type RemoveQueuedAgentMessageRequest = z.infer<typeof RemoveQueuedAgentMessageRequestSchema>;
 export type SendQueuedAgentMessageNowRequest = z.infer<
   typeof SendQueuedAgentMessageNowRequestSchema
+>;
+export type ReorderQueuedAgentMessagesRequest = z.infer<
+  typeof ReorderQueuedAgentMessagesRequestSchema
 >;
 export type WaitForFinishRequest = z.infer<typeof WaitForFinishRequestSchema>;
 export type DictationStreamStartMessage = z.infer<typeof DictationStreamStartMessageSchema>;

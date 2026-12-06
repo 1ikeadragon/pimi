@@ -865,7 +865,7 @@ body:has(#spaces:not([hidden])) {
   cursor: nwse-resize !important;
 }
 
-/* ---- UNMS Research-inspired Library, Book Cards, Paper Reader & Indent View ---- */
+/* ---- Editorial Library, Book Cards, Paper Reader & Reader View ---- */
 
 :root {
   --research-serif:
@@ -1052,7 +1052,7 @@ body:has(#spaces:not([hidden])) {
   background: #2f8a42;
 }
 
-/* UNMS Category Dot Palette */
+/* Category Dot Palette */
 .spaces-cat-dot {
   width: 7px;
   height: 7px;
@@ -1084,7 +1084,7 @@ body:has(#spaces:not([hidden])) {
   background: #b87358;
 }
 
-/* ---- Library Layout (Warm, serene, UNMS Research proportions) ---- */
+/* ---- Library Layout ---- */
 .spaces-library {
   position: absolute;
   inset: 58px 0 0 0;
@@ -1747,7 +1747,7 @@ body:has(#spaces:not([hidden])) {
   font-size: 15.5px;
 }
 
-/* UNMS-style Companion Notes & Tags Drawer (pale slate-blue light / warm dark) */
+/* Companion Notes & Tags Drawer */
 .spaces-notes-drawer {
   display: flex;
   flex-direction: column;

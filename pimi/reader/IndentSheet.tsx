@@ -1,8 +1,10 @@
 // Pimi. PolyForm-Noncommercial-1.0.0.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type * as pdfjsLib from "pdfjs-dist";
 import { Eye, IndentIncrease } from "lucide-react";
 import * as Tooltip from "@radix-ui/react-tooltip";
 import { REFERENCE_PATTERN } from "../public/spaces-scannable.js";
+import { InlinePdfFigure } from "./PdfCanvasViewer.js";
 
 export interface ParsedLine {
   text: string;
@@ -13,6 +15,7 @@ export interface ParsedLine {
 
 export interface ParsedBlock {
   pageNumber?: number | null;
+  figureLabel?: string | null;
   lines: ParsedLine[];
 }
 
@@ -34,16 +37,18 @@ interface IndentSheetProps {
   parsed: ParsedPaper;
   loading: boolean;
   truncated?: boolean;
+  pdfDoc?: pdfjsLib.PDFDocumentProxy | null;
   focusMode: boolean;
   foldClauses: boolean;
   fontScale: number;
   paperTint: string;
-  activeSectionTitle?: string;
   jumpRequest: { sectionId?: string; page?: number; nonce: number } | null;
+  portalContainer?: HTMLElement;
   onToggleFocus: () => void;
   onToggleFold: () => void;
   onChangeScale: (delta: number) => void;
   onChangeTint: (tint: string) => void;
+  onInspectOriginalPage?: (pageNumber: number) => void;
   onActiveSectionChange?: (sectionId: string, pageNumber?: number | null) => void;
   onScrollProgress?: (ratio: number) => void;
 }
@@ -78,10 +83,11 @@ interface TintDotProps {
   id: string;
   label: string;
   active: boolean;
+  portalContainer?: HTMLElement;
   onSelect: (id: string) => void;
 }
 
-function TintDot({ id, label, active, onSelect }: TintDotProps) {
+function TintDot({ id, label, active, portalContainer, onSelect }: TintDotProps) {
   const handleClick = useCallback(() => onSelect(id), [id, onSelect]);
   return (
     <Tooltip.Root>
@@ -94,7 +100,7 @@ function TintDot({ id, label, active, onSelect }: TintDotProps) {
           onClick={handleClick}
         />
       </Tooltip.Trigger>
-      <Tooltip.Portal>
+      <Tooltip.Portal container={portalContainer}>
         <Tooltip.Content className="pr-tooltip" sideOffset={6}>
           {label}
         </Tooltip.Content>
@@ -107,23 +113,28 @@ interface EditorialParaProps {
   paraKey: string;
   lines: ParsedLine[];
   pageAnchor?: number;
+  isCaption?: boolean;
   focused: boolean;
   onFocusPara: (key: string) => void;
 }
 
-function EditorialPara({ paraKey, lines, pageAnchor, focused, onFocusPara }: EditorialParaProps) {
+function EditorialPara({
+  paraKey,
+  lines,
+  pageAnchor,
+  isCaption,
+  focused,
+  onFocusPara,
+}: EditorialParaProps) {
   const handleClick = useCallback(() => onFocusPara(paraKey), [paraKey, onFocusPara]);
   const keyedLines = useMemo(
     () => lines.map((line, n) => ({ line, key: `${paraKey}-l${n}-${line.role}` })),
     [lines, paraKey],
   );
+  const paraClass =
+    "indent-para" + (focused ? " is-focused" : "") + (isCaption ? " indent-para-caption" : "");
   return (
-    <div
-      className={focused ? "indent-para is-focused" : "indent-para"}
-      data-page-anchor={pageAnchor}
-      tabIndex={0}
-      onClick={handleClick}
-    >
+    <div className={paraClass} data-page-anchor={pageAnchor} tabIndex={0} onClick={handleClick}>
       {keyedLines.map(({ line, key }) => (
         <p
           key={key}
@@ -143,16 +154,18 @@ export function IndentSheet({
   parsed,
   loading,
   truncated,
+  pdfDoc,
   focusMode,
   foldClauses,
   fontScale,
   paperTint,
-  activeSectionTitle,
   jumpRequest,
+  portalContainer,
   onToggleFocus,
   onToggleFold,
   onChangeScale,
   onChangeTint,
+  onInspectOriginalPage,
   onActiveSectionChange,
   onScrollProgress,
 }: IndentSheetProps) {
@@ -209,6 +222,7 @@ export function IndentSheet({
 
   const renderedSections = useMemo(() => {
     let lastPage: number | null = null;
+    const shownFigurePages = new Set<number>();
     return parsed.sections.map((sec) => {
       const blocks = sec.blocks.map((blk, bIdx) => {
         const showPageBreak =
@@ -219,7 +233,12 @@ export function IndentSheet({
         const pageAnchor =
           blk.pageNumber && blk.pageNumber !== lastPage ? blk.pageNumber : undefined;
         if (blk.pageNumber) lastPage = blk.pageNumber;
-        return { blk, bIdx, showPageBreak, pageAnchor };
+        let showInlineFigure = false;
+        if (blk.figureLabel && blk.pageNumber && !shownFigurePages.has(blk.pageNumber)) {
+          shownFigurePages.add(blk.pageNumber);
+          showInlineFigure = true;
+        }
+        return { blk, bIdx, showPageBreak, pageAnchor, showInlineFigure };
       });
       return { sec, blocks };
     });
@@ -227,7 +246,7 @@ export function IndentSheet({
 
   let bodyNode: React.ReactNode;
   if (loading) {
-    bodyNode = <div className="pr-sheet-status">Preparing reading sheet…</div>;
+    bodyNode = <div className="pr-sheet-status">Preparing reader…</div>;
   } else if (!parsed.sentenceCount) {
     bodyNode = (
       <div className="pr-sheet-status">
@@ -254,7 +273,7 @@ export function IndentSheet({
                 ) : null}
               </h3>
             )}
-            {blocks.map(({ blk, bIdx, showPageBreak, pageAnchor }) => {
+            {blocks.map(({ blk, bIdx, showPageBreak, pageAnchor, showInlineFigure }) => {
               const paraKey = `${sec.id}-${bIdx}`;
               return (
                 <React.Fragment key={paraKey}>
@@ -263,10 +282,19 @@ export function IndentSheet({
                       Page {blk.pageNumber}
                     </div>
                   )}
+                  {showInlineFigure && pdfDoc && blk.pageNumber && blk.figureLabel ? (
+                    <InlinePdfFigure
+                      pdfDoc={pdfDoc}
+                      pageNumber={blk.pageNumber}
+                      label={blk.figureLabel}
+                      onInspectPage={onInspectOriginalPage}
+                    />
+                  ) : null}
                   <EditorialPara
                     paraKey={paraKey}
                     lines={blk.lines}
                     pageAnchor={!showPageBreak ? pageAnchor : undefined}
+                    isCaption={Boolean(blk.figureLabel)}
                     focused={focusedParaKey === paraKey}
                     onFocusPara={setFocusedParaKey}
                   />
@@ -290,106 +318,103 @@ export function IndentSheet({
       data-tint={paperTint}
       style={shellStyle}
     >
-      <div className="pr-pane-bar">
-        <span className="pr-pane-meta pr-pane-crumb" title={activeSectionTitle || "Indent view"}>
-          {activeSectionTitle || "Indent"}
-        </span>
-        <div className="pr-pane-controls">
-          <div className="pr-tints" role="group" aria-label="Reading surface tint">
-            {PAPER_TINTS.map((tint) => (
-              <TintDot
-                key={tint.id}
-                id={tint.id}
-                label={tint.label}
-                active={paperTint === tint.id}
-                onSelect={onChangeTint}
-              />
-            ))}
-          </div>
-
-          <span className="pr-bar-divider" aria-hidden="true" />
-
-          <Tooltip.Root>
-            <Tooltip.Trigger asChild>
-              <button
-                type="button"
-                className="pr-chip-toggle"
-                data-action="fold"
-                aria-pressed={foldClauses}
-                onClick={onToggleFold}
-              >
-                <IndentIncrease size={13.5} strokeWidth={1.75} />
-                <span>Indent</span>
-              </button>
-            </Tooltip.Trigger>
-            <Tooltip.Portal>
-              <Tooltip.Content className="pr-tooltip" sideOffset={6}>
-                Indent conditional &amp; contrast clauses (100% verbatim text)
-              </Tooltip.Content>
-            </Tooltip.Portal>
-          </Tooltip.Root>
-
-          <Tooltip.Root>
-            <Tooltip.Trigger asChild>
-              <button
-                type="button"
-                className="pr-chip-toggle"
-                data-action="focus"
-                aria-pressed={focusMode}
-                onClick={onToggleFocus}
-              >
-                <Eye size={13.5} strokeWidth={1.75} />
-                <span>Focus</span>
-              </button>
-            </Tooltip.Trigger>
-            <Tooltip.Portal>
-              <Tooltip.Content className="pr-tooltip" sideOffset={6}>
-                Softly dim surrounding paragraphs while reading
-              </Tooltip.Content>
-            </Tooltip.Portal>
-          </Tooltip.Root>
-
-          <span className="pr-bar-divider" aria-hidden="true" />
-
-          <Tooltip.Root>
-            <Tooltip.Trigger asChild>
-              <button
-                type="button"
-                className="pr-size-btn"
-                aria-label="Smaller text"
-                onClick={handleSmaller}
-              >
-                A−
-              </button>
-            </Tooltip.Trigger>
-            <Tooltip.Portal>
-              <Tooltip.Content className="pr-tooltip" sideOffset={6}>
-                Smaller text
-              </Tooltip.Content>
-            </Tooltip.Portal>
-          </Tooltip.Root>
-
-          <Tooltip.Root>
-            <Tooltip.Trigger asChild>
-              <button
-                type="button"
-                className="pr-size-btn"
-                aria-label="Larger text"
-                onClick={handleLarger}
-              >
-                A+
-              </button>
-            </Tooltip.Trigger>
-            <Tooltip.Portal>
-              <Tooltip.Content className="pr-tooltip" sideOffset={6}>
-                Larger text
-              </Tooltip.Content>
-            </Tooltip.Portal>
-          </Tooltip.Root>
-        </div>
-      </div>
-
       {bodyNode}
+
+      {/* Floating minimal bottom HUD pill — zero stacked second top bar */}
+      <div className="pr-floating-hud">
+        <div className="pr-tints" role="group" aria-label="Reading surface tint">
+          {PAPER_TINTS.map((tint) => (
+            <TintDot
+              key={tint.id}
+              id={tint.id}
+              label={tint.label}
+              active={paperTint === tint.id}
+              portalContainer={portalContainer}
+              onSelect={onChangeTint}
+            />
+          ))}
+        </div>
+
+        <span className="pr-bar-divider" aria-hidden="true" />
+
+        <Tooltip.Root>
+          <Tooltip.Trigger asChild>
+            <button
+              type="button"
+              className="pr-chip-toggle"
+              data-action="fold"
+              aria-pressed={foldClauses}
+              onClick={onToggleFold}
+            >
+              <IndentIncrease size={13.5} strokeWidth={1.75} />
+              <span>Clauses</span>
+            </button>
+          </Tooltip.Trigger>
+          <Tooltip.Portal container={portalContainer}>
+            <Tooltip.Content className="pr-tooltip" sideOffset={8}>
+              Indent conditional &amp; contrast clauses (verbatim text)
+            </Tooltip.Content>
+          </Tooltip.Portal>
+        </Tooltip.Root>
+
+        <Tooltip.Root>
+          <Tooltip.Trigger asChild>
+            <button
+              type="button"
+              className="pr-chip-toggle"
+              data-action="focus"
+              aria-pressed={focusMode}
+              onClick={onToggleFocus}
+            >
+              <Eye size={13.5} strokeWidth={1.75} />
+              <span>Focus</span>
+            </button>
+          </Tooltip.Trigger>
+          <Tooltip.Portal container={portalContainer}>
+            <Tooltip.Content className="pr-tooltip" sideOffset={8}>
+              Softly dim surrounding paragraphs while reading
+            </Tooltip.Content>
+          </Tooltip.Portal>
+        </Tooltip.Root>
+
+        <span className="pr-bar-divider" aria-hidden="true" />
+
+        <Tooltip.Root>
+          <Tooltip.Trigger asChild>
+            <button
+              type="button"
+              className="pr-size-btn"
+              aria-label="Smaller text"
+              onClick={handleSmaller}
+            >
+              A−
+            </button>
+          </Tooltip.Trigger>
+          <Tooltip.Portal container={portalContainer}>
+            <Tooltip.Content className="pr-tooltip" sideOffset={8}>
+              Smaller text
+            </Tooltip.Content>
+          </Tooltip.Portal>
+        </Tooltip.Root>
+
+        <Tooltip.Root>
+          <Tooltip.Trigger asChild>
+            <button
+              type="button"
+              className="pr-size-btn"
+              aria-label="Larger text"
+              onClick={handleLarger}
+            >
+              A+
+            </button>
+          </Tooltip.Trigger>
+          <Tooltip.Portal container={portalContainer}>
+            <Tooltip.Content className="pr-tooltip" sideOffset={8}>
+              Larger text
+            </Tooltip.Content>
+          </Tooltip.Portal>
+        </Tooltip.Root>
+      </div>
     </div>
   );
 }

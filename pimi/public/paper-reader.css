@@ -1,22 +1,26 @@
 /* Pimi. PolyForm-Noncommercial-1.0.0. */
 /* Pimi-native Research Paper Reader — Radix UI, Motion, Lucide, PDF.js */
 
+/* First-Class Full-Viewport Paper Reader (100% reading real estate, zero modal box) */
 .spaces-dialog.spaces-dialog-react {
+  position: fixed;
+  inset: 0;
   padding: 0;
-  width: min(1480px, calc(100vw - 28px));
-  height: min(94vh, 980px);
-  max-height: calc(100vh - 24px);
-  border: 1px solid var(--line);
-  border-radius: var(--panel-radius);
+  margin: 0;
+  width: 100vw;
+  max-width: 100vw;
+  height: 100dvh;
+  max-height: 100dvh;
+  border: 0;
+  border-radius: 0;
   background: var(--canvas);
   color: var(--text);
-  box-shadow: var(--shadow);
+  box-shadow: none;
   overflow: hidden;
 }
 
 .spaces-dialog.spaces-dialog-react::backdrop {
-  background: light-dark(rgb(15 15 20 / 0.34), rgb(0 0 0 / 0.62));
-  backdrop-filter: blur(6px);
+  background: var(--background);
 }
 
 .spaces-dialog.spaces-dialog-react #spaces-card-form {
@@ -64,13 +68,13 @@
   opacity: 0.72;
 }
 
-/* Unified Pimi-Native Top Bar */
+/* Unified Pimi-Native Top Bar — compact 50px first-class view chrome */
 .pr-topbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  padding: 12px 16px;
+  gap: 14px;
+  padding: 9px 14px;
   border-bottom: 1px solid var(--line);
   background: var(--surface);
   flex-shrink: 0;
@@ -79,7 +83,7 @@
 .pr-topbar-left {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex: 1;
   min-width: 0;
 }
@@ -87,31 +91,50 @@
 .pr-topbar-right {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   flex-shrink: 0;
+}
+
+.pr-quick-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-left: 6px;
+  border-left: 1px solid var(--line);
+}
+
+.pr-icon-only-btn {
+  width: 32px;
+  padding: 0;
+  text-decoration: none;
+}
+
+.pr-back-btn {
+  padding: 0 10px 0 8px;
+  color: var(--text);
 }
 
 .pr-title-stack {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 0;
   flex: 1;
   min-width: 0;
 }
 
 .pr-title-input {
   width: 100%;
-  padding: 2px 6px;
+  padding: 1px 6px;
   margin-left: -6px;
   border: 1px solid transparent;
   border-radius: 7px;
   background: transparent;
   color: var(--text);
   font-family: "New York", "Iowan Old Style", Georgia, serif;
-  font-size: 1.15rem;
+  font-size: 1.08rem;
   font-weight: 600;
   letter-spacing: -0.015em;
-  line-height: 1.25;
+  line-height: 1.24;
   outline: none;
   transition:
     border-color 140ms ease,
@@ -127,26 +150,12 @@
   background: var(--canvas);
 }
 
-.pr-meta-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  font-size: 11.5px;
+.pr-meta-text {
+  font-size: 11px;
   color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.pr-meta-ref {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11px;
-  color: var(--muted);
-}
-
-.pr-meta-sep {
-  opacity: 0.45;
 }
 
 /* Header Buttons — exact 32px Pimi control geometry */
@@ -423,7 +432,7 @@
 }
 
 .pr-toc-inner {
-  width: 248px;
+  width: 256px;
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -715,15 +724,36 @@
   color: var(--text);
 }
 
-.pr-zoom-readout {
-  min-width: 38px;
+.pr-icon-btn.is-active {
+  background: var(--selected);
+  border-color: var(--control-line);
+  color: var(--text);
+}
+
+.pr-zoom-readout-btn {
+  min-width: 42px;
+  height: 24px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
   text-align: center;
+  font: inherit;
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
   color: var(--muted);
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
 }
 
-/* PDF.js Canvas Viewer */
+.pr-zoom-readout-btn:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+/* PDF.js Canvas Viewer + Original Focus Spotlight */
 .pr-pdf-shell {
   display: flex;
   flex-direction: column;
@@ -732,11 +762,20 @@
   background: var(--raised);
 }
 
+.pr-pdf-viewport {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
 .pr-pdf-scroll {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 20px 18px 40px;
+  padding: 20px 18px 44px;
 }
 
 .pr-pdf-stack {
@@ -757,6 +796,106 @@
     0 2px 10px light-dark(rgb(0 0 0 / 0.08), rgb(0 0 0 / 0.4)),
     0 0 0 1px light-dark(rgb(0 0 0 / 0.06), rgb(255 255 255 / 0.08));
   overflow: hidden;
+  transition: opacity 200ms ease;
+}
+
+.pr-pdf-page.is-dimmed {
+  opacity: 0.46;
+}
+
+/* Soft feathery reading-lamp spotlight on Original PDF — zero DevTools borders */
+.pr-pdf-focus-lamp {
+  --focus-y: 38%;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+  background: linear-gradient(
+    to bottom,
+    light-dark(rgb(18 18 22 / 0.22), rgb(0 0 0 / 0.56)) 0%,
+    light-dark(rgb(18 18 22 / 0.22), rgb(0 0 0 / 0.56)) calc(var(--focus-y) - 18%),
+    transparent calc(var(--focus-y) - 7%),
+    transparent calc(var(--focus-y) + 7%),
+    light-dark(rgb(18 18 22 / 0.22), rgb(0 0 0 / 0.56)) calc(var(--focus-y) + 18%),
+    light-dark(rgb(18 18 22 / 0.22), rgb(0 0 0 / 0.56)) 100%
+  );
+}
+
+/* Floating minimal bottom HUD pill (shared by Original PDF & Reader) */
+.pr-floating-hud {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--control-line);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--canvas) 90%, transparent);
+  backdrop-filter: blur(14px);
+  box-shadow: var(--shadow);
+}
+
+.pr-hud-page {
+  padding: 0 4px;
+  font-size: 11.5px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+/* Seamless smart-cropped inline figure inside Reader mode — zero grey box chrome */
+.pr-inline-figure-clean {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 120px;
+  margin: 26px 0 12px;
+  padding: 12px;
+  border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+  border-radius: 10px;
+  background: #ffffff;
+  cursor: pointer;
+  overflow: hidden;
+  transition:
+    transform 150ms ease,
+    box-shadow 150ms ease;
+}
+
+.pr-inline-figure-clean:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow);
+}
+
+.pr-inline-figure-clean .pr-pdf-canvas {
+  max-width: 100%;
+  height: auto !important;
+}
+
+.pr-inline-figure-skeleton {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.pr-indent-shell {
+  position: relative;
+}
+
+.pr-indent-shell .indent-para-caption .indent-line {
+  font-size: calc(13.5px * var(--indent-scale));
+  line-height: 1.55;
+  color: var(--sheet-muted);
 }
 
 .pr-pdf-canvas {
@@ -1063,7 +1202,7 @@
 }
 
 .pr-notes-inner {
-  width: 296px;
+  width: 300px;
   height: 100%;
   display: flex;
   flex-direction: column;

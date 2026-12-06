@@ -1,10 +1,27 @@
 // Pimi. PolyForm-Noncommercial-1.0.0.
 import { execFile } from "node:child_process";
+import { access } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import { inflateSync } from "node:zlib";
 
 const execFileAsync = promisify(execFile);
+
+const EXTRA_BIN_DIRS = ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin", "/usr/bin"];
+
+async function resolveBinary(name: string): Promise<string> {
+  const pathDirs = (process.env.PATH ?? "").split(path.delimiter).filter(Boolean);
+  for (const dir of [...pathDirs, ...EXTRA_BIN_DIRS]) {
+    const candidate = path.join(dir, name);
+    try {
+      await access(candidate);
+      return candidate;
+    } catch {
+      // Try next candidate directory.
+    }
+  }
+  return name;
+}
 
 const EXTRACT_TIMEOUT_MS = 25_000;
 const MAX_PDF_TEXT_CHARS = 360_000;
@@ -82,12 +99,16 @@ async function extractWithPoppler(
   filePath: string,
 ): Promise<{ title: string | null; pageCount: number; pages: string[] } | null> {
   try {
+    const [pdftotextBin, pdfinfoBin] = await Promise.all([
+      resolveBinary("pdftotext"),
+      resolveBinary("pdfinfo"),
+    ]);
     const [textResult, infoResult] = await Promise.all([
-      execFileAsync("pdftotext", ["-q", "-enc", "UTF-8", filePath, "-"], {
+      execFileAsync(pdftotextBin, ["-q", "-enc", "UTF-8", filePath, "-"], {
         timeout: EXTRACT_TIMEOUT_MS,
         maxBuffer: 16 * 1024 * 1024,
       }),
-      execFileAsync("pdfinfo", [filePath], {
+      execFileAsync(pdfinfoBin, [filePath], {
         timeout: 4_000,
         maxBuffer: 1024 * 1024,
       }).catch(() => null),
@@ -146,7 +167,8 @@ async function extractWithPython(
   filePath: string,
 ): Promise<{ title: string | null; pageCount: number; pages: string[] } | null> {
   try {
-    const { stdout } = await execFileAsync("python3", ["-c", PYTHON_PDF_SCRIPT, filePath], {
+    const pythonBin = await resolveBinary("python3");
+    const { stdout } = await execFileAsync(pythonBin, ["-c", PYTHON_PDF_SCRIPT, filePath], {
       timeout: EXTRACT_TIMEOUT_MS,
       maxBuffer: 16 * 1024 * 1024,
     });

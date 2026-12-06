@@ -14,8 +14,6 @@ import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import {
   AccessibilityInfo,
   View,
-  Pressable,
-  ScrollView,
   Text,
   StyleSheet as RNStyleSheet,
   type PressableStateCallbackType,
@@ -58,10 +56,7 @@ import { usePointerCapabilities } from "@/hooks/pointer-capabilities";
 import { useSuggestedPromptIsGhost } from "@/prompts/use-next-prompt";
 import { useShallow } from "zustand/shallow";
 import {
-  ArrowUp,
-  X,
   Square,
-  Pencil,
   AudioLines,
   CircleDot,
   FileText,
@@ -109,6 +104,7 @@ import {
   queueComposerMessage,
   removeComposerAttachmentAtIndex,
   removeQueuedComposerMessage,
+  reorderQueuedComposerMessages,
   sendQueuedComposerMessageNow,
   toggleForgeAttachmentFromPicker,
   uploadFileAttachments,
@@ -116,6 +112,7 @@ import {
   type QueueWriter,
   type QueuedComposerMessage,
 } from "@/composer/actions";
+import { QueuedMessagesTray } from "@/composer/queued-messages-tray";
 import { useVoiceOptional } from "@/contexts/voice-context";
 import { useToast } from "@/contexts/toast-context";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -195,7 +192,6 @@ import {
   stripChips,
   lowestFreeSlot,
   reconcileAfterAttachmentsChange,
-  chipPreviewText,
 } from "@/composer/chips/model";
 import type { ComposerEditorChips } from "@/components/ui/chip-text-editor/types";
 import { generateMessageId as generateAnnotationId } from "@/types/stream";
@@ -535,55 +531,6 @@ function renderAttachmentTray(args: RenderAttachmentTrayArgs): ReactElement | nu
   );
 }
 
-interface RenderQueueTrackArgs {
-  queuedMessages: readonly QueuedMessage[];
-  handleEditQueuedMessage: (id: string) => void;
-  handleSendQueuedNow: (id: string) => Promise<void>;
-  editLabel: string;
-  sendNowLabel: string;
-  removeLabel?: string;
-  remove?: (id: string) => void;
-  heading?: string;
-  glyph?: ToolbarGlyph;
-}
-
-function renderQueueTrack(args: RenderQueueTrackArgs): ReactElement | null {
-  const {
-    queuedMessages,
-    handleEditQueuedMessage,
-    handleSendQueuedNow,
-    editLabel,
-    sendNowLabel,
-    removeLabel,
-    remove,
-    heading,
-    glyph,
-  } = args;
-  if (queuedMessages.length === 0) return null;
-  const rows = queuedMessages.map((item) => (
-    <QueuedMessageRow
-      key={item.id}
-      item={item}
-      onEdit={handleEditQueuedMessage}
-      onSendNow={handleSendQueuedNow}
-      editLabel={editLabel}
-      sendNowLabel={sendNowLabel}
-      onRemove={remove}
-      removeLabel={removeLabel}
-      glyph={glyph}
-    />
-  ));
-  if (!heading) return <View style={styles.queueTrack}>{rows}</View>;
-  return (
-    <View style={styles.compactQueue}>
-      <Text style={styles.queueHeading}>{heading}</Text>
-      <ScrollView style={styles.compactQueueScroll} contentContainerStyle={styles.compactQueueRows}>
-        {rows}
-      </ScrollView>
-    </View>
-  );
-}
-
 interface RenderComposerAttachmentPillArgs {
   serverId: string;
   pluginComposer: ComposerController;
@@ -868,145 +815,6 @@ function resolveMessageInputPassthroughAction(
     default:
       return null;
   }
-}
-
-interface QueuedMessageRowProps {
-  item: QueuedMessage;
-  onEdit: (id: string) => void;
-  onSendNow: (id: string) => void;
-  editLabel: string;
-  sendNowLabel: string;
-  onRemove?: (id: string) => void;
-  removeLabel?: string;
-  glyph?: ToolbarGlyph;
-}
-
-function compactQueueActionStyle({
-  hovered,
-  pressed,
-}: PressableStateCallbackType & { hovered?: boolean }) {
-  return [
-    styles.compactQueueActionButton,
-    (hovered || pressed) && styles.compactQueueActionHovered,
-  ];
-}
-
-function QueueActionButton({
-  icon: Icon,
-  label,
-  onPress,
-  glyph,
-  emphasized,
-}: {
-  icon: typeof ThemedPencil;
-  label: string;
-  onPress: () => void;
-  glyph?: ToolbarGlyph;
-  emphasized?: boolean;
-}) {
-  if (!glyph) {
-    return (
-      <Pressable
-        onPress={onPress}
-        style={[styles.queueActionButton, emphasized && styles.queueSendButton]}
-        accessibilityLabel={label}
-        accessibilityRole="button"
-      >
-        <Icon
-          size={ICON_SIZE.sm}
-          uniProps={emphasized ? iconAccentForegroundMapping : iconForegroundMapping}
-        />
-      </Pressable>
-    );
-  }
-  return (
-    <Tooltip delayDuration={0} enabledOnDesktop enabledOnMobile={false}>
-      <TooltipTrigger
-        onPress={onPress}
-        accessibilityLabel={label}
-        accessibilityRole="button"
-        style={compactQueueActionStyle}
-      >
-        {({ hovered }) => (
-          <Icon
-            size={glyph.size}
-            strokeWidth={glyph.strokeWidth}
-            uniProps={
-              toolbarGlyphTone(glyph, Boolean(hovered)) === "foreground"
-                ? iconForegroundMapping
-                : iconForegroundMutedMapping
-            }
-          />
-        )}
-      </TooltipTrigger>
-      <TooltipContent side="top" align="center" offset={8}>
-        <Text style={styles.tooltipText}>{label}</Text>
-      </TooltipContent>
-    </Tooltip>
-  );
-}
-
-function queuedMessageDisplayText(item: QueuedMessage): string {
-  const preview = chipPreviewText(item.text, annotationsOf(item.attachments));
-  if (preview) return preview;
-  const imageCount = item.sentImages?.length ?? 0;
-  if (imageCount === 1) return "Image";
-  if (imageCount > 1) return `${imageCount} images`;
-  const attachmentCount = item.attachments.length;
-  if (attachmentCount === 1) return "Attachment";
-  if (attachmentCount > 1) return `${attachmentCount} attachments`;
-  return "";
-}
-
-function QueuedMessageRow({
-  item,
-  onEdit,
-  onSendNow,
-  editLabel,
-  sendNowLabel,
-  onRemove,
-  removeLabel,
-  glyph,
-}: QueuedMessageRowProps) {
-  const handleEdit = useCallback(() => {
-    onEdit(item.id);
-  }, [onEdit, item.id]);
-  const handleSendNow = useCallback(() => {
-    onSendNow(item.id);
-  }, [onSendNow, item.id]);
-  const handleRemove = useCallback(() => {
-    onRemove?.(item.id);
-  }, [onRemove, item.id]);
-  return (
-    <View style={[styles.queueItem, glyph ? styles.compactQueueItem : null]}>
-      <Text style={styles.queueText} numberOfLines={2} ellipsizeMode="tail">
-        {queuedMessageDisplayText(item)}
-      </Text>
-      <View style={[styles.queueActions, glyph ? styles.compactQueueActions : null]}>
-        <QueueActionButton
-          icon={ThemedPencil}
-          onPress={handleEdit}
-          label={editLabel}
-          glyph={glyph}
-        />
-        <QueueActionButton
-          icon={ThemedArrowUp}
-          onPress={handleSendNow}
-          label={sendNowLabel}
-          glyph={glyph}
-          emphasized
-        />
-        {onRemove && removeLabel ? (
-          <QueueActionButton
-            icon={ThemedX}
-            onPress={handleRemove}
-            label={removeLabel}
-            glyph={glyph}
-          />
-        ) : null}
-      </View>
-    </View>
-  );
 }
 
 interface ImageAttachmentPillProps {
@@ -2663,6 +2471,41 @@ function ComposerContentImpl({
     [agentId, client, queueWriter],
   );
 
+  const handleReorderQueuedMessages = useCallback(
+    (orderedIds: string[]) => {
+      const result = reorderQueuedComposerMessages({
+        agentId,
+        orderedIds,
+        queue: queueWriter,
+      });
+      if (!result.changed || !client) return;
+      void client.reorderQueuedAgentMessages(agentId, result.nextIds).catch(() => {
+        reorderQueuedComposerMessages({
+          agentId,
+          orderedIds: result.previousIds,
+          queue: queueWriter,
+        });
+      });
+    },
+    [agentId, client, queueWriter],
+  );
+
+  const handleMoveQueuedMessage = useCallback(
+    (id: string, direction: "up" | "down") => {
+      const current = queueWriter.read(agentId);
+      const index = current.findIndex((entry) => entry.id === id);
+      if (index < 0) return;
+      const targetIndex = direction === "up" ? index - 1 : index + 1;
+      if (targetIndex < 0 || targetIndex >= current.length) return;
+      const nextIds = current.map((entry) => entry.id);
+      const [moved] = nextIds.splice(index, 1);
+      if (!moved) return;
+      nextIds.splice(targetIndex, 0, moved);
+      handleReorderQueuedMessages(nextIds);
+    },
+    [agentId, handleReorderQueuedMessages, queueWriter],
+  );
+
   const handleSendQueuedNow = useCallback(
     async (id: string) => {
       if (!sendAgentMessageRef.current && !onSubmitMessageRef.current) return;
@@ -3206,25 +3049,33 @@ function ComposerContentImpl({
   );
 
   const queueList = useMemo(
-    () =>
-      renderQueueTrack({
-        queuedMessages,
-        handleEditQueuedMessage,
-        handleSendQueuedNow,
-        editLabel: t("composer.attachments.editQueuedMessage"),
-        sendNowLabel: t(
+    () => (
+      <QueuedMessagesTray
+        queuedMessages={queuedMessages}
+        onEdit={handleEditQueuedMessage}
+        onSendNow={handleSendQueuedNow}
+        onMove={handleMoveQueuedMessage}
+        onReorder={handleReorderQueuedMessages}
+        onRemove={handleRemoveQueuedMessage}
+        editLabel={t("composer.attachments.editQueuedMessage")}
+        sendNowLabel={t(
           isAgentRunning
             ? "composer.attachments.steerQueuedMessageNow"
             : "composer.attachments.sendQueuedMessageNow",
-        ),
-        heading: showPimiQueueControls ? t("composer.input.queued") : undefined,
-        remove: handleRemoveQueuedMessage,
-        removeLabel: t("composer.attachments.removeQueuedMessage"),
-        glyph: showPimiQueueControls ? toolbarGlyph : undefined,
-      }),
+        )}
+        moveUpLabel={t("composer.attachments.moveQueuedMessageUp")}
+        moveDownLabel={t("composer.attachments.moveQueuedMessageDown")}
+        dragLabel={t("composer.attachments.dragToReorderQueuedMessage")}
+        removeLabel={t("composer.attachments.removeQueuedMessage")}
+        heading={showPimiQueueControls ? t("composer.input.queued") : undefined}
+        glyph={showPimiQueueControls ? toolbarGlyph : undefined}
+      />
+    ),
     [
       handleEditQueuedMessage,
+      handleMoveQueuedMessage,
       handleRemoveQueuedMessage,
+      handleReorderQueuedMessages,
       handleSendQueuedNow,
       isAgentRunning,
       queuedMessages,
@@ -3640,9 +3491,6 @@ const styles = StyleSheet.create((theme: Theme) => ({
 })) as unknown as Record<string, object>;
 
 const ThemedAttachmentSpinner = withUnistyles(LoadingSpinner);
-const ThemedPencil = withUnistyles(Pencil);
-const ThemedArrowUp = withUnistyles(ArrowUp);
-const ThemedX = withUnistyles(X);
 const ThemedGitPullRequest = withUnistyles(GitPullRequest);
 const ThemedCircleDot = withUnistyles(CircleDot);
 const ThemedAudioLines = withUnistyles(AudioLines);
@@ -3652,7 +3500,6 @@ const ThemedClipboardPaste = withUnistyles(ClipboardPaste);
 const ThemedFileText = withUnistyles(FileText);
 const iconForegroundMapping = (theme: Theme) => ({ color: theme.colors.foreground });
 const iconForegroundMutedMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
-const iconAccentForegroundMapping = (theme: Theme) => ({ color: theme.colors.accentForeground });
 
 function renderForgeAttachmentIcon(icon: string): ReactElement {
   return (

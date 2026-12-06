@@ -171,6 +171,7 @@ export class PimiSpaces {
   private readonly listIO = pLimit(8);
   private readonly previewIO = pLimit(4);
   private readonly previews = new Map<string, Promise<SpaceLinkPreview | null>>();
+  private readonly retriedPdfIds = new Set<string>();
   private readonly previewRetries = new Map<string, number>();
   private readonly searchIndex = new SpacesSearch();
   private readonly cardCache = new Map<string, { mtimeMs: number; card: SpaceCard }>();
@@ -279,10 +280,21 @@ export class PimiSpaces {
 
   private async ensurePdfInfo(file: Extract<ItemFile, { kind: "pdf" }>): Promise<StoredPdfInfo> {
     const existing = await this.readPdfInfo(file.id);
-    if (existing) return existing;
+    if (
+      existing &&
+      (existing.text.length >= 120 ||
+        existing.sizeBytes <= 10_000 ||
+        this.retriedPdfIds.has(file.id))
+    ) {
+      return existing;
+    }
+    if (existing) this.retriedPdfIds.add(file.id);
     const rawBytes = await readFile(file.path);
-    const filename = `${file.id}.pdf`;
+    const filename = existing?.filename || `${file.id}.pdf`;
     const extracted = await extractPdfContent(file.path, rawBytes, filename);
+    if (existing && extracted.text.length <= existing.text.length) {
+      return existing;
+    }
     const info: StoredPdfInfo = {
       filename,
       title: extracted.title,

@@ -3918,6 +3918,17 @@ export class AgentManager {
     return removed;
   }
 
+  reorderQueuedMessages(agentId: string, orderedIds: readonly string[]): QueuedAgentMessage[] {
+    const before = this.queuedMessages.list(agentId);
+    const after = this.queuedMessages.reorder(agentId, orderedIds);
+    const changed =
+      before.length !== after.length || after.some((entry, idx) => entry.id !== before[idx]?.id);
+    if (changed) {
+      this.notifyQueuedMessagesChanged(agentId);
+    }
+    return after;
+  }
+
   claimQueuedMessage(agentId: string, queuedMessageId: string): QueuedAgentMessage | null {
     return this.removeQueuedMessage(agentId, queuedMessageId);
   }

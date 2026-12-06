@@ -11,9 +11,31 @@ export interface QueuedMessageStore {
   list(agentId: string): QueuedAgentMessage[];
   enqueue(agentId: string, message: QueuedAgentMessage): QueuedAgentMessage;
   remove(agentId: string, queuedMessageId: string): QueuedAgentMessage | null;
+  reorder(agentId: string, orderedIds: readonly string[]): QueuedAgentMessage[];
   claimNext(agentId: string): QueuedAgentMessage | null;
   prepend(agentId: string, message: QueuedAgentMessage): void;
   deleteAgent(agentId: string): void;
+}
+
+function computeReorderedQueue(
+  current: readonly QueuedAgentMessage[],
+  orderedIds: readonly string[],
+): QueuedAgentMessage[] {
+  if (current.length <= 1 || orderedIds.length === 0) return [...current];
+  const byId = new Map(current.map((entry) => [entry.id, entry]));
+  const placed = new Set<string>();
+  const reordered: QueuedAgentMessage[] = [];
+  for (const id of orderedIds) {
+    if (placed.has(id)) continue;
+    const match = byId.get(id);
+    if (!match) continue;
+    placed.add(id);
+    reordered.push(match);
+  }
+  for (const entry of current) {
+    if (!placed.has(entry.id)) reordered.push(entry);
+  }
+  return reordered;
 }
 
 export function buildQueuedAgentMessage(input: {
@@ -57,6 +79,13 @@ export class MemoryQueuedMessageStore implements QueuedMessageStore {
     const [removed] = current.splice(index, 1);
     if (current.length === 0) this.queues.delete(agentId);
     return removed ?? null;
+  }
+
+  reorder(agentId: string, orderedIds: readonly string[]): QueuedAgentMessage[] {
+    const current = this.queues.get(agentId) ?? [];
+    const next = computeReorderedQueue(current, orderedIds);
+    if (next.length > 0) this.queues.set(agentId, next);
+    return [...next];
   }
 
   claimNext(agentId: string): QueuedAgentMessage | null {
@@ -154,6 +183,24 @@ export class SqlQueuedMessageStore implements QueuedMessageStore {
         .prepare("DELETE FROM agent_queued_messages WHERE id = ? AND agent_id = ?")
         .run(queuedMessageId, agentId);
       return this.parseRow(row.json, row.id);
+    });
+  }
+
+  reorder(agentId: string, orderedIds: readonly string[]): QueuedAgentMessage[] {
+    return this.database.transaction(() => {
+      const current = this.list(agentId);
+      const next = computeReorderedQueue(current, orderedIds);
+      if (next.length <= 1) return next;
+      const unchanged = next.every((entry, idx) => entry.id === current[idx]?.id);
+      if (unchanged) return next;
+      const stamp = new Date().toISOString();
+      const updateStmt = this.database.db.prepare(
+        "UPDATE agent_queued_messages SET position = ?, updated_at = ? WHERE id = ? AND agent_id = ?",
+      );
+      for (let i = 0; i < next.length; i++) {
+        updateStmt.run(i + 1, stamp, next[i].id, agentId);
+      }
+      return next;
     });
   }
 
