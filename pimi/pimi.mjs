@@ -369,7 +369,10 @@ export function createPimiConnection(settingsSource = {}) {
     taskImport: async (tasks) => (await connect()).daemon.taskImport({ tasks }),
     localServerId: async () => getDaemonHost(await connect()),
     memory: (input) => localData("/api/pimi/memory", "Memory", input),
-    spaces: (input) => localData(PIMI_SPACES_ROUTE, "Spaces", input),
+    spaces: (input) => {
+      const slow = ["add-pdf", "pdf", "paper-text", "auto-tag"].includes(input?.action);
+      return localData(PIMI_SPACES_ROUTE, "Spaces", input, slow ? 45_000 : 10_000);
+    },
     // Allow for provider discovery and startup as well as the classification turn.
     askPimi,
     startVoiceChat,

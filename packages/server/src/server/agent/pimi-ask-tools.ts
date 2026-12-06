@@ -87,6 +87,14 @@ function describeCard(card: SpaceCard) {
   if (card.kind === "note") return { ...base, excerpt: excerpt(card.text) };
   if (card.kind === "image") return base;
   if (card.kind === "drawing") return { ...base, excerpt: excerpt(card.outline) };
+  if (card.kind === "pdf") {
+    return {
+      ...base,
+      title: card.meta?.title || card.title,
+      pageCount: card.pageCount,
+      excerpt: excerpt(card.excerpt),
+    };
+  }
   return {
     ...base,
     url: card.url,
@@ -98,6 +106,7 @@ function cardLabel(card: SpaceCard): string {
   if (card.kind === "note") return excerpt(card.text).slice(0, 80);
   if (card.kind === "image") return "image";
   if (card.kind === "drawing") return "drawing";
+  if (card.kind === "pdf") return (card.meta?.title || card.title || card.filename).slice(0, 80);
   return (card.preview?.title || card.url).slice(0, 80);
 }
 

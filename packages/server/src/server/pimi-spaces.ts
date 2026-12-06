@@ -7,17 +7,48 @@ import { z } from "zod";
 import { parsePimiSpaceUrl, pimiSpaceEmbed } from "@pimi/protocol/pimi-task";
 import { writePrivateFileAtomic } from "./private-files.js";
 import { SpacesSearch } from "./pimi-spaces-search.js";
-import { fetchSpaceLinkPreview, SpaceLinkPreview } from "./pimi-space-link-preview.js";
+import {
+  fetchSpaceLinkPreview,
+  fetchSpaceLinkText,
+  SpaceLinkPreview,
+} from "./pimi-space-link-preview.js";
 import { type DrawingElement, drawingOutline, parseDrawing } from "./pimi-space-drawing.js";
 import { renderDrawingPng } from "./pimi-space-drawing-render.js";
+import { autoTagSpaceCard, extractPdfContent } from "./pimi-space-pdf.js";
 
-const MAX_CARDS = 200;
+const MAX_CARDS = 1000;
 const PREVIEW_TIMEOUT_MS = 4_000;
+const PAPER_TEXT_TIMEOUT_MS = 12_000;
 const PREVIEW_RETRY_MS = 5 * 60_000;
 export const SpaceItemId = z.uuid();
 export const SpaceNote = z.string().max(65536).regex(/\S/, "Enter a note.");
 export const SpaceSearchQuery = z.string().trim().min(1).max(160);
 export const SpaceImageType = z.enum(["image/png", "image/jpeg", "image/webp"]);
+export const SpaceReadingStatus = z.enum(["to-read", "reading", "done"]);
+export type SpaceReadingStatus = z.infer<typeof SpaceReadingStatus>;
+
+export const SpaceTag = z
+  .string()
+  .trim()
+  .min(1)
+  .max(40)
+  .transform((value) => value.toLowerCase());
+
+export const SpaceCardMeta = z.strictObject({
+  title: z.string().max(300).optional(),
+  tags: z.array(SpaceTag).max(20).optional(),
+  readingStatus: SpaceReadingStatus.optional(),
+  note: z.string().max(65536).optional(),
+});
+export type SpaceCardMeta = z.infer<typeof SpaceCardMeta>;
+
+export const SpacesSettings = z.strictObject({
+  autoTag: z.boolean(),
+});
+export type SpacesSettings = z.infer<typeof SpacesSettings>;
+
+const DEFAULT_SPACES_SETTINGS: SpacesSettings = { autoTag: true };
+
 // Where a card sits on the Spaces canvas. The bound keeps a stray drag from storing a number
 // the page can't place.
 const Coordinate = z.number().finite().min(-1_000_000).max(1_000_000);
@@ -33,6 +64,17 @@ export const SpacePlacement = z.strictObject({
 export type SpacePlacement = z.infer<typeof SpacePlacement>;
 const Layout = z.record(z.string(), SpacePlacement);
 type ImageType = z.infer<typeof SpaceImageType>;
+
+const StoredPdfInfo = z.strictObject({
+  filename: z.string().max(300),
+  title: z.string().max(300),
+  pageCount: z.number().int().min(1).max(10_000),
+  sizeBytes: z.number().int().min(1),
+  excerpt: z.string().max(1000),
+  text: z.string().max(400_000),
+  pages: z.array(z.string()).max(250),
+});
+type StoredPdfInfo = z.infer<typeof StoredPdfInfo>;
 
 const imageExtensions = {
   "image/png": "png",
@@ -54,17 +96,36 @@ const textKinds = new Map(
 
 type ItemFile = { id: string; path: string } & (
   | { kind: "image"; mime: ImageType }
+  | { kind: "pdf" }
   | { kind: TextKind }
 );
-export type SpaceCard = { id: string; updatedAt: string } & (
+
+export type SpaceCard = { id: string; updatedAt: string; meta?: SpaceCardMeta } & (
   | { kind: "note"; text: string }
   | { kind: "image"; mime: ImageType }
   | { kind: "link"; url: string; embedUrl: string | null; preview?: SpaceLinkPreview }
   | { kind: "drawing"; elements: DrawingElement[]; outline: string }
+  | {
+      kind: "pdf";
+      filename: string;
+      title: string;
+      pageCount: number;
+      sizeBytes: number;
+      excerpt: string;
+    }
 );
 /** A card as the Spaces canvas lists it; `at` is missing until the card is first placed. */
 export type PlacedSpaceCard = SpaceCard & { at?: SpacePlacement };
 type LinkCard = Extract<SpaceCard, { kind: "link" }>;
+
+export interface SpacePaperTextResult {
+  title: string;
+  text: string;
+  pages?: string[];
+  pageCount?: number;
+  truncated?: boolean;
+  source: "pdf" | "link" | "preview" | "note";
+}
 
 export class SpaceInputError extends Error {
   constructor(
@@ -73,6 +134,35 @@ export class SpaceInputError extends Error {
   ) {
     super(message);
   }
+}
+
+function normalizeTags(tags: readonly string[] | undefined): string[] | undefined {
+  if (!tags) return undefined;
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of tags) {
+    const clean = raw.trim().toLowerCase().slice(0, 40);
+    if (!clean || seen.has(clean)) continue;
+    seen.add(clean);
+    out.push(clean);
+    if (out.length >= 20) break;
+  }
+  return out;
+}
+
+function isEmptyMeta(meta: SpaceCardMeta): boolean {
+  return !meta.title && !meta.note && !meta.readingStatus && (!meta.tags || meta.tags.length === 0);
+}
+
+function cleanMeta(meta: SpaceCardMeta): SpaceCardMeta | undefined {
+  const next: SpaceCardMeta = {};
+  const title = meta.title?.trim();
+  if (title) next.title = title.slice(0, 300);
+  const tags = normalizeTags(meta.tags);
+  if (tags && tags.length > 0) next.tags = tags;
+  if (meta.readingStatus) next.readingStatus = meta.readingStatus;
+  if (meta.note && meta.note.trim().length > 0) next.note = meta.note.slice(0, 65536);
+  return isEmptyMeta(next) ? undefined : next;
 }
 
 export class PimiSpaces {
@@ -85,6 +175,7 @@ export class PimiSpaces {
   private readonly searchIndex = new SpacesSearch();
   private readonly cardCache = new Map<string, { mtimeMs: number; card: SpaceCard }>();
   private listCache: { revision: number; items: PlacedSpaceCard[] } | null = null;
+  private settingsCache: SpacesSettings | null = null;
   private revision = 1;
 
   constructor(pimiHome: string) {
@@ -101,6 +192,110 @@ export class PimiSpaces {
     if (invalidateId) this.cardCache.delete(invalidateId);
   }
 
+  private settingsPath(): string {
+    return path.join(this.root, "settings.json");
+  }
+
+  private metaPath(id: string): string {
+    return path.join(this.root, `${id}.meta.json`);
+  }
+
+  private pdfInfoPath(id: string): string {
+    return path.join(this.root, `${id}.pdf.json`);
+  }
+
+  private previewPath(id: string): string {
+    return path.join(this.root, `${id}.preview.json`);
+  }
+
+  private drawingImagePath(id: string): string {
+    return path.join(this.root, `${id}.drawing.png`);
+  }
+
+  async getSettings(): Promise<SpacesSettings> {
+    if (this.settingsCache) return this.settingsCache;
+    try {
+      const parsed = SpacesSettings.safeParse(
+        JSON.parse(await readFile(this.settingsPath(), "utf8")),
+      );
+      this.settingsCache = parsed.success ? parsed.data : { ...DEFAULT_SPACES_SETTINGS };
+    } catch (error) {
+      if (error instanceof SyntaxError || (error as NodeJS.ErrnoException).code === "ENOENT") {
+        this.settingsCache = { ...DEFAULT_SPACES_SETTINGS };
+      } else {
+        throw error;
+      }
+    }
+    return this.settingsCache;
+  }
+
+  setSettings(patch: Partial<SpacesSettings>): Promise<SpacesSettings> {
+    return this.serialize(async () => {
+      const current = await this.getSettings();
+      const next: SpacesSettings = {
+        autoTag: typeof patch.autoTag === "boolean" ? patch.autoTag : current.autoTag,
+      };
+      await writePrivateFileAtomic(this.settingsPath(), JSON.stringify(next));
+      this.settingsCache = next;
+      this.bumpRevision();
+      return next;
+    });
+  }
+
+  private async readMeta(id: string): Promise<SpaceCardMeta | undefined> {
+    try {
+      const parsed = SpaceCardMeta.safeParse(JSON.parse(await readFile(this.metaPath(id), "utf8")));
+      return parsed.success ? cleanMeta(parsed.data) : undefined;
+    } catch (error) {
+      if (error instanceof SyntaxError || (error as NodeJS.ErrnoException).code === "ENOENT") {
+        return undefined;
+      }
+      throw error;
+    }
+  }
+
+  private async writeMeta(id: string, meta: SpaceCardMeta | undefined): Promise<void> {
+    const cleaned = meta ? cleanMeta(meta) : undefined;
+    if (!cleaned) {
+      await rm(this.metaPath(id), { force: true });
+      return;
+    }
+    await writePrivateFileAtomic(this.metaPath(id), JSON.stringify(cleaned));
+  }
+
+  private async readPdfInfo(id: string): Promise<StoredPdfInfo | null> {
+    try {
+      const parsed = StoredPdfInfo.safeParse(
+        JSON.parse(await readFile(this.pdfInfoPath(id), "utf8")),
+      );
+      return parsed.success ? parsed.data : null;
+    } catch (error) {
+      if (error instanceof SyntaxError || (error as NodeJS.ErrnoException).code === "ENOENT") {
+        return null;
+      }
+      throw error;
+    }
+  }
+
+  private async ensurePdfInfo(file: Extract<ItemFile, { kind: "pdf" }>): Promise<StoredPdfInfo> {
+    const existing = await this.readPdfInfo(file.id);
+    if (existing) return existing;
+    const rawBytes = await readFile(file.path);
+    const filename = `${file.id}.pdf`;
+    const extracted = await extractPdfContent(file.path, rawBytes, filename);
+    const info: StoredPdfInfo = {
+      filename,
+      title: extracted.title,
+      pageCount: extracted.pageCount,
+      sizeBytes: rawBytes.byteLength,
+      excerpt: extracted.excerpt,
+      text: extracted.text,
+      pages: extracted.pages,
+    };
+    await writePrivateFileAtomic(this.pdfInfoPath(file.id), JSON.stringify(info)).catch(() => {});
+    return info;
+  }
+
   private async files(): Promise<ItemFile[]> {
     const entries = await readdir(this.root, { withFileTypes: true }).catch(
       (error: NodeJS.ErrnoException) => {
@@ -110,10 +305,11 @@ export class PimiSpaces {
     );
     return entries.flatMap((entry): ItemFile[] => {
       if (!entry.isFile()) return [];
-      // Three-part names (`<id>.preview.json`, `<id>.drawing.png`) belong to a card.
+      // Three-part names (`<id>.preview.json`, `<id>.drawing.png`, `<id>.meta.json`, `<id>.pdf.json`) belong to a card.
       const [id, ext, extra] = entry.name.split(".");
       if (extra !== undefined || !SpaceItemId.safeParse(id).success) return [];
       const file = { id, path: path.join(this.root, entry.name) };
+      if (ext === "pdf") return [{ ...file, kind: "pdf" }];
       const mime = imageTypes.get(ext);
       if (mime) return [{ ...file, kind: "image", mime }];
       const kind = textKinds.get(ext);
@@ -185,7 +381,15 @@ export class PimiSpaces {
     const indexed = await Promise.all(
       cards.map((card) => (card.kind === "link" ? this.previewLink(card, signal) : card)),
     );
-    const result = await this.searchIndex.search(indexed, query, limit);
+    const extraTexts = new Map<string, string>();
+    await Promise.all(
+      indexed.map(async (card) => {
+        if (card.kind !== "pdf") return;
+        const info = await this.readPdfInfo(card.id);
+        if (info?.text) extraTexts.set(card.id, info.text);
+      }),
+    );
+    const result = await this.searchIndex.search(indexed, query, limit, extraTexts);
     return {
       ...result,
       unindexedLinks: indexed.filter((card) => card.kind === "link" && !card.preview).length,
@@ -196,18 +400,34 @@ export class PimiSpaces {
 
   private async card(file: ItemFile): Promise<SpaceCard> {
     const fileStat = await stat(file.path);
+    const metaStat = await stat(this.metaPath(file.id)).catch(() => null);
+    const cacheStamp = fileStat.mtimeMs + (metaStat ? metaStat.mtimeMs : 0);
     const cached = this.cardCache.get(file.id);
-    if (cached && cached.mtimeMs === fileStat.mtimeMs) {
+    if (cached && cached.mtimeMs === cacheStamp) {
       return cached.card;
     }
     const updatedAt = fileStat.mtime.toISOString();
+    const meta = await this.readMeta(file.id);
     let built: SpaceCard;
     if (file.kind === "image") {
-      built = { id: file.id, updatedAt, kind: "image", mime: file.mime };
+      built = { id: file.id, updatedAt, kind: "image", mime: file.mime, ...(meta && { meta }) };
+    } else if (file.kind === "pdf") {
+      const info = await this.ensurePdfInfo(file);
+      built = {
+        id: file.id,
+        updatedAt,
+        kind: "pdf",
+        filename: info.filename,
+        title: info.title,
+        pageCount: info.pageCount,
+        sizeBytes: info.sizeBytes,
+        excerpt: info.excerpt,
+        ...(meta && { meta }),
+      };
     } else {
       const text = await readFile(file.path, "utf8");
       if (file.kind === "note") {
-        built = { id: file.id, updatedAt, kind: "note", text };
+        built = { id: file.id, updatedAt, kind: "note", text, ...(meta && { meta }) };
       } else if (file.kind === "drawing") {
         const drawing = parseDrawing(text);
         if ("error" in drawing) throw new SpaceInputError("This card contains an invalid drawing.");
@@ -218,6 +438,7 @@ export class PimiSpaces {
           kind: "drawing",
           elements,
           outline: drawingOutline(elements),
+          ...(meta && { meta }),
         };
       } else {
         const url = parsePimiSpaceUrl(text);
@@ -230,19 +451,12 @@ export class PimiSpaces {
           url: url.href,
           embedUrl: pimiSpaceEmbed(url),
           ...(preview && { preview }),
+          ...(meta && { meta }),
         };
       }
     }
-    this.cardCache.set(file.id, { mtimeMs: fileStat.mtimeMs, card: built });
+    this.cardCache.set(file.id, { mtimeMs: cacheStamp, card: built });
     return built;
-  }
-
-  private previewPath(id: string): string {
-    return path.join(this.root, `${id}.preview.json`);
-  }
-
-  private drawingImagePath(id: string): string {
-    return path.join(this.root, `${id}.drawing.png`);
   }
 
   private async readPreview(id: string): Promise<SpaceLinkPreview | null> {
@@ -281,6 +495,18 @@ export class PimiSpaces {
           if (savedUrl !== card.url) return null;
           if (preview) {
             await writePrivateFileAtomic(this.previewPath(card.id), JSON.stringify(preview));
+            const settings = await this.getSettings();
+            if (settings.autoTag) {
+              const existingMeta = (await this.readMeta(card.id)) ?? {};
+              const generated = autoTagSpaceCard({
+                kind: "link",
+                url: card.url,
+                title: preview.title,
+                text: preview.text,
+              });
+              const merged = normalizeTags([...(existingMeta.tags ?? []), ...generated]);
+              await this.writeMeta(card.id, { ...existingMeta, tags: merged });
+            }
             this.bumpRevision(card.id);
           } else this.previewRetries.set(card.id, Date.now() + PREVIEW_RETRY_MS);
           return preview;
@@ -293,7 +519,9 @@ export class PimiSpaces {
       this.previews.set(card.id, pending);
     }
     const preview = await pending;
-    return preview ? { ...card, preview } : card;
+    if (!preview) return card;
+    const freshMeta = await this.readMeta(card.id);
+    return { ...card, preview, ...(freshMeta && { meta: freshMeta }) };
   }
 
   async read(id: string) {
@@ -303,6 +531,10 @@ export class PimiSpaces {
       const item = await this.card(file);
       if (item.kind === "image")
         return { ...item, data: (await readFile(file.path)).toString("base64") };
+      if (item.kind === "pdf" && file.kind === "pdf") {
+        const info = await this.ensurePdfInfo(file);
+        return { ...item, text: info.text, pages: info.pages };
+      }
       if (item.kind === "drawing") {
         let image: Buffer;
         try {
@@ -321,22 +553,252 @@ export class PimiSpaces {
     }
   }
 
+  async readPdfBytes(id: string): Promise<{ filename: string; data: Buffer } | null> {
+    const file = (await this.files()).find((entry) => entry.id === id && entry.kind === "pdf");
+    if (!file) return null;
+    const [data, info] = await Promise.all([readFile(file.path), this.readPdfInfo(id)]);
+    return { filename: info?.filename ?? `${id}.pdf`, data };
+  }
+
+  private async readLinkPaperText(item: LinkCard): Promise<SpacePaperTextResult> {
+    const page = await fetchSpaceLinkText(
+      item.url,
+      item.embedUrl,
+      AbortSignal.timeout(PAPER_TEXT_TIMEOUT_MS),
+    ).catch(() => null);
+    if (page?.text) {
+      return {
+        title: item.meta?.title || page.title || item.preview?.title || item.url,
+        text: page.text,
+        truncated: page.truncated,
+        source: "link",
+      };
+    }
+    const previewed = await this.previewLink(item);
+    return {
+      title: previewed.meta?.title || previewed.preview?.title || previewed.url,
+      text: previewed.preview?.text ?? "",
+      truncated: previewed.preview?.truncated,
+      source: "preview",
+    };
+  }
+
+  async readPaperText(id: string): Promise<SpacePaperTextResult | null> {
+    const file = (await this.files()).find((entry) => entry.id === id);
+    if (!file) return null;
+    const item = await this.card(file);
+    if (item.kind === "pdf" && file.kind === "pdf") {
+      const info = await this.ensurePdfInfo(file);
+      return {
+        title: item.meta?.title || info.title,
+        text: info.text,
+        pages: info.pages,
+        pageCount: info.pageCount,
+        source: "pdf",
+      };
+    }
+    if (item.kind === "link") return this.readLinkPaperText(item);
+    if (item.kind === "note") {
+      return { title: item.meta?.title || "Note", text: item.text, source: "note" };
+    }
+    return null;
+  }
+
   async addNote(text: string, at?: SpacePoint) {
     const url = parsePimiSpaceUrl(text.trim());
+    const settings = await this.getSettings();
+    const isArxivHost =
+      url !== null && (url.hostname === "arxiv.org" || url.hostname.endsWith(".arxiv.org"));
+    const initialMeta: SpaceCardMeta | undefined = url
+      ? cleanMeta({
+          readingStatus: isArxivHost ? "to-read" : undefined,
+          tags: settings.autoTag ? autoTagSpaceCard({ kind: "link", url: url.href }) : undefined,
+        })
+      : cleanMeta({
+          tags: settings.autoTag ? autoTagSpaceCard({ kind: "note", text }) : undefined,
+        });
     const card = url
-      ? await this.add({ type: { kind: "link" }, data: url.href, at })
-      : await this.add({ type: { kind: "note" }, data: text, at });
+      ? await this.add({ type: { kind: "link" }, data: url.href, at, meta: initialMeta })
+      : await this.add({ type: { kind: "note" }, data: text, at, meta: initialMeta });
     return card.kind === "link" ? { ...(await this.previewLink(card)), at: card.at } : card;
   }
 
-  addImage(data: Buffer, mime: ImageType, at?: SpacePoint) {
-    return this.add({ type: { kind: "image", mime }, data, at });
+  async addImage(data: Buffer, mime: ImageType, at?: SpacePoint) {
+    const settings = await this.getSettings();
+    const meta = settings.autoTag
+      ? cleanMeta({ tags: autoTagSpaceCard({ kind: "image" }) })
+      : undefined;
+    return this.add({ type: { kind: "image", mime }, data, at, meta });
   }
 
   /** `elements` must come from parseDrawing. */
-  addDrawing(elements: DrawingElement[], image: Buffer, at?: SpacePoint) {
+  async addDrawing(elements: DrawingElement[], image: Buffer, at?: SpacePoint) {
     const data = JSON.stringify({ elements });
-    return this.add({ type: { kind: "drawing" }, data, drawingImage: image, at });
+    const settings = await this.getSettings();
+    const meta = settings.autoTag
+      ? cleanMeta({ tags: autoTagSpaceCard({ kind: "drawing", text: drawingOutline(elements) }) })
+      : undefined;
+    return this.add({ type: { kind: "drawing" }, data, drawingImage: image, at, meta });
+  }
+
+  async addPdf(data: Buffer, filename: string, at?: SpacePoint): Promise<PlacedSpaceCard> {
+    const id = randomUUID();
+    const safeFilename = path.basename(filename || "paper.pdf").slice(0, 300) || "paper.pdf";
+    const stagedPath = path.join(this.root, `${id}.pdf.staging`);
+    await writePrivateFileAtomic(stagedPath, data);
+    let extracted;
+    try {
+      extracted = await extractPdfContent(stagedPath, data, safeFilename);
+    } finally {
+      await rm(stagedPath, { force: true }).catch(() => {});
+    }
+    return this.serialize(async () => {
+      if ((await this.files()).length >= MAX_CARDS) {
+        throw new SpaceInputError(
+          `Spaces holds up to ${MAX_CARDS} cards. Remove a card to add another.`,
+          409,
+        );
+      }
+      const pdfPath = path.join(this.root, `${id}.pdf`);
+      await writePrivateFileAtomic(pdfPath, data);
+      const info: StoredPdfInfo = {
+        filename: safeFilename,
+        title: extracted.title,
+        pageCount: extracted.pageCount,
+        sizeBytes: data.byteLength,
+        excerpt: extracted.excerpt,
+        text: extracted.text,
+        pages: extracted.pages,
+      };
+      await writePrivateFileAtomic(this.pdfInfoPath(id), JSON.stringify(info));
+      const settings = await this.getSettings();
+      const meta = cleanMeta({
+        readingStatus: "to-read",
+        tags: settings.autoTag
+          ? autoTagSpaceCard({
+              kind: "pdf",
+              title: `${info.title} ${safeFilename}`,
+              text: info.text,
+            })
+          : undefined,
+      });
+      if (meta) await this.writeMeta(id, meta);
+      if (at) await this.writeLayout({ [id]: at });
+      this.bumpRevision(id);
+      const card = await this.card({ id, path: pdfPath, kind: "pdf" });
+      return at ? { ...card, at } : card;
+    });
+  }
+
+  updateMeta(
+    id: string,
+    patch: Omit<Partial<SpaceCardMeta>, "readingStatus"> & {
+      readingStatus?: SpaceReadingStatus | null;
+    },
+  ): Promise<PlacedSpaceCard> {
+    return this.serialize(async () => {
+      const file = (await this.files()).find((entry) => entry.id === id);
+      if (!file) throw new SpaceInputError("This card no longer exists.", 404);
+      const existing = (await this.readMeta(id)) ?? {};
+      const next: SpaceCardMeta = {
+        ...existing,
+        ...(patch.title !== undefined ? { title: patch.title } : {}),
+        ...(patch.tags !== undefined ? { tags: patch.tags } : {}),
+        ...(patch.note !== undefined ? { note: patch.note } : {}),
+      };
+      if (patch.readingStatus === null) {
+        delete next.readingStatus;
+      } else if (patch.readingStatus !== undefined) {
+        next.readingStatus = patch.readingStatus;
+      }
+      await this.writeMeta(id, next);
+      this.bumpRevision(id);
+      const [card, layout] = await Promise.all([this.card(file), this.readLayout()]);
+      const at = layout[id];
+      return at ? { ...card, at } : card;
+    });
+  }
+
+  private async computeAutoTags(card: SpaceCard): Promise<string[]> {
+    const note = card.meta?.note ?? "";
+    const customTitle = card.meta?.title;
+    switch (card.kind) {
+      case "pdf": {
+        const info = await this.readPdfInfo(card.id);
+        return autoTagSpaceCard({
+          kind: "pdf",
+          title: `${customTitle ?? card.title} ${card.filename}`,
+          text: info?.text ?? card.excerpt,
+        });
+      }
+      case "link":
+        return autoTagSpaceCard({
+          kind: "link",
+          title: customTitle ?? card.preview?.title,
+          url: card.url,
+          text: `${card.preview?.text ?? ""}\n${note}`,
+        });
+      case "note":
+        return autoTagSpaceCard({
+          kind: "note",
+          title: customTitle,
+          text: `${card.text}\n${note}`,
+        });
+      case "drawing":
+        return autoTagSpaceCard({
+          kind: "drawing",
+          title: customTitle,
+          text: `${card.outline}\n${note}`,
+        });
+      case "image":
+        return autoTagSpaceCard({ kind: "image", title: customTitle, text: note });
+    }
+  }
+
+  autoTagCard(id: string): Promise<PlacedSpaceCard> {
+    return this.serialize(async () => {
+      const file = (await this.files()).find((entry) => entry.id === id);
+      if (!file) throw new SpaceInputError("This card no longer exists.", 404);
+      const card = await this.card(file);
+      const generated = await this.computeAutoTags(card);
+      const existing = card.meta ?? {};
+      const merged = normalizeTags([...(existing.tags ?? []), ...generated]);
+      await this.writeMeta(id, { ...existing, tags: merged });
+      this.bumpRevision(id);
+      const [updated, layout] = await Promise.all([this.card(file), this.readLayout()]);
+      const at = layout[id];
+      return at ? { ...updated, at } : updated;
+    });
+  }
+
+  autoTagAll(): Promise<{ updated: number; items: PlacedSpaceCard[] }> {
+    return this.serialize(async () => {
+      const files = await this.files();
+      let updated = 0;
+      for (const file of files) {
+        const card = await this.card(file);
+        const generated = await this.computeAutoTags(card);
+        const existing = card.meta ?? {};
+        const before = existing.tags ?? [];
+        const merged = normalizeTags([...before, ...generated]) ?? [];
+        if (merged.length !== before.length || merged.some((tag, idx) => tag !== before[idx])) {
+          await this.writeMeta(file.id, { ...existing, tags: merged });
+          this.cardCache.delete(file.id);
+          updated += 1;
+        }
+      }
+      if (updated > 0) this.bumpRevision();
+      const layout = await this.readLayout();
+      const cards = await Promise.all(files.map((file) => this.listIO(() => this.card(file))));
+      const items: PlacedSpaceCard[] = [];
+      for (const item of cards) {
+        const at = layout[item.id];
+        items.push(at ? { ...item, at } : { ...item });
+      }
+      items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
+      this.listCache = { revision: this.revision, items };
+      return { updated, items };
+    });
   }
 
   private add({
@@ -344,11 +806,13 @@ export class PimiSpaces {
     data,
     drawingImage,
     at,
+    meta,
   }: {
     type: { kind: "image"; mime: ImageType } | { kind: TextKind };
     data: string | Buffer;
     drawingImage?: Buffer;
     at?: SpacePoint;
+    meta?: SpaceCardMeta;
   }): Promise<PlacedSpaceCard> {
     return this.serialize(async () => {
       if ((await this.files()).length >= MAX_CARDS) {
@@ -364,6 +828,7 @@ export class PimiSpaces {
       // The image goes first so a listed drawing always has one.
       if (drawingImage) await writePrivateFileAtomic(this.drawingImagePath(id), drawingImage);
       await writePrivateFileAtomic(file.path, data);
+      if (meta) await this.writeMeta(id, meta);
       if (at) await this.writeLayout({ [id]: at });
       this.bumpRevision(id);
       const card = await this.card(file);
@@ -415,8 +880,10 @@ export class PimiSpaces {
       const file = (await this.files()).find((entry) => entry.id === id);
       if (!file) return;
       await rm(file.path, { force: true });
+      await rm(this.metaPath(id), { force: true });
       await this.writeLayout({ [id]: null });
       if (file.kind === "drawing") await rm(this.drawingImagePath(id), { force: true });
+      if (file.kind === "pdf") await rm(this.pdfInfoPath(id), { force: true });
       if (file.kind === "link") {
         await rm(this.previewPath(id), { force: true });
         this.previewRetries.delete(id);

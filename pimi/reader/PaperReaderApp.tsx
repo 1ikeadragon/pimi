@@ -1,0 +1,551 @@
+// Pimi. PolyForm-Noncommercial-1.0.0.
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import * as Tooltip from "@radix-ui/react-tooltip";
+import { MotionConfig, motion } from "motion/react";
+import { parseScannablePaper } from "../public/spaces-scannable.js";
+import { PdfCanvasViewer, type TocEntry } from "./PdfCanvasViewer.js";
+import { IndentSheet, type ParsedPaper } from "./IndentSheet.js";
+import {
+  NonPdfOriginal,
+  NotesDrawer,
+  ReaderFooter,
+  ReaderTopbar,
+  TocSidebar,
+} from "./ReaderPanels.js";
+
+export type ReaderMode = "original" | "split" | "scannable";
+
+export interface SpaceCardItem {
+  id: string;
+  kind: string;
+  title?: string;
+  filename?: string;
+  text?: string;
+  excerpt?: string;
+  url?: string;
+  embedUrl?: string;
+  pageCount?: number;
+  bytes?: number;
+  tags?: string[];
+  readingStatus?: string | null;
+  note?: string;
+}
+
+export interface PaperContent {
+  title?: string;
+  text?: string;
+  pages?: string[];
+  pageCount?: number;
+  truncated?: boolean;
+}
+
+export interface PaperReaderProps {
+  item: SpaceCardItem;
+  displayTitle: string;
+  metaText: string;
+  pdfUrl: string | null;
+  arxivUrl: string | null;
+  isReadablePaper: boolean;
+  supportsScannable: boolean;
+  initialMode: ReaderMode;
+  paper: PaperContent | null;
+  paperLoading: boolean;
+  scanPrefs: {
+    focusMode: boolean;
+    foldClauses: boolean;
+    fontScale: number;
+    paperTint: string;
+  };
+  notesDrawerOpen: boolean;
+  errorText?: string;
+  portalContainer?: HTMLElement | null;
+  onModeChange: (mode: ReaderMode) => void;
+  onToggleNotesDrawer: (open: boolean) => void;
+  onUpdateScanPrefs: (patch: Partial<PaperReaderProps["scanPrefs"]>) => void;
+  onSaveTitle: (title: string) => Promise<void> | void;
+  onSaveStatus: (status: string) => Promise<void> | void;
+  onAddTag: (tag: string) => Promise<void> | void;
+  onRemoveTag: (tag: string) => Promise<void> | void;
+  onAutoTag: () => Promise<void> | void;
+  onSaveNote: (note: string) => Promise<void> | void;
+  onCopyReference: () => Promise<void> | void;
+  onRemove: () => void;
+  onClose: () => void;
+}
+
+const ROOT_INITIAL = { opacity: 0, scale: 0.988 };
+const ROOT_ANIMATE = { opacity: 1, scale: 1 };
+const ROOT_TRANSITION = { duration: 0.18, ease: [0.22, 1, 0.36, 1] as const };
+const PROGRESS_TRANSITION = { type: "spring" as const, stiffness: 260, damping: 32 };
+const FLEX_FULL_STYLE: React.CSSProperties = { flex: "1 1 0" };
+const EMPTY_TAGS: string[] = [];
+
+function buildTocEntries(pdfOutline: TocEntry[], parsedPaper: ParsedPaper): TocEntry[] {
+  if (pdfOutline.length > 0) {
+    return pdfOutline.map((entry) => {
+      const matchSec = parsedPaper.sections.find(
+        (sec) =>
+          !sec.implicit &&
+          ((entry.pageNumber && sec.pageNumber === entry.pageNumber) ||
+            sec.heading.toLowerCase().includes(entry.title.toLowerCase().slice(0, 18))),
+      );
+      return { ...entry, sectionId: matchSec?.id };
+    });
+  }
+  return parsedPaper.sections
+    .filter((sec) => !sec.implicit || parsedPaper.sections.length === 1)
+    .map((sec) => ({
+      id: sec.id,
+      title: sec.heading,
+      level: sec.level ?? 0,
+      pageNumber: sec.pageNumber ?? null,
+      sectionId: sec.id,
+    }));
+}
+
+function resolveActiveTocId(
+  tocEntries: TocEntry[],
+  activeSectionId: string,
+  activePage: number,
+): string {
+  if (activeSectionId) {
+    const bySec = tocEntries.find(
+      (e) => e.sectionId === activeSectionId || e.id === activeSectionId,
+    );
+    if (bySec) return bySec.id;
+  }
+  if (activePage > 0 && tocEntries.length > 0) {
+    let best = tocEntries[0].id;
+    for (const e of tocEntries) {
+      if (e.pageNumber && e.pageNumber <= activePage) best = e.id;
+    }
+    return best;
+  }
+  return tocEntries[0]?.id ?? "";
+}
+
+function buildReaderViewFlags(
+  mode: ReaderMode,
+  isReadablePaper: boolean,
+  supportsScannable: boolean,
+  tocCount: number,
+) {
+  const showTocToggle = isReadablePaper || tocCount > 1;
+  const showSplitTab = isReadablePaper && window.innerWidth >= 960;
+  const showOriginal = mode === "original" || mode === "split";
+  const showIndent = supportsScannable && (mode === "scannable" || mode === "split");
+  const showSplitHandle = mode === "split" && showOriginal && showIndent;
+  return { showTocToggle, showSplitTab, showOriginal, showIndent, showSplitHandle };
+}
+
+export function PaperReaderApp(props: PaperReaderProps) {
+  const {
+    item,
+    displayTitle,
+    metaText,
+    pdfUrl,
+    arxivUrl,
+    isReadablePaper,
+    supportsScannable,
+    initialMode,
+    paper,
+    paperLoading,
+    scanPrefs,
+    notesDrawerOpen,
+    errorText,
+    portalContainer,
+    onModeChange,
+    onToggleNotesDrawer,
+    onUpdateScanPrefs,
+    onSaveTitle,
+    onSaveStatus,
+    onAddTag,
+    onRemoveTag,
+    onAutoTag,
+    onSaveNote,
+    onCopyReference,
+    onRemove,
+    onClose,
+  } = props;
+
+  const [mode, setMode] = useState<ReaderMode>(initialMode);
+  const [titleDraft, setTitleDraft] = useState(displayTitle);
+  const [noteDraft, setNoteDraft] = useState(item.note ?? "");
+  const [noteSaveState, setNoteSaveState] = useState<"" | "Saving…" | "Saved">("");
+  const [tagDraft, setTagDraft] = useState("");
+  const [autoTagging, setAutoTagging] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  const [tocOpen, setTocOpen] = useState(() => window.innerWidth >= 1040 && isReadablePaper);
+  const [tocQuery, setTocQuery] = useState("");
+  const [pdfOutline, setPdfOutline] = useState<TocEntry[]>([]);
+  const [pdfPageCount, setPdfPageCount] = useState<number>(item.pageCount ?? 0);
+  const [activePage, setActivePage] = useState<number>(1);
+  const [activeSectionId, setActiveSectionId] = useState<string>("");
+  const [scrollProgress, setScrollProgress] = useState<number>(0);
+
+  const [pdfJump, setPdfJump] = useState<{ page: number; nonce: number } | null>(null);
+  const [indentJump, setIndentJump] = useState<{
+    sectionId?: string;
+    page?: number;
+    nonce: number;
+  } | null>(null);
+
+  const [splitRatio, setSplitRatio] = useState(0.5);
+  const splitStageRef = useRef<HTMLDivElement | null>(null);
+  const noteTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    setTitleDraft(displayTitle);
+  }, [displayTitle, item.id]);
+
+  useEffect(() => {
+    setNoteDraft(item.note ?? "");
+    setNoteSaveState("");
+  }, [item.id, item.note]);
+
+  useEffect(() => {
+    setMode(initialMode);
+  }, [initialMode, item.id]);
+
+  useEffect(() => {
+    setPdfOutline([]);
+    setActivePage(1);
+    setActiveSectionId("");
+    setScrollProgress(0);
+    setTocQuery("");
+    setTocOpen(window.innerWidth >= 1040 && isReadablePaper);
+  }, [item.id, isReadablePaper]);
+
+  useEffect(() => {
+    return () => {
+      if (noteTimerRef.current) window.clearTimeout(noteTimerRef.current);
+    };
+  }, []);
+
+  const parsedPaper: ParsedPaper = useMemo(() => {
+    if (!paper) return { sections: [], sentenceCount: 0 };
+    return parseScannablePaper(paper, { foldClauses: scanPrefs.foldClauses }) as ParsedPaper;
+  }, [paper, scanPrefs.foldClauses]);
+
+  const tocEntries = useMemo(
+    () => buildTocEntries(pdfOutline, parsedPaper),
+    [pdfOutline, parsedPaper],
+  );
+
+  const filteredToc = useMemo(() => {
+    const q = tocQuery.trim().toLowerCase();
+    if (!q) return tocEntries;
+    return tocEntries.filter((e) => e.title.toLowerCase().includes(q));
+  }, [tocEntries, tocQuery]);
+
+  const activeTocId = useMemo(
+    () => resolveActiveTocId(tocEntries, activeSectionId, activePage),
+    [tocEntries, activeSectionId, activePage],
+  );
+
+  const activeTocTitle = useMemo(() => {
+    const found = tocEntries.find((e) => e.id === activeTocId);
+    if (!found) return displayTitle;
+    return found.pageNumber ? `${found.title} · p. ${found.pageNumber}` : found.title;
+  }, [tocEntries, activeTocId, displayTitle]);
+
+  const progressAnimate = useMemo(() => {
+    let ratio = scrollProgress;
+    if (mode !== "scannable" && pdfPageCount > 1) {
+      ratio = Math.min(1, Math.max(0, (activePage - 1) / (pdfPageCount - 1)));
+    }
+    return { scaleX: ratio };
+  }, [mode, scrollProgress, activePage, pdfPageCount]);
+
+  const originalPaneStyle = useMemo<React.CSSProperties>(() => {
+    if (mode === "split") return { flex: `0 0 ${Math.round(splitRatio * 1000) / 10}%` };
+    return FLEX_FULL_STYLE;
+  }, [mode, splitRatio]);
+
+  const handleToggleToc = useCallback(() => setTocOpen((v) => !v), []);
+  const handleToggleNotes = useCallback(
+    () => onToggleNotesDrawer(!notesDrawerOpen),
+    [notesDrawerOpen, onToggleNotesDrawer],
+  );
+  const handleModeSwitch = useCallback(
+    (next: string) => {
+      const m = next as ReaderMode;
+      setMode(m);
+      onModeChange(m);
+    },
+    [onModeChange],
+  );
+  const handleTitleChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => setTitleDraft(e.target.value),
+    [],
+  );
+  const handleTitleBlur = useCallback(() => {
+    const next = titleDraft.trim();
+    if (next !== (item.title ?? "").trim()) void onSaveTitle(next);
+  }, [titleDraft, item.title, onSaveTitle]);
+  const handleTitleKeyDown = useCallback((e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      e.currentTarget.blur();
+    }
+  }, []);
+  const handleStatusChange = useCallback(
+    (status: string) => {
+      void onSaveStatus(status);
+    },
+    [onSaveStatus],
+  );
+  const handleTocQueryChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => setTocQuery(e.target.value),
+    [],
+  );
+  const handleTagChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => setTagDraft(e.target.value),
+    [],
+  );
+  const handleRemoveTag = useCallback(
+    (tag: string) => {
+      void onRemoveTag(tag);
+    },
+    [onRemoveTag],
+  );
+  const handleToggleFocus = useCallback(
+    () => onUpdateScanPrefs({ focusMode: !scanPrefs.focusMode }),
+    [scanPrefs.focusMode, onUpdateScanPrefs],
+  );
+  const handleToggleFold = useCallback(
+    () => onUpdateScanPrefs({ foldClauses: !scanPrefs.foldClauses }),
+    [scanPrefs.foldClauses, onUpdateScanPrefs],
+  );
+  const handleChangeScale = useCallback(
+    (delta: number) => {
+      const nextScale =
+        Math.round(Math.min(1.38, Math.max(0.84, scanPrefs.fontScale + delta)) * 100) / 100;
+      onUpdateScanPrefs({ fontScale: nextScale });
+    },
+    [scanPrefs.fontScale, onUpdateScanPrefs],
+  );
+  const handleChangeTint = useCallback(
+    (tint: string) => onUpdateScanPrefs({ paperTint: tint }),
+    [onUpdateScanPrefs],
+  );
+  const handleActiveSectionChange = useCallback((secId: string, pg?: number | null) => {
+    setActiveSectionId(secId);
+    if (pg) setActivePage(pg);
+  }, []);
+
+  const handleJumpToc = useCallback((entry: TocEntry) => {
+    const nonce = Date.now();
+    if (entry.sectionId) setActiveSectionId(entry.sectionId);
+    if (entry.pageNumber) {
+      setActivePage(entry.pageNumber);
+      setPdfJump({ page: entry.pageNumber, nonce });
+    }
+    setIndentJump({
+      sectionId: entry.sectionId,
+      page: entry.pageNumber ?? undefined,
+      nonce,
+    });
+  }, []);
+
+  const handleTagKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLInputElement>) => {
+      if (e.key === "Enter" || e.key === ",") {
+        e.preventDefault();
+        const cleaned = tagDraft.replace(/^#/, "").trim();
+        if (cleaned) {
+          setTagDraft("");
+          void onAddTag(cleaned);
+        }
+      }
+    },
+    [tagDraft, onAddTag],
+  );
+
+  const handleAutoTagClick = useCallback(() => {
+    if (autoTagging) return;
+    setAutoTagging(true);
+    void Promise.resolve(onAutoTag()).finally(() => setAutoTagging(false));
+  }, [autoTagging, onAutoTag]);
+
+  const handleNoteChange = useCallback(
+    (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+      const val = e.target.value;
+      setNoteDraft(val);
+      setNoteSaveState("Saving…");
+      if (noteTimerRef.current) window.clearTimeout(noteTimerRef.current);
+      noteTimerRef.current = window.setTimeout(() => {
+        void Promise.resolve(onSaveNote(val))
+          .then(() => setNoteSaveState("Saved"))
+          .catch(() => setNoteSaveState(""));
+      }, 450);
+    },
+    [onSaveNote],
+  );
+
+  const handleCopyClick = useCallback(() => {
+    void (async () => {
+      await onCopyReference();
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
+    })();
+  }, [onCopyReference]);
+
+  const startSplitResize = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const stage = splitStageRef.current;
+    if (!stage) return;
+    const rect = stage.getBoundingClientRect();
+    const onMove = (ev: PointerEvent) => {
+      const next = (ev.clientX - rect.left) / Math.max(1, rect.width);
+      setSplitRatio(Math.min(0.72, Math.max(0.28, next)));
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  }, []);
+
+  const { showTocToggle, showSplitTab, showOriginal, showIndent, showSplitHandle } =
+    buildReaderViewFlags(mode, isReadablePaper, supportsScannable, tocEntries.length);
+  const tags = item.tags ?? EMPTY_TAGS;
+  const statusValue = item.readingStatus || "__none__";
+  const hasNote = Boolean(noteDraft.trim());
+  const portalTarget = portalContainer ?? undefined;
+
+  return (
+    <MotionConfig reducedMotion="user">
+      <Tooltip.Provider delayDuration={240}>
+        <motion.div
+          className="pr-root"
+          initial={ROOT_INITIAL}
+          animate={ROOT_ANIMATE}
+          transition={ROOT_TRANSITION}
+        >
+          {isReadablePaper && (
+            <div className="pr-progress-track" aria-hidden="true">
+              <motion.div
+                className="pr-progress-fill"
+                animate={progressAnimate}
+                transition={PROGRESS_TRANSITION}
+              />
+            </div>
+          )}
+
+          <ReaderTopbar
+            itemId={item.id}
+            titleDraft={titleDraft}
+            metaText={metaText}
+            showTocToggle={showTocToggle}
+            tocOpen={tocOpen}
+            supportsScannable={supportsScannable}
+            showSplitTab={showSplitTab}
+            mode={mode}
+            statusValue={statusValue}
+            notesDrawerOpen={notesDrawerOpen}
+            hasNote={hasNote}
+            portalTarget={portalTarget}
+            onToggleToc={handleToggleToc}
+            onTitleChange={handleTitleChange}
+            onTitleBlur={handleTitleBlur}
+            onTitleKeyDown={handleTitleKeyDown}
+            onModeSwitch={handleModeSwitch}
+            onStatusChange={handleStatusChange}
+            onToggleNotes={handleToggleNotes}
+            onClose={onClose}
+          />
+
+          {errorText ? <p className="warning pr-error-banner">{errorText}</p> : null}
+
+          <div className="pr-workspace">
+            <TocSidebar
+              open={tocOpen && showTocToggle}
+              totalCount={tocEntries.length}
+              entries={filteredToc}
+              activeTocId={activeTocId}
+              tocQuery={tocQuery}
+              paperLoading={paperLoading}
+              onQueryChange={handleTocQueryChange}
+              onSelect={handleJumpToc}
+            />
+
+            <div ref={splitStageRef} className="pr-stage" data-reader-mode={mode}>
+              {showOriginal && (
+                <div className="pr-pane pr-pane-original" style={originalPaneStyle}>
+                  {pdfUrl ? (
+                    <PdfCanvasViewer
+                      pdfUrl={pdfUrl}
+                      jumpRequest={pdfJump}
+                      onOutlineLoaded={setPdfOutline}
+                      onPageCount={setPdfPageCount}
+                      onActivePageChange={setActivePage}
+                    />
+                  ) : (
+                    <NonPdfOriginal item={item} displayTitle={displayTitle} arxivUrl={arxivUrl} />
+                  )}
+                </div>
+              )}
+
+              {showSplitHandle && (
+                <div
+                  className="pr-split-handle"
+                  role="separator"
+                  aria-orientation="vertical"
+                  aria-label="Resize split panes"
+                  onPointerDown={startSplitResize}
+                />
+              )}
+
+              {showIndent && (
+                <div className="pr-pane pr-pane-indent">
+                  <IndentSheet
+                    parsed={parsedPaper}
+                    loading={paperLoading}
+                    truncated={paper?.truncated}
+                    focusMode={scanPrefs.focusMode}
+                    foldClauses={scanPrefs.foldClauses}
+                    fontScale={scanPrefs.fontScale}
+                    paperTint={scanPrefs.paperTint}
+                    activeSectionTitle={activeTocTitle}
+                    jumpRequest={indentJump}
+                    onToggleFocus={handleToggleFocus}
+                    onToggleFold={handleToggleFold}
+                    onChangeScale={handleChangeScale}
+                    onChangeTint={handleChangeTint}
+                    onActiveSectionChange={handleActiveSectionChange}
+                    onScrollProgress={setScrollProgress}
+                  />
+                </div>
+              )}
+            </div>
+
+            <NotesDrawer
+              open={notesDrawerOpen}
+              tags={tags}
+              tagDraft={tagDraft}
+              autoTagging={autoTagging}
+              noteDraft={noteDraft}
+              noteSaveState={noteSaveState}
+              onAutoTag={handleAutoTagClick}
+              onRemoveTag={handleRemoveTag}
+              onTagChange={handleTagChange}
+              onTagKeyDown={handleTagKeyDown}
+              onNoteChange={handleNoteChange}
+            />
+          </div>
+
+          <ReaderFooter
+            url={item.url}
+            copied={copied}
+            onRemove={onRemove}
+            onCopy={handleCopyClick}
+            onClose={onClose}
+          />
+        </motion.div>
+      </Tooltip.Provider>
+    </MotionConfig>
+  );
+}

@@ -9,6 +9,7 @@ import { PressHighlight } from "@/components/ui/press-highlight";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import {
   MessageSquare,
+  NotebookText,
   PanelLeftOpen,
   Pin,
   Zap,
@@ -18,6 +19,7 @@ import {
   SquarePen,
   X,
 } from "lucide-react-native";
+import { useAppSettings } from "@/hooks/use-settings";
 import { useTranslation } from "@/i18n/use-translation";
 import { create } from "zustand";
 import type { PimiActivitySection } from "@pimi/protocol/pimi-task";
@@ -282,6 +284,62 @@ function useHistoryDestination(onNavigate: (() => void) | undefined, active: boo
   );
 }
 
+function buildNavGroups({
+  isResearchMode,
+  section,
+  inTasks,
+  inReview,
+  skillsActive,
+  reviewUnread,
+  showTasks,
+  showReview,
+  showSkills,
+  showSpaces,
+  showMemory,
+}: {
+  isResearchMode: boolean;
+  section: string | null;
+  inTasks: boolean;
+  inReview: boolean;
+  skillsActive: boolean;
+  reviewUnread: boolean;
+  showTasks: () => void;
+  showReview: () => void;
+  showSkills: () => void;
+  showSpaces: () => void;
+  showMemory: () => void;
+}) {
+  const tasks = {
+    label: "Tasks",
+    icon: TasksIcon,
+    onPress: showTasks,
+    active: !section && inTasks,
+  };
+  const review = {
+    label: "Review",
+    icon: ReviewIcon,
+    onPress: showReview,
+    active: !section && inReview,
+    unread: reviewUnread,
+  };
+  const skills = { label: "Skills", icon: SkillsIcon, onPress: showSkills, active: skillsActive };
+  const spaces = {
+    label: "Spaces",
+    icon: StickyNote,
+    onPress: showSpaces,
+    active: section === "spaces",
+  };
+  const memory = {
+    label: "Memory",
+    icon: NotebookText,
+    onPress: showMemory,
+    active: section === "memory",
+  };
+  return isResearchMode
+    ? { workDestinations: [spaces, memory], libraryDestinations: [tasks, skills] }
+    : { workDestinations: [tasks, review], libraryDestinations: [skills, spaces] };
+}
+
 export function PimiWorkspaceNavigation({
   rail = false,
   onNavigate,
@@ -363,6 +421,12 @@ export function PimiWorkspaceNavigation({
     onNavigate?.();
     show?.({ view: "spaces" });
   }, [onNavigate, show]);
+  const showMemory = useCallback(() => {
+    onNavigate?.();
+    show?.({ view: "memory" });
+  }, [onNavigate, show]);
+  const { settings } = useAppSettings();
+  const isResearchMode = settings.workspaceMode === "research";
   const historyDestinations = useHistoryDestination(onNavigate, !section && inHistory);
   if (!show) return null;
 
@@ -382,25 +446,19 @@ export function PimiWorkspaceNavigation({
       !inHistory &&
       !inLibrary,
   };
-  const workDestinations = [
-    {
-      label: "Tasks",
-      icon: TasksIcon,
-      onPress: showTasks,
-      active: !section && inTasks,
-    },
-    {
-      label: "Review",
-      icon: ReviewIcon,
-      onPress: showReview,
-      active: !section && inReview,
-      unread: activity.review,
-    },
-  ];
-  const libraryDestinations = [
-    { label: "Skills", icon: SkillsIcon, onPress: showSkills, active: skillsActive },
-    { label: "Spaces", icon: StickyNote, onPress: showSpaces, active: section === "spaces" },
-  ];
+  const { workDestinations, libraryDestinations } = buildNavGroups({
+    isResearchMode,
+    section,
+    inTasks,
+    inReview,
+    skillsActive,
+    reviewUnread: activity.review,
+    showTasks,
+    showReview,
+    showSkills,
+    showSpaces,
+    showMemory,
+  });
   if (rail) {
     return (
       <View style={styles.railDestinations}>

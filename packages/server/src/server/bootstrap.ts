@@ -1003,13 +1003,15 @@ export async function createPimiDaemon(
   const localNetworkPairing = createLocalNetworkPairing({
     serverId,
     daemonKeys: () => daemonKeyPair,
-    hasPassword: Boolean(daemonAuth.password),
+    hasPassword: () => Boolean(daemonAuth.password),
+    statePath: path.join(config.pimiHome, "local-pairing.json"),
     logger: logger.child({ module: "local-pairing" }),
     attach: (...args) => {
       if (!wsServer) throw new Error("The local host is still starting.");
       return wsServer.attachExternalSocket(...args);
     },
   });
+  void localNetworkPairing.restore();
   app.post(
     PIMI_LOCAL_PAIRING_ROUTE,
     requireLocalPimi("Local pairing"),

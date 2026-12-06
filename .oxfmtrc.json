@@ -16,6 +16,8 @@
     "**/*.gen.ts",
     "**/*.gen.tsx",
     "skills/pimi-visualize/SKILL.md",
-    "packages/server/src/server/pimi-spaces-embedding-assets/tokenizer.json"
+    "packages/server/src/server/pimi-spaces-embedding-assets/tokenizer.json",
+    "pimi/public/paper-reader.bundle.js",
+    "pimi/public/pdf.worker.min.mjs"
   ]
 }

@@ -45,6 +45,7 @@ import {
   ChevronRight,
 } from "lucide-react-native";
 import { ComboboxTrigger } from "@/components/ui/combobox-trigger";
+import { SegmentedControl, type SegmentedControlOption } from "@/components/ui/segmented-control";
 import { SidebarHeaderRow } from "@/components/sidebar/sidebar-header-row";
 import { HostPicker as SharedHostPicker } from "@/components/hosts/host-picker";
 import { HostStatusDot } from "@/components/host-status-dot";
@@ -57,7 +58,7 @@ import { ChatSection } from "@/screens/settings/chat/chat-section";
 import { SidebarNavSection } from "@/screens/settings/sidebar/sidebar-nav-section";
 import { PushNotificationsSection } from "@/screens/settings/general/notifications-section";
 import { SendingSection } from "@/screens/settings/general/sending-section";
-import { useAppSettings } from "@/hooks/use-settings";
+import { useAppSettings, type WorkspaceMode } from "@/hooks/use-settings";
 import { Switch } from "@/components/ui/switch";
 import { useHostRuntimeIsConnected, useHosts } from "@/runtime/host-runtime";
 import { useSessionStore } from "@/stores/session-store";
@@ -354,10 +355,56 @@ function GeneralSection() {
   return (
     <SettingsSection title={t("settings.general.title")}>
       <View style={settingsStyles.card}>
+        <WorkspaceModeRow />
         <StreamerModeRow />
         {isNative ? null : <ShowSetupAgainRow />}
       </View>
     </SettingsSection>
+  );
+}
+
+const WORKSPACE_MODE_OPTIONS: SegmentedControlOption<WorkspaceMode>[] = [
+  {
+    value: "development",
+    label: "Development",
+    accessibilityLabel: "Development Mode",
+    testID: "settings-workspace-mode-development",
+  },
+  {
+    value: "research",
+    label: "Research",
+    accessibilityLabel: "Research Mode",
+    testID: "settings-workspace-mode-research",
+  },
+];
+
+function WorkspaceModeRow() {
+  const { settings, updateSettings } = useAppSettings();
+  const handleChange = useCallback(
+    (workspaceMode: WorkspaceMode) => {
+      void updateSettings({ workspaceMode });
+    },
+    [updateSettings],
+  );
+  return (
+    <SettingAnchor id="general.workspaceMode" style={settingsStyles.row}>
+      <View style={settingsStyles.rowContent}>
+        <Text style={settingsStyles.rowTitle}>Workspace Mode</Text>
+        <Text style={settingsStyles.rowHint}>
+          {settings.workspaceMode === "research"
+            ? "Focused chat & research workspace: hides git branches, diffs, terminal, and IDE chrome."
+            : "Full software engineering workspace with git diffs, terminal, file explorer, and IDE mode."}
+        </Text>
+      </View>
+      <SegmentedControl
+        options={WORKSPACE_MODE_OPTIONS}
+        value={settings.workspaceMode}
+        onValueChange={handleChange}
+        size="sm"
+        accessibilityLabel="Workspace Mode"
+        testID="settings-workspace-mode-switch"
+      />
+    </SettingAnchor>
   );
 }
 
@@ -369,7 +416,7 @@ function StreamerModeRow() {
     [updateSettings],
   );
   return (
-    <SettingAnchor id="general.streamer" style={settingsStyles.row}>
+    <SettingAnchor id="general.streamer" style={[settingsStyles.row, settingsStyles.rowBorder]}>
       <View style={settingsStyles.rowContent}>
         <Text style={settingsStyles.rowTitle}>{t("settings.general.streamer.label")}</Text>
         <Text style={settingsStyles.rowHint}>{t("settings.general.streamer.description")}</Text>
@@ -388,7 +435,7 @@ function ShowSetupAgainRow() {
   const { t } = useTranslation();
   const openOnboarding = useOpenOnboarding();
   return (
-    <SettingAnchor id="general.setup" style={settingsStyles.row}>
+    <SettingAnchor id="general.setup" style={[settingsStyles.row, settingsStyles.rowBorder]}>
       <View style={settingsStyles.rowContent}>
         <Text style={settingsStyles.rowTitle}>{t("settings.general.setup.label")}</Text>
         <Text style={settingsStyles.rowHint}>{t("settings.general.setup.description")}</Text>

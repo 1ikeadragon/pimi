@@ -1,4 +1,5 @@
 // Pimi. PolyForm-Noncommercial-1.0.0.
+import { existsSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { dirname } from "node:path";
@@ -98,6 +99,10 @@ export async function startPimi({
         ["/memory.js", "memory.js", "text/javascript; charset=utf-8"],
         ["/spaces.js", "spaces.js", "text/javascript; charset=utf-8"],
         ["/spaces-drawing.js", "spaces-drawing.js", "text/javascript; charset=utf-8"],
+        ["/spaces-scannable.js", "spaces-scannable.js", "text/javascript; charset=utf-8"],
+        ["/paper-reader.bundle.js", "paper-reader.bundle.js", "text/javascript; charset=utf-8"],
+        ["/pdf.worker.min.mjs", "pdf.worker.min.mjs", "text/javascript; charset=utf-8"],
+        ["/paper-reader.css", "paper-reader.css", "text/css; charset=utf-8"],
         ["/spaces.css", "spaces.css", "text/css; charset=utf-8"],
         ["/style.css", "style.css", "text/css; charset=utf-8"],
         ["/pimi-mark.svg", "pimi-mark.svg", "image/svg+xml"],
@@ -114,10 +119,11 @@ export async function startPimi({
     ".css": "text/css; charset=utf-8",
     ".svg": "image/svg+xml",
   };
-  const textures = new URL(
-    native ? "./public/pimi-textures/" : "../packages/app/public/pimi-textures/",
-    import.meta.url,
-  );
+  const bundledTextures = new URL("./public/pimi-textures/", import.meta.url);
+  const textures =
+    native && existsSync(bundledTextures)
+      ? bundledTextures
+      : new URL("../packages/app/public/pimi-textures/", import.meta.url);
   await Promise.all(
     [
       "appearance.css",
@@ -186,6 +192,24 @@ export async function startPimi({
     response.end(Buffer.from(data, "base64"));
   }
 
+  async function respondSpacePdf(request, response, id) {
+    const fetchSite = request.headers["sec-fetch-site"];
+    if (fetchSite && fetchSite !== "same-origin") {
+      throw new RequestError("Open this PDF in Pimi Spaces.", 403);
+    }
+    const { filename, data } = await pimi.spaces({ action: "pdf", id });
+    const rawName = String(filename || "paper.pdf").replace(/[\r\n]/g, "_");
+    const asciiName = rawName.replace(/[^\x20-\x7E]|["\\]/g, "_") || "paper.pdf";
+    const utf8Name = encodeURIComponent(rawName);
+    response.writeHead(200, {
+      "content-type": "application/pdf",
+      "content-disposition": `inline; filename="${asciiName}"; filename*=UTF-8''${utf8Name}`,
+      "content-security-policy": "frame-ancestors 'self'",
+      "cache-control": "private, max-age=31536000, immutable",
+    });
+    response.end(Buffer.from(data, "base64"));
+  }
+
   const spacePosters = createSpacePosters();
   async function respondSpacePoster(request, response, id) {
     if (request.headers["sec-fetch-site"] !== "same-origin") {
@@ -208,7 +232,7 @@ export async function startPimi({
     response.setHeader("permissions-policy", "autoplay=()");
     response.setHeader(
       "content-security-policy",
-      `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; frame-src ${PIMI_VIDEO_EMBED_ORIGIN}/embed/ ${PIMI_X_EMBED_PAGE} ${PIMI_ARXIV_EMBED_ORIGIN}/html/; frame-ancestors 'none'; form-action 'self'; base-uri 'none'`,
+      `default-src 'none'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-src 'self' ${PIMI_VIDEO_EMBED_ORIGIN}/embed/ ${PIMI_X_EMBED_PAGE} ${PIMI_ARXIV_EMBED_ORIGIN}/html/; object-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'`,
     );
 
     try {
@@ -223,6 +247,10 @@ export async function startPimi({
       if (request.method === "GET") {
         if (url.pathname === "/api/spaces/image") {
           await respondSpaceImage(request, response, url.searchParams.get("id"));
+          return;
+        }
+        if (url.pathname === "/api/spaces/pdf") {
+          await respondSpacePdf(request, response, url.searchParams.get("id"));
           return;
         }
         if (url.pathname === "/api/spaces/poster") {

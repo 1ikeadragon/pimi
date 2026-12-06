@@ -6,6 +6,7 @@ import { i18n } from "@/i18n/i18next";
 import { getDesktopHost } from "@/desktop/host";
 import { takeIdeReturn } from "@/desktop/open-in-ide";
 import { useStableEvent } from "@/hooks/use-stable-event";
+import { useSettings } from "@/hooks/use-settings";
 import { resolveWorkspaceSelectionStatus } from "@/navigation/host-runtime-bootstrap";
 import {
   navigateToWorkspace,
@@ -50,10 +51,12 @@ export function canSwitchWorkbench(layoutMode = useWorkspaceLayoutStore.getState
 }
 
 /** The mode this chat's layout is in, which is what its panes render. */
-export function usePimiWorkbenchMode(workspaceKey: string | null) {
-  return useWorkspaceLayoutStore(
+export function usePimiWorkbenchMode(workspaceKey: string | null): WorkbenchMode {
+  const isResearchMode = useSettings((settings) => settings.workspaceMode === "research");
+  const storedMode = useWorkspaceLayoutStore(
     (state) => (workspaceKey && state.workbenchByWorkspace[workspaceKey]?.mode) || "agent",
   );
+  return isResearchMode ? "agent" : storedMode;
 }
 
 /**
@@ -65,14 +68,17 @@ export function usePimiWorkbenchMode(workspaceKey: string | null) {
 export function useFollowWorkbenchMode(workspaceKey: string | null, enabled: boolean) {
   const hydrated = useWorkspaceLayoutStoreHydrated();
   const layoutMode = useWorkspaceLayoutStore((state) => state.layoutMode);
+  const isResearchMode = useSettings((settings) => settings.workspaceMode === "research");
   const toast = useToast();
   // The toast API's identity must not re-run the effect, or an unsaved chat would toast every render.
   const showUnsaved = useStableEvent(() => toast.show(i18n.t("ideMode.unsavedLayout")));
   useLayoutEffect(() => {
-    if (!hydrated || !enabled || layoutMode !== "split-panes" || !workspaceKey) return;
+    if (!hydrated || !enabled || isResearchMode || layoutMode !== "split-panes" || !workspaceKey) {
+      return;
+    }
     const result = useWorkspaceLayoutStore.getState().followWindowWorkbench(workspaceKey);
     if (result === "unsaved") showUnsaved();
-  }, [enabled, hydrated, layoutMode, showUnsaved, workspaceKey]);
+  }, [enabled, hydrated, isResearchMode, layoutMode, showUnsaved, workspaceKey]);
 }
 
 /** Leaving an IDE opened from another chat goes back to that chat. True when it did. */

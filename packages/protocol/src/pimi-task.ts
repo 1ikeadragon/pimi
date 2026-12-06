@@ -178,8 +178,9 @@ export interface PimiVoiceResult extends PimiVoiceEffect {
 
 export const PIMI_SPACES_ROUTE = "/api/pimi/spaces";
 export const PIMI_SPACE_IMAGE_BYTES = 4 * 1024 * 1024;
-// The request includes base64 encoding and its JSON envelope.
-export const PIMI_SPACE_REQUEST_BYTES = 6 * 1024 * 1024;
+export const PIMI_SPACE_PDF_BYTES = 24 * 1024 * 1024;
+// The request includes base64 encoding and its JSON envelope (large enough for 24 MB PDFs).
+export const PIMI_SPACE_REQUEST_BYTES = 34 * 1024 * 1024;
 
 export const PIMI_VIDEO_EMBED_ORIGIN = "https://www.youtube-nocookie.com";
 export const PIMI_X_EMBED_PAGE = "https://platform.twitter.com/embed/Tweet.html";

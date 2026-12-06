@@ -2,6 +2,7 @@ import { GitBranch } from "lucide-react-native";
 import { Text, View } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { useIsCompactFormFactor } from "@/constants/layout";
+import { useAppSettings } from "@/hooks/use-settings";
 import { HostBadge } from "@/hosts/host-badge";
 import { useHostBadges } from "@/hosts/use-host-badges";
 import { LabelChips } from "@/labels";
@@ -46,21 +47,30 @@ export function WorkspaceHeaderProjectRow({
   workspaceId: string;
 }) {
   const isCompact = useIsCompactFormFactor();
+  const { settings } = useAppSettings();
+  const effectiveBranch = settings.workspaceMode === "research" ? null : branch;
   // The header names the workspace's chat, so it shows that chat's labels.
   const labelTarget = useWorkspaceChatTarget(serverId, workspaceId);
   const hasLabels = useTargetLabelIds(serverId, labelTarget).length > 0;
   const hostBadge = useHostBadges({ enabled: isCompact }).get(serverId) ?? null;
   const showProject = isSubtitleDistinct || isCompact;
-  if (!showProject && !hostBadge && !branch && !hasLabels) {
+  if (!showProject && !hostBadge && !effectiveBranch && !hasLabels) {
     return null;
   }
-  if (isSingleChip({ isCompact, branch, hasHostBadge: hostBadge !== null, hasLabels })) {
+  if (
+    isSingleChip({
+      isCompact,
+      branch: effectiveBranch,
+      hasHostBadge: hostBadge !== null,
+      hasLabels,
+    })
+  ) {
     // One chip, as in the mock: "billing-api / main" with the branch glyph.
     return (
       <View style={styles.crumbChip} testID="workspace-header-branch">
         <ThemedGitBranch size={12} uniProps={branchIconMapping} />
         <Text style={styles.branchText} numberOfLines={1}>
-          {showProject ? `${subtitle} / ${branch}` : branch}
+          {showProject ? `${subtitle} / ${effectiveBranch}` : effectiveBranch}
         </Text>
       </View>
     );
@@ -76,16 +86,18 @@ export function WorkspaceHeaderProjectRow({
           {subtitle}
         </Text>
       ) : null}
-      {showProject && branch ? <Text style={styles.separator}>·</Text> : null}
-      {branch ? (
+      {showProject && effectiveBranch ? <Text style={styles.separator}>·</Text> : null}
+      {effectiveBranch ? (
         <View style={styles.branch} testID="workspace-header-branch">
           <ThemedGitBranch size={12} uniProps={branchIconMapping} />
           <Text style={styles.branchText} numberOfLines={1}>
-            {branch}
+            {effectiveBranch}
           </Text>
         </View>
       ) : null}
-      {(showProject || branch) && hostBadge ? <Text style={styles.separator}>·</Text> : null}
+      {(showProject || effectiveBranch) && hostBadge ? (
+        <Text style={styles.separator}>·</Text>
+      ) : null}
       {hostBadge ? <HostBadge badge={hostBadge} /> : null}
       {hasLabels ? <LabelChips serverId={serverId} target={labelTarget} /> : null}
     </View>

@@ -11,6 +11,7 @@ import { useTranslation } from "@/i18n/use-translation";
 import { Globe, SquarePen, SquareTerminal } from "lucide-react-native";
 import { invariant } from "@/utils/invariant";
 import { useIsCompactFormFactor } from "@/constants/layout";
+import { useAppSettings } from "@/hooks/use-settings";
 import { useDaemonConfig } from "@/hooks/use-daemon-config";
 import { pluginIconComponent } from "@/plugins/icons";
 import { useInstalledPlugins } from "@/plugins/registry";
@@ -115,6 +116,8 @@ export function useWorkspaceTabLaunchCatalog(input: {
   const editTerminalProfiles = useCallback(() => {
     router.push(buildSettingsHostSectionRoute(serverId, "terminals") as Href);
   }, [router, serverId]);
+  const { settings } = useAppSettings();
+  const isResearchMode = settings.workspaceMode === "research";
 
   return useMemo(() => {
     const changesPresentation = getLaunchPresentation("changes_tree");
@@ -138,6 +141,7 @@ export function useWorkspaceTabLaunchCatalog(input: {
         shortcutActionId: "workspace-terminal-new",
         disabled: launcher.terminalDisabled,
         panelKind: "terminal",
+        hidden: isResearchMode,
         launch: launchSelection(BUILT_IN_SELECTIONS.terminal),
       },
       changes: {
@@ -146,7 +150,7 @@ export function useWorkspaceTabLaunchCatalog(input: {
         Icon: changesPresentation.icon,
         disabled: false,
         panelKind: "changes_tree",
-        hidden: !launcher.showChanges,
+        hidden: isResearchMode || !launcher.showChanges,
         launch: launchSelection(BUILT_IN_SELECTIONS.changes),
       },
       diff: {
@@ -157,7 +161,7 @@ export function useWorkspaceTabLaunchCatalog(input: {
         disabled: false,
         panelKind: "working_diff",
         // Compact Changes shows each file's diff inline, so a separate Diff panel is redundant.
-        hidden: !launcher.showChanges || isCompact,
+        hidden: isResearchMode || !launcher.showChanges || isCompact,
         launch: launchSelection(BUILT_IN_SELECTIONS.diff),
       },
       files: {
@@ -167,6 +171,7 @@ export function useWorkspaceTabLaunchCatalog(input: {
         shortcutActionId: "workspace-tab-target-files",
         disabled: false,
         panelKind: "files",
+        hidden: isResearchMode,
         launch: launchSelection(BUILT_IN_SELECTIONS.files),
       },
       browser: {
@@ -185,7 +190,7 @@ export function useWorkspaceTabLaunchCatalog(input: {
         Icon: pullRequestPresentation.icon,
         disabled: false,
         panelKind: "pull_request",
-        hidden: !launcher.showPullRequest,
+        hidden: isResearchMode || !launcher.showPullRequest,
         launch: launchSelection(BUILT_IN_SELECTIONS.pullRequest),
       },
     };
@@ -221,7 +226,7 @@ export function useWorkspaceTabLaunchCatalog(input: {
     if (pluginItems.length > 0) {
       groups.push({ id: "plugin-panels", label: null, items: pluginItems });
     }
-    if (profiles.length > 0) {
+    if (!isResearchMode && profiles.length > 0) {
       groups.push({
         id: "terminal-profiles",
         label: t("workspace.tabs.actions.terminalProfilesMenu"),
@@ -251,6 +256,7 @@ export function useWorkspaceTabLaunchCatalog(input: {
     config?.terminalProfiles,
     editTerminalProfiles,
     isCompact,
+    isResearchMode,
     launchSelection,
     launcher,
     plugins,

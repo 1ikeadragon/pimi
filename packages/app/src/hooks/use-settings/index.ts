@@ -56,6 +56,7 @@ import {
   type Settings,
   type SidebarWorkspaceTrailing,
   type SettingsDeps,
+  type WorkspaceMode,
 } from "./storage";
 
 export {
@@ -103,6 +104,7 @@ export type {
   Settings,
   SettingsDeps,
   SidebarWorkspaceTrailing,
+  WorkspaceMode,
 };
 
 /**

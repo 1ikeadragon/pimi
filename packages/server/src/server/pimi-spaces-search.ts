@@ -8,8 +8,8 @@ import type { SpaceCard } from "./pimi-spaces.js";
 const CHUNK_STEP = 432;
 const CHUNK_OVERLAP = 80;
 const SEMANTIC_MATCH = 0.32;
+const MAX_EMBED_CONTENT = 24_000;
 
-type SearchableCard = Exclude<SpaceCard, { kind: "image" }>;
 interface Chunk {
   offset: number;
   vector: Float32Array;
@@ -19,10 +19,25 @@ interface Entry {
   chunks: Promise<Chunk[]>;
 }
 
-function cardText(card: Exclude<SearchableCard, { kind: "image" }>): string {
-  if (card.kind === "note") return card.text;
-  if (card.kind === "drawing") return card.outline;
-  return [card.preview?.title, card.preview?.text, card.url].filter(Boolean).join("\n");
+function cardText(card: SpaceCard, extraText?: string): string {
+  const metaParts = [
+    card.meta?.title,
+    card.meta?.tags?.join(" "),
+    card.meta?.readingStatus,
+    card.meta?.note,
+  ].filter(Boolean);
+
+  if (card.kind === "note") return [...metaParts, card.text].filter(Boolean).join("\n");
+  if (card.kind === "drawing") return [...metaParts, card.outline].filter(Boolean).join("\n");
+  if (card.kind === "pdf") {
+    return [...metaParts, card.title, card.filename, extraText || card.excerpt]
+      .filter(Boolean)
+      .join("\n");
+  }
+  if (card.kind === "image") return metaParts.join("\n");
+  return [...metaParts, card.preview?.title, card.preview?.text, card.url]
+    .filter(Boolean)
+    .join("\n");
 }
 
 function cosine(left: Float32Array, right: Float32Array): number {
@@ -33,10 +48,11 @@ function cosine(left: Float32Array, right: Float32Array): number {
 
 async function indexCard(content: string, embedder: SpacesEmbedder): Promise<Chunk[]> {
   const chunks: Chunk[] = [];
-  for (let offset = 0; offset < content.length; offset += CHUNK_STEP) {
-    const vector = embedder.embed(content.slice(offset, offset + CHUNK_STEP + CHUNK_OVERLAP));
+  const bounded = content.slice(0, MAX_EMBED_CONTENT);
+  for (let offset = 0; offset < bounded.length; offset += CHUNK_STEP) {
+    const vector = embedder.embed(bounded.slice(offset, offset + CHUNK_STEP + CHUNK_OVERLAP));
     if (vector) chunks.push({ offset, vector });
-    // Keep long notes from blocking unrelated daemon work.
+    // Keep long notes and PDFs from blocking unrelated daemon work.
     await setImmediate();
   }
   return chunks;
@@ -60,7 +76,12 @@ export class SpacesSearch {
   private readonly entries = new Map<string, Entry>();
   private embedder?: Promise<SpacesEmbedder | null>;
 
-  async search(cards: SpaceCard[], query: string, limit: number) {
+  async search(
+    cards: SpaceCard[],
+    query: string,
+    limit: number,
+    extraTexts?: ReadonlyMap<string, string>,
+  ) {
     const liveIds = new Set(cards.map((card) => card.id));
     for (const id of this.entries.keys()) {
       if (!liveIds.has(id)) this.entries.delete(id);
@@ -70,11 +91,11 @@ export class SpacesSearch {
     const embedder = await (this.embedder ??= loadSpacesEmbedder().catch(() => null));
     const queryVector = embedder?.embed(query) ?? null;
     const terms = query.toLowerCase().split(/\s+/);
-    const matches: { card: SearchableCard; excerpt: string; exact: boolean; score: number }[] = [];
+    const matches: { card: SpaceCard; excerpt: string; exact: boolean; score: number }[] = [];
 
     for (const card of cards) {
-      if (card.kind === "image") continue;
-      const content = cardText(card);
+      const content = cardText(card, extraTexts?.get(card.id));
+      if (!content) continue;
       const normalized = content.toLowerCase();
       const exact = terms.every((term) => normalized.includes(term));
       let chunks: Chunk[] = [];

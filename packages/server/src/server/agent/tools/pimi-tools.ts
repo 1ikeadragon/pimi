@@ -725,6 +725,18 @@ function summarizeSpaceCard(card: Awaited<ReturnType<PimiSpaces["list"]>>[number
     const excerpt = card.outline.length > 300 ? `${card.outline.slice(0, 300)}…` : card.outline;
     return { ...base, elementCount: card.elements.length, outline: excerpt };
   }
+  if (card.kind === "pdf") {
+    return {
+      ...base,
+      filename: card.filename,
+      title: card.meta?.title || card.title,
+      pageCount: card.pageCount,
+      tags: card.meta?.tags ?? [],
+      readingStatus: card.meta?.readingStatus ?? null,
+      note: card.meta?.note ?? null,
+      excerpt: card.excerpt.slice(0, 240),
+    };
+  }
   return { ...base, mime: card.mime };
 }
 
@@ -756,11 +768,17 @@ function registerSpacesTools(
       description:
         "List cards on the Spaces infinite canvas (notes, links, drawings/diagrams, and images), newest first, with their space: reference, position (`at`), and summary/outline.",
       inputSchema: z.strictObject({
-        kind: z.enum(["note", "link", "drawing", "image"]).optional(),
+        kind: z.enum(["note", "link", "drawing", "image", "pdf"]).optional(),
         limit: z.number().int().min(1).max(200).default(50),
       }),
     },
-    async ({ kind, limit }: { kind?: "note" | "link" | "drawing" | "image"; limit: number }) => {
+    async ({
+      kind,
+      limit,
+    }: {
+      kind?: "note" | "link" | "drawing" | "image" | "pdf";
+      limit: number;
+    }) => {
       requireCaller();
       const all = await spaces.list();
       const filtered = kind ? all.filter((card) => card.kind === kind) : all;
@@ -829,6 +847,26 @@ function registerSpacesTools(
           AbortSignal.timeout(PAGE_TIMEOUT_MS),
         ).catch(() => null);
         const result = { url: item.url, preview: item.preview ?? null, ...(page && { page }) };
+        return {
+          content: [{ type: "text", text: JSON.stringify(result) }],
+          structuredContent: ensureValidJson(result),
+        };
+      }
+      if (item.kind === "pdf") {
+        const fullText = "text" in item ? item.text : item.excerpt;
+        const result = {
+          id: item.id,
+          reference: `space:${item.id}`,
+          kind: "pdf",
+          filename: item.filename,
+          title: item.meta?.title || item.title,
+          pageCount: item.pageCount,
+          tags: item.meta?.tags ?? [],
+          readingStatus: item.meta?.readingStatus ?? null,
+          note: item.meta?.note ?? null,
+          text: fullText.slice(0, 60_000),
+          truncated: fullText.length > 60_000,
+        };
         return {
           content: [{ type: "text", text: JSON.stringify(result) }],
           structuredContent: ensureValidJson(result),

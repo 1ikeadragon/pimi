@@ -261,12 +261,25 @@ export function resolveStartupRoute(input: ResolveStartupRouteInput): StartupRou
 }
 
 export function bindHostRuntimeAppState(
-  store: { setAppVisible: (visible: boolean) => void },
+  store: { setAppVisible: (visible: boolean) => void; handleNetworkRestored?: () => void },
   appState: Pick<typeof AppState, "currentState" | "addEventListener">,
 ): () => void {
   const subscription = appState.addEventListener("change", (state) => {
     store.setAppVisible(state === "active");
   });
+  const handleOnline = () => {
+    store.handleNetworkRestored?.();
+  };
+  const hasWindowEvents =
+    typeof window !== "undefined" && typeof window.addEventListener === "function";
+  if (hasWindowEvents) {
+    window.addEventListener("online", handleOnline);
+  }
   store.setAppVisible(appState.currentState === "active");
-  return () => subscription.remove();
+  return () => {
+    subscription.remove();
+    if (hasWindowEvents) {
+      window.removeEventListener("online", handleOnline);
+    }
+  };
 }

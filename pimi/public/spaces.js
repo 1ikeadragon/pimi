@@ -21,8 +21,50 @@ import {
   shapeAt,
   textBox,
 } from "./spaces-drawing.js";
+import { renderScannablePaper } from "./spaces-scannable.js";
 
 const imageTypes = new Set(["image/png", "image/jpeg", "image/webp"]);
+const MAX_PDF_BYTES = 24 * 1024 * 1024;
+const STATUS_LABELS = { "to-read": "To Read", reading: "Reading", done: "Done" };
+const STATUS_ORDER = ["to-read", "reading", "done"];
+
+function isPdfFile(file) {
+  return (
+    file.type === "application/pdf" ||
+    (typeof file.name === "string" && file.name.toLowerCase().endsWith(".pdf"))
+  );
+}
+
+function pdfInput(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.addEventListener("error", () => reject(new Error("Couldn’t read the PDF file.")), {
+      once: true,
+    });
+    reader.addEventListener(
+      "load",
+      () => {
+        resolve({
+          action: "add-pdf",
+          filename: file.name || "paper.pdf",
+          data: reader.result.split(",", 2)[1],
+        });
+      },
+      { once: true },
+    );
+    reader.readAsDataURL(file);
+  });
+}
+
+function pdfUrl(id) {
+  return "/api/spaces/pdf?id=" + encodeURIComponent(id);
+}
+
+function formatFileSize(bytes) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "";
+  if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+  return Math.max(1, Math.round(bytes / 1024)) + " KB";
+}
 
 function imageInput(file) {
   return new Promise((resolve, reject) => {
@@ -41,8 +83,9 @@ function imageInput(file) {
   });
 }
 
-function imageUrl(id) {
-  return "/api/spaces/image?id=" + encodeURIComponent(id);
+function imageUrl(id, version) {
+  const base = "/api/spaces/image?id=" + encodeURIComponent(id);
+  return version ? base + "&v=" + encodeURIComponent(version) : base;
 }
 
 function inlineEmbed(url) {
@@ -68,6 +111,43 @@ function inlineEmbed(url) {
 // A paper is shown as the arXiv HTML itself; its scraped abstract page text would repeat it.
 function isPaper(item) {
   return item?.kind === "link" && inlineEmbed(item.embedUrl)?.kind === "arxiv";
+}
+
+function isPdf(item) {
+  return item?.kind === "pdf";
+}
+
+function isReadablePaper(item) {
+  return isPdf(item) || isPaper(item);
+}
+
+function supportsScannable(item) {
+  return isPdf(item) || item?.kind === "link";
+}
+
+function linkDisplayTitle(item) {
+  if (item.preview?.title) return item.preview.title;
+  const embed = inlineEmbed(item.embedUrl);
+  if (embed?.name) return embed.name;
+  const url = URL.parse(item.url);
+  return (url ? githubRepository(url) || url.host : null) || item.url;
+}
+
+function itemDisplayTitle(item) {
+  if (!item) return "Untitled";
+  if (item.meta?.title) return item.meta.title;
+  switch (item.kind) {
+    case "pdf":
+      return item.title || item.filename || "PDF Paper";
+    case "link":
+      return linkDisplayTitle(item);
+    case "note":
+      return item.text.split(/\r?\n/, 1)[0].trim().slice(0, 96) || "Note";
+    case "drawing":
+      return (item.outline || "").split(/\r?\n/, 1)[0].trim().slice(0, 96) || "Diagram";
+    default:
+      return "Image";
+  }
 }
 
 function githubRepository(url) {
@@ -158,10 +238,27 @@ export function createSpacesView({ $, api, button, element, message }) {
   const viewport = $("spaces-viewport");
   const searchInput = $("spaces-search");
   const editor = $("spaces-card-dialog");
+  const reactRoot = $("spaces-reader-react-root");
+  const cardForm = $("spaces-card-form");
   const confirmation = $("spaces-remove-dialog");
   const preview = $("spaces-card-image");
   const reader = $("spaces-paper-reader");
   const paperUnavailable = $("spaces-paper-unavailable");
+  const libraryPanel = $("spaces-library");
+  const scannableReader = $("spaces-scannable-reader");
+  const scannableLoading = $("spaces-scannable-loading");
+  const paperStage = $("spaces-paper-stage");
+  const paperOriginalPane = $("spaces-paper-original-pane");
+  const scannablePane = $("spaces-scannable-pane");
+  const readerModes = $("spaces-reader-modes");
+  const readerWorkspace = $("spaces-reader-workspace");
+  const notesDrawer = $("spaces-notes-drawer");
+  const titleInput = $("spaces-card-title-input");
+  const statusSelect = $("spaces-card-status-select");
+  const noteTextarea = $("spaces-card-note");
+  const tagInput = $("spaces-card-tag-input");
+  const tagsContainer = $("spaces-card-tags");
+  const autoTagToggle = $("spaces-autotag-toggle");
   const colors = $("spaces-colors");
   const marqueeNode = $("spaces-marquee");
   const zoomResetButton = $("spaces-zoom-reset");
@@ -188,6 +285,41 @@ export function createSpacesView({ $, api, button, element, message }) {
   const signatures = new WeakMap();
   const unavailablePapers = new Set();
   const items = new Map();
+  const paperTextCache = new Map();
+
+  // Library + Paper Reader state
+  const VIEW_MODE_KEY = "pimi.spaces.viewMode";
+  const READER_MODE_KEY = "pimi.spaces.readerMode";
+  const SCAN_PREFS_KEY = "pimi.spaces.scanPrefs";
+  let viewMode = localStorage.getItem(VIEW_MODE_KEY) === "library" ? "library" : "canvas";
+  let readerMode = localStorage.getItem(READER_MODE_KEY) || "split";
+  if (!["original", "split", "scannable"].includes(readerMode)) readerMode = "split";
+  let scanPrefs = (() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(SCAN_PREFS_KEY));
+      const tint = ["theme", "paper", "sage", "slate"].includes(saved?.paperTint)
+        ? saved.paperTint
+        : "theme";
+      return {
+        focusMode: Boolean(saved?.focusMode),
+        foldClauses: saved?.foldClauses !== false,
+        fontScale: Number.isFinite(saved?.fontScale)
+          ? Math.min(1.4, Math.max(0.84, saved.fontScale))
+          : 1,
+        paperTint: tint,
+      };
+    } catch {
+      return { focusMode: false, foldClauses: true, fontScale: 1, paperTint: "theme" };
+    }
+  })();
+  let notesDrawerOpen = true;
+  let spacesSettings = { autoTag: true };
+  let libFilter = { kind: "all", status: null, tag: null, sort: "recent" };
+  let noteSaveTimer = 0;
+  let noteDirtyId = null;
+  let paperLoadGeneration = 0;
+  let reactPaperLoading = false;
+  let reactReaderError = "";
 
   // The canvas. A world point p shows at p * zoom + pan inside the viewport. Card positions are
   // world points of a card's top-left corner; the page holds the latest copy of each.
@@ -556,15 +688,348 @@ export function createSpacesView({ $, api, button, element, message }) {
     updatePaperReader();
   }
 
-  function updatePaperReader() {
-    const embed = current?.kind === "link" ? inlineEmbed(current.embedUrl) : null;
-    const paper = embed?.kind === "arxiv" ? embed : null;
-    const unavailable = paper && unavailablePapers.has(paper.url);
+  function saveScanPrefs() {
+    try {
+      localStorage.setItem(SCAN_PREFS_KEY, JSON.stringify(scanPrefs));
+    } catch {
+      // Ignore storage errors in private contexts.
+    }
+  }
+
+  function applyViewMode(nextMode) {
+    viewMode = nextMode === "library" ? "library" : "canvas";
+    section.dataset.view = viewMode;
+    libraryPanel.hidden = viewMode !== "library";
+    $("spaces-mode-canvas").setAttribute("aria-selected", String(viewMode === "canvas"));
+    $("spaces-mode-library").setAttribute("aria-selected", String(viewMode === "library"));
+    $("spaces-subtitle").textContent =
+      viewMode === "library"
+        ? "Papers, PDFs, notes & tags — searchable and auto-organized."
+        : "Drop PDFs, paste links, or sketch ideas.";
+    try {
+      localStorage.setItem(VIEW_MODE_KEY, viewMode);
+    } catch {
+      // Ignore storage errors.
+    }
+    if (viewMode === "library") renderLibrary();
+    else {
+      layoutUnplaced();
+      updateEmbedVisibility();
+    }
+  }
+
+  function effectiveReaderMode(item) {
+    if (!item || !supportsScannable(item)) return "original";
+    if (!isReadablePaper(item)) {
+      // Plain web links don't have an embedded original PDF/arXiv iframe; use Original (link preview) or Scannable.
+      return readerMode === "scannable" ? "scannable" : "original";
+    }
+    if (readerMode === "split" && window.innerWidth < 960) return "original";
+    return readerMode;
+  }
+
+  function updateNotesDrawerVisibility() {
+    notesDrawer.hidden = !notesDrawerOpen;
+    readerWorkspace.classList.toggle("notes-hidden", !notesDrawerOpen);
+    $("spaces-toggle-notes").setAttribute("aria-pressed", String(notesDrawerOpen));
+  }
+
+  function renderCurrentScannable(paper) {
+    const prevScrollTop = scannableReader.querySelector(".indent-page")?.scrollTop ?? 0;
+    renderScannablePaper(scannableReader, paper, {
+      focusMode: scanPrefs.focusMode,
+      foldClauses: scanPrefs.foldClauses,
+      fontScale: scanPrefs.fontScale,
+      paperTint: scanPrefs.paperTint,
+      onToggleFocus: () => {
+        scanPrefs.focusMode = !scanPrefs.focusMode;
+        saveScanPrefs();
+        const shell = scannableReader.querySelector(".indent-shell");
+        if (shell) {
+          shell.classList.toggle("indent-focus", scanPrefs.focusMode);
+          shell
+            .querySelector('[data-action="focus"]')
+            ?.setAttribute("aria-pressed", String(scanPrefs.focusMode));
+        } else {
+          renderCurrentScannable(paper);
+        }
+      },
+      onToggleFold: () => {
+        scanPrefs.foldClauses = !scanPrefs.foldClauses;
+        saveScanPrefs();
+        renderCurrentScannable(paper);
+      },
+      onChangeScale: (delta) => {
+        scanPrefs.fontScale =
+          Math.round(clamp(scanPrefs.fontScale + delta, 0.84, 1.38) * 100) / 100;
+        saveScanPrefs();
+        const shell = scannableReader.querySelector(".indent-shell");
+        if (shell) shell.style.setProperty("--indent-scale", String(scanPrefs.fontScale));
+        else renderCurrentScannable(paper);
+      },
+      onChangeTint: (nextTint) => {
+        scanPrefs.paperTint = nextTint;
+        saveScanPrefs();
+        const shell = scannableReader.querySelector(".indent-shell");
+        if (shell) {
+          shell.dataset.tint = nextTint;
+          for (const dot of shell.querySelectorAll(".indent-tint-dot")) {
+            dot.setAttribute(
+              "aria-pressed",
+              String(dot.classList.contains(`indent-tint-${nextTint}`)),
+            );
+          }
+        } else {
+          renderCurrentScannable(paper);
+        }
+      },
+    });
+    if (prevScrollTop > 0) {
+      const nextBody = scannableReader.querySelector(".indent-page");
+      if (nextBody) nextBody.scrollTop = prevScrollTop;
+    }
+  }
+
+  function usesReactReader(item) {
+    return Boolean(
+      window.PimiPaperReader &&
+      item &&
+      (isReadablePaper(item) || item.kind === "link" || item.kind === "note"),
+    );
+  }
+
+  function formatCardMeta(item) {
+    if (!item) return "";
+    if (item.kind === "pdf") {
+      const parts = ["PDF", `${item.pageCount} ${item.pageCount === 1 ? "page" : "pages"}`];
+      const size = formatFileSize(item.sizeBytes);
+      if (size) parts.push(size);
+      return parts.join(" · ");
+    }
+    if (item.kind === "link") {
+      const url = URL.parse(item.url);
+      return isPaper(item) ? "arXiv paper" : (url?.host ?? "");
+    }
+    if (item.kind === "drawing") return `Diagram · ${item.elements.length} elements`;
+    if (item.kind === "note") return "Note";
+    if (item.kind === "image") return "Image";
+    return "";
+  }
+
+  function toReactReaderItem(item) {
+    return {
+      id: item.id,
+      kind: item.kind,
+      title: item.meta?.title ?? "",
+      filename: item.filename,
+      text: item.text,
+      excerpt: item.excerpt || item.preview?.text || "",
+      url: item.url,
+      embedUrl: item.embedUrl,
+      pageCount: item.pageCount,
+      bytes: item.sizeBytes,
+      tags: item.meta?.tags ?? [],
+      readingStatus: item.meta?.readingStatus ?? null,
+      note: item.meta?.note ?? "",
+    };
+  }
+
+  function reactReaderHandlers() {
+    return {
+      onModeChange: (nextMode) => {
+        readerMode = nextMode;
+        try {
+          localStorage.setItem(READER_MODE_KEY, readerMode);
+        } catch {
+          // Ignore storage errors.
+        }
+        if (current && supportsScannable(current) && !paperTextCache.has(current.id)) {
+          void ensureScannableLoaded(current);
+        }
+        mountReactReader(current);
+      },
+      onToggleNotesDrawer: (open) => {
+        notesDrawerOpen = open;
+        mountReactReader(current);
+      },
+      onUpdateScanPrefs: (patch) => {
+        scanPrefs = { ...scanPrefs, ...patch };
+        saveScanPrefs();
+        mountReactReader(current);
+      },
+      onSaveTitle: async (title) => {
+        await saveCurrentMeta({ title });
+      },
+      onSaveStatus: async (status) => {
+        await saveCurrentMeta({ readingStatus: status || null });
+      },
+      onAddTag: async (tag) => {
+        if (!current) return;
+        const normalized = tag.toLowerCase().replace(/^#/, "").trim();
+        if (!normalized) return;
+        const existing = current.meta?.tags ?? [];
+        if (existing.includes(normalized)) return;
+        await saveCurrentMeta({ tags: [...existing, normalized] });
+      },
+      onRemoveTag: async (tag) => {
+        if (!current) return;
+        const existing = current.meta?.tags ?? [];
+        await saveCurrentMeta({ tags: existing.filter((t) => t !== tag) });
+      },
+      onAutoTag: async () => {
+        if (!current) return;
+        const id = current.id;
+        try {
+          reactReaderError = "";
+          const { item: updated } = await api("spaces", { action: "auto-tag", id });
+          applyUpdatedItem(updated);
+          message("spaces-status", "Tags updated.");
+        } catch (error) {
+          reactReaderError = error.message;
+          mountReactReader(current);
+        }
+      },
+      onSaveNote: async (note) => {
+        await saveCurrentMeta({ note }, { silent: true });
+      },
+      onCopyReference: async () => {
+        if (!current) return;
+        await navigator.clipboard.writeText("space:" + current.id);
+      },
+      onRemove: () => {
+        confirmRemoval();
+      },
+      onClose: () => {
+        dismissCard();
+      },
+    };
+  }
+
+  function mountReactReader(item) {
+    if (!item || !usesReactReader(item) || !editor.open) return;
+    const embed = item.kind === "link" ? inlineEmbed(item.embedUrl) : null;
+    const arxivUrl =
+      embed?.kind === "arxiv" && !unavailablePapers.has(embed.url) ? embed.url : null;
+    window.PimiPaperReader.mount(reactRoot, {
+      item: toReactReaderItem(item),
+      displayTitle: itemDisplayTitle(item),
+      metaText: formatCardMeta(item),
+      pdfUrl: isPdf(item) ? pdfUrl(item.id) : null,
+      arxivUrl,
+      isReadablePaper: isReadablePaper(item),
+      supportsScannable: supportsScannable(item),
+      initialMode: effectiveReaderMode(item),
+      paper: paperTextCache.get(item.id) ?? null,
+      paperLoading: reactPaperLoading,
+      scanPrefs: { ...scanPrefs },
+      notesDrawerOpen,
+      errorText: reactReaderError,
+      portalContainer: editor,
+      ...reactReaderHandlers(),
+    });
+  }
+
+  async function ensureScannableLoaded(item) {
+    if (!item || !supportsScannable(item)) return;
+    const cached = paperTextCache.get(item.id);
+    if (cached) {
+      reactPaperLoading = false;
+      scannableLoading.hidden = true;
+      if (usesReactReader(item)) mountReactReader(item);
+      else renderCurrentScannable(cached);
+      return;
+    }
+    const gen = ++paperLoadGeneration;
+    reactPaperLoading = true;
+    if (usesReactReader(item)) mountReactReader(item);
+    else {
+      scannableReader.replaceChildren();
+      scannableLoading.hidden = false;
+    }
+    try {
+      const { paper } = await api("spaces", { action: "paper-text", id: item.id });
+      if (!editor.open || current?.id !== item.id || gen !== paperLoadGeneration) return;
+      paperTextCache.set(item.id, paper);
+      reactPaperLoading = false;
+      scannableLoading.hidden = true;
+      if (usesReactReader(item)) mountReactReader(item);
+      else renderCurrentScannable(paper);
+    } catch {
+      if (!editor.open || current?.id !== item.id || gen !== paperLoadGeneration) return;
+      reactPaperLoading = false;
+      scannableLoading.hidden = true;
+      const fallback = { title: itemDisplayTitle(item), text: "" };
+      if (usesReactReader(item)) mountReactReader(item);
+      else renderCurrentScannable(fallback);
+    }
+  }
+
+  function syncOriginalPaperFrame(item, isOpen, showOriginal) {
+    if (!isOpen || !showOriginal) {
+      reader.hidden = true;
+      paperUnavailable.hidden = true;
+      reader.replaceChildren();
+      return;
+    }
+    if (isPdf(item)) {
+      paperUnavailable.hidden = true;
+      reader.hidden = false;
+      const src = pdfUrl(item.id);
+      if (reader.firstElementChild?.getAttribute("src") !== src) {
+        const frame = document.createElement("iframe");
+        frame.src = src;
+        frame.title = itemDisplayTitle(item);
+        reader.replaceChildren(frame);
+      }
+      return;
+    }
+    const embed = item?.kind === "link" ? inlineEmbed(item.embedUrl) : null;
+    const arxiv = embed?.kind === "arxiv" ? embed : null;
+    if (!arxiv) {
+      reader.hidden = true;
+      paperUnavailable.hidden = true;
+      reader.replaceChildren();
+      return;
+    }
+    const unavailable = unavailablePapers.has(arxiv.url);
     paperUnavailable.hidden = !unavailable;
-    const show = paper && !unavailable && active && editor.open && !document.hidden;
-    reader.hidden = !show;
-    if (!show) reader.replaceChildren();
-    else if (reader.firstElementChild?.src !== paper.url) reader.replaceChildren(embedFrame(paper));
+    reader.hidden = unavailable;
+    if (unavailable) reader.replaceChildren();
+    else if (reader.firstElementChild?.src !== arxiv.url) reader.replaceChildren(embedFrame(arxiv));
+  }
+
+  function updatePaperReader() {
+    const item = current;
+    if (usesReactReader(item) && editor.open) return;
+    const isOpen = Boolean(item && active && editor.open && !document.hidden);
+    const scannableCapable = supportsScannable(item);
+    const mode = effectiveReaderMode(item);
+
+    readerModes.hidden = !scannableCapable;
+    const narrow = window.innerWidth < 960;
+    for (const tab of readerModes.querySelectorAll("[data-reader-mode]")) {
+      const tabMode = tab.dataset.readerMode;
+      tab.hidden = tabMode === "split" && (!isReadablePaper(item) || narrow);
+      tab.setAttribute("aria-selected", String(tabMode === mode));
+    }
+
+    const usePaperStage = scannableCapable && (isReadablePaper(item) || mode === "scannable");
+    editor.classList.toggle("spaces-dialog-paper", usePaperStage);
+    paperStage.hidden = !usePaperStage;
+    paperStage.dataset.readerMode = mode;
+    $("spaces-card-link").hidden = !(
+      item?.kind === "link" &&
+      !isPaper(item) &&
+      mode !== "scannable"
+    );
+
+    const showOriginal = usePaperStage && (mode === "original" || mode === "split");
+    const showScannable = usePaperStage && (mode === "scannable" || mode === "split");
+    paperOriginalPane.hidden = !showOriginal;
+    scannablePane.hidden = !showScannable;
+
+    syncOriginalPaperFrame(item, isOpen, showOriginal);
+    if (isOpen && showScannable) void ensureScannableLoaded(item);
   }
 
   function hasDirtyFrames() {
@@ -621,6 +1086,8 @@ export function createSpacesView({ $, api, button, element, message }) {
     busy = value;
     mutating = value && !background;
     $("spaces-image").disabled = mutating;
+    $("spaces-pdf").disabled = mutating;
+    $("spaces-lib-add-pdf").disabled = mutating;
     for (const id of ["spaces-close", "spaces-remove"]) $(id).disabled = mutating;
   }
 
@@ -667,7 +1134,10 @@ export function createSpacesView({ $, api, button, element, message }) {
     body.hidden = !body.textContent;
     const excerpt = item?.preview?.truncated ? "Preview excerpt" : status;
     message("spaces-card-link-status", isPaper(item) ? "" : excerpt);
-    if (item?.preview?.title) $("spaces-card-title").textContent = item.preview.title;
+    if (item?.preview?.title && !item.meta?.title) {
+      $("spaces-card-title").textContent = item.preview.title;
+      titleInput.value = item.preview.title;
+    }
   }
 
   function showCardPreview(loaded) {
@@ -709,29 +1179,145 @@ export function createSpacesView({ $, api, button, element, message }) {
     }
   }
 
+  function renderCardTags(item) {
+    tagsContainer.replaceChildren();
+    const tags = item?.meta?.tags ?? [];
+    for (const tag of tags) {
+      const chip = element("span", "spaces-tag-removable");
+      chip.append(document.createTextNode("#" + tag));
+      const del = button("spaces-tag-remove", "×", () => {
+        const next = (current?.meta?.tags ?? []).filter((entry) => entry !== tag);
+        void saveCurrentMeta({ tags: next });
+      });
+      del.setAttribute("aria-label", "Remove tag " + tag);
+      chip.append(del);
+      tagsContainer.append(chip);
+    }
+  }
+
+  function replaceCardNode(existing, next) {
+    const wasSelected = selectedCards.has(existing);
+    const wasPrimary = selectedCard === existing;
+    const frame = frames.get(existing);
+    if (frame) forget(frame);
+    const old = existing.querySelector(".spaces-embed");
+    if (old) observer.unobserve(old);
+    existing.replaceWith(next);
+    if (wasSelected) {
+      selectedCards.delete(existing);
+      selectedCards.add(next);
+      next.classList.add("spaces-selected");
+      if (wasPrimary) selectedCard = next;
+    }
+  }
+
+  function applyUpdatedItem(updated) {
+    if (!updated) return;
+    items.set(updated.id, updated);
+    if (current?.id === updated.id) {
+      current = updated;
+      if (usesReactReader(updated) && editor.open) {
+        mountReactReader(updated);
+      } else {
+        renderCardTags(updated);
+        statusSelect.value = updated.meta?.readingStatus ?? "";
+      }
+    }
+    const existing = $("space-card-" + updated.id);
+    if (existing && !holdsLocalState(existing)) {
+      const next = card(updated);
+      signatures.set(next, signature(updated));
+      const at = positions.get(updated.id) ?? updated.at;
+      if (at) place(next, at);
+      replaceCardNode(existing, next);
+    }
+    if (viewMode === "library") renderLibrary();
+  }
+
+  async function saveCurrentMeta(patch, { silent = false } = {}) {
+    if (!current) return;
+    const id = current.id;
+    try {
+      const { item } = await api("spaces", { action: "update-meta", id, ...patch });
+      applyUpdatedItem(item);
+      if (!silent && patch.note !== undefined && current?.id === id) {
+        $("spaces-note-save-state").textContent = "Saved";
+      }
+    } catch (error) {
+      if (current?.id === id) message("spaces-card-error", error.message);
+    }
+  }
+
+  function flushPendingNoteSave() {
+    clearTimeout(noteSaveTimer);
+    noteSaveTimer = 0;
+    if (!noteDirtyId || current?.id !== noteDirtyId) {
+      noteDirtyId = null;
+      return;
+    }
+    noteDirtyId = null;
+    void saveCurrentMeta({ note: noteTextarea.value });
+  }
+
   function openLinkDetails(item) {
     const link = item?.kind === "link" ? item : null;
-    $("spaces-card-link").hidden = !link;
     $("spaces-card-url").textContent = link?.url ?? "";
-    $("spaces-open-link").dataset.spaceUrl = link?.url ?? "";
+    const openBtn = $("spaces-open-link");
+    openBtn.dataset.spaceUrl = link?.url ?? "";
+    openBtn.hidden = !link;
     showLinkText(link, link && !link.preview ? "Loading link text…" : "");
     if (link && !link.preview) void loadLinkText(link);
   }
 
-  // Links and images open in a dialog; notes and drawings are edited where they sit.
   function openCard(item) {
+    flushPendingNoteSave();
     current = item;
-    const paper = isPaper(item);
-    editor.classList.toggle("spaces-dialog-paper", paper);
-    let title = "Image";
-    if (item.kind === "link") title = paper ? "arXiv paper" : "Link";
-    $("spaces-card-title").textContent = title;
+    reactReaderError = "";
+    const displayTitle = itemDisplayTitle(item);
+    $("spaces-card-title").textContent = displayTitle;
+
+    if (usesReactReader(item)) {
+      cardForm.hidden = true;
+      reactRoot.hidden = false;
+      editor.classList.remove("spaces-dialog-paper");
+      editor.classList.add("spaces-dialog-react");
+      if (!editor.open) editor.showModal();
+      pushCardEntry();
+      mountReactReader(item);
+      if (supportsScannable(item)) void ensureScannableLoaded(item);
+      return;
+    }
+
+    cardForm.hidden = false;
+    reactRoot.hidden = true;
+    editor.classList.remove("spaces-dialog-react");
+    window.PimiPaperReader?.unmount();
+    const readable = isReadablePaper(item);
+    editor.classList.toggle("spaces-dialog-paper", readable || supportsScannable(item));
+    titleInput.value = displayTitle;
     $("spaces-card-reference").textContent = "space:" + item.id;
+    $("spaces-card-subtitle-meta").textContent = formatCardMeta(item);
+
+    statusSelect.value = item.meta?.readingStatus ?? "";
+    renderCardTags(item);
+    tagInput.value = "";
+    noteTextarea.value = item.meta?.note ?? "";
+    $("spaces-note-save-state").textContent = "";
+
     preview.hidden = item.kind !== "image";
     if (item.kind === "image") preview.src = imageUrl(item.id);
-    else preview.removeAttribute("src");
+    else if (item.kind === "drawing") {
+      preview.hidden = false;
+      preview.src = imageUrl(item.id, item.updatedAt);
+    } else preview.removeAttribute("src");
+
+    const noteView = $("spaces-card-note-view");
+    noteView.hidden = item.kind !== "note";
+    noteView.textContent = item.kind === "note" ? item.text : "";
+
+    updateNotesDrawerVisibility();
     message("spaces-card-error", "");
-    editor.showModal();
+    if (!editor.open) editor.showModal();
     pushCardEntry();
     openLinkDetails(item);
     updatePaperReader();
@@ -799,6 +1385,39 @@ export function createSpacesView({ $, api, button, element, message }) {
     return node;
   }
 
+  function pdfBody(item, open) {
+    open.setAttribute("aria-label", "Open PDF paper: " + itemDisplayTitle(item));
+    const head = element("div", "spaces-pdf-card-head");
+    const badge = element("span", "spaces-pdf-badge");
+    badge.append($("spaces-pdf-icon").content.cloneNode(true));
+    badge.append(
+      document.createTextNode(`PDF · ${item.pageCount} ${item.pageCount === 1 ? "p." : "pp."}`),
+    );
+    head.append(badge);
+    if (item.meta?.readingStatus) {
+      const pill = element("span", "spaces-status-pill spaces-status-" + item.meta.readingStatus);
+      pill.append(
+        element("span", "spaces-status-dot"),
+        document.createTextNode(STATUS_LABELS[item.meta.readingStatus] || item.meta.readingStatus),
+      );
+      head.append(pill);
+    }
+    const title = element("strong", "spaces-pdf-card-title", itemDisplayTitle(item));
+    const excerptText = item.meta?.note?.trim() || item.excerpt || "";
+    open.append(head, title);
+    if (excerptText) {
+      open.append(element("span", "spaces-pdf-card-excerpt", excerptText));
+    }
+    const tags = item.meta?.tags ?? [];
+    if (tags.length) {
+      const row = element("div", "spaces-card-tag-row");
+      for (const tag of tags.slice(0, 4)) {
+        row.append(element("span", "spaces-tag-chip", "#" + tag));
+      }
+      open.append(row);
+    }
+  }
+
   function card(item) {
     items.set(item.id, item);
     let node;
@@ -819,6 +1438,8 @@ export function createSpacesView({ $, api, button, element, message }) {
         img.loading = "lazy";
         img.src = imageUrl(item.id);
         open.append(img);
+      } else if (item.kind === "pdf") {
+        pdfBody(item, open);
       } else linkBody(item, node, open);
       node.append(open);
     }
@@ -865,16 +1486,21 @@ export function createSpacesView({ $, api, button, element, message }) {
   function insert(item) {
     // A list fetched before this change would drop the new card.
     listGeneration++;
-    const at = positions.get(item.id) ?? item.at ?? cardSpot(viewCenter());
-    if (!item.at && !positions.has(item.id)) void savePositions([{ id: item.id, at }]);
-    positions.set(item.id, at);
+    const hasExplicitSpot = Boolean(positions.get(item.id) ?? item.at);
+    const at =
+      positions.get(item.id) ??
+      item.at ??
+      (viewMode === "canvas" && viewport.offsetWidth ? cardSpot(viewCenter()) : null);
+    if (at && !item.at && !positions.has(item.id)) void savePositions([{ id: item.id, at }]);
+    if (at) positions.set(item.id, at);
     removeCard(item.id);
     const node = card(item);
     signatures.set(node, signature(item));
-    place(node, at);
+    if (at || hasExplicitSpot) place(node, at);
     lift(node);
     world.append(node);
     showEmpty();
+    if (viewMode === "library") renderLibrary();
     return node;
   }
 
@@ -2570,7 +3196,7 @@ export function createSpacesView({ $, api, button, element, message }) {
       selectCard(node);
     }
     current = item;
-    if (item.kind === "link" || item.kind === "image") openCard(item);
+    if (item.kind === "link" || item.kind === "image" || item.kind === "pdf") openCard(item);
     if (action.kind === "remove") confirmRemoval();
   }
 
@@ -2595,19 +3221,7 @@ export function createSpacesView({ $, api, button, element, message }) {
       const next = card(item);
       signatures.set(next, sig);
       if (target) {
-        const wasSelected = selectedCards.has(target);
-        const wasPrimary = selectedCard === target;
-        const frame = frames.get(target);
-        if (frame) forget(frame);
-        const old = target.querySelector(".spaces-embed");
-        if (old) observer.unobserve(old);
-        target.replaceWith(next);
-        if (wasSelected) {
-          selectedCards.delete(target);
-          selectedCards.add(next);
-          next.classList.add("spaces-selected");
-          if (wasPrimary) selectedCard = next;
-        }
+        replaceCardNode(target, next);
       } else world.append(next);
       target = next;
     } else refreshPaper(target);
@@ -2653,11 +3267,16 @@ export function createSpacesView({ $, api, button, element, message }) {
     const result = await api("spaces", payload);
     if (!active || generation !== listGeneration) return;
     if (typeof result.revision === "number") lastRevision = result.revision;
+    if (result.settings && typeof result.settings.autoTag === "boolean") {
+      spacesSettings = result.settings;
+      autoTagToggle.checked = spacesSettings.autoTag;
+    }
     if (result.unchanged) return;
     ready = true;
     reconcileCards(result.items);
     updateEmbedVisibility();
     showEmpty();
+    if (viewMode === "library") renderLibrary();
     void hydratePreviews(result.items);
     await applySearch();
     return result.items;
@@ -2692,6 +3311,7 @@ export function createSpacesView({ $, api, button, element, message }) {
         `Link text unavailable for ${unindexed} ${unindexed === 1 ? "card" : "cards"}.`,
       );
     }
+    if (viewMode === "library") renderLibrary();
   }
 
   function showNextMatch() {
@@ -2785,7 +3405,7 @@ export function createSpacesView({ $, api, button, element, message }) {
       return;
     }
     const at = pointer ?? viewCenter();
-    if (files.length) addImages(files, at);
+    if (files.length) addFiles(files, at);
     else
       void run(async () => {
         const { item } = await api("spaces", { action: "add-note", text: note, at: cardSpot(at) });
@@ -2794,27 +3414,477 @@ export function createSpacesView({ $, api, button, element, message }) {
       });
   });
 
-  function addImages(files, at) {
+  function addFiles(files, at) {
     void run(async () => {
       for (const file of files) {
-        if (!imageTypes.has(file.type) || file.size > 4 * 1024 * 1024) {
-          throw new Error("Add a PNG, JPEG or WebP image up to 4 MB.");
+        if (isPdfFile(file)) {
+          if (file.size > MAX_PDF_BYTES) {
+            throw new Error("Add a PDF file up to 24 MB.");
+          }
+        } else if (!imageTypes.has(file.type) || file.size > 4 * 1024 * 1024) {
+          throw new Error("Add a PDF up to 24 MB or a PNG, JPEG or WebP image up to 4 MB.");
         }
       }
+      let addedPdf = null;
       for (const [index, file] of files.entries()) {
-        const input = { ...(await imageInput(file)), at: cardSpot(at, index * GAP) };
-        const { item } = await api("spaces", input);
-        insert(item);
+        const spot = at ? cardSpot(at, index * GAP) : undefined;
+        if (isPdfFile(file)) {
+          message("spaces-status", `Parsing ${file.name}…`);
+          const input = { ...(await pdfInput(file)), ...(spot ? { at: spot } : {}) };
+          const { item } = await api("spaces", input);
+          insert(item);
+          addedPdf = item;
+        } else {
+          const input = { ...(await imageInput(file)), ...(spot ? { at: spot } : {}) };
+          const { item } = await api("spaces", input);
+          insert(item);
+        }
       }
-      message("spaces-status", "Added to Spaces.");
+      if (viewMode === "library") renderLibrary();
+      message("spaces-status", addedPdf ? "PDF added & indexed." : "Added to Spaces.");
     });
   }
+
+  // ---- Library View (UNMS-inspired gallery, tags, reading queue & auto-tagging) ----------
+
+  function matchesKindFilter(item, kind) {
+    if (kind === "all") return true;
+    if (kind === "papers") return item.kind === "pdf" || isPaper(item);
+    return item.kind === kind;
+  }
+
+  function nextReadingStatus(currentStatus) {
+    const idx = STATUS_ORDER.indexOf(currentStatus);
+    return STATUS_ORDER[(idx + 1) % STATUS_ORDER.length];
+  }
+
+  const LIB_TYPE_DEFS = [
+    { id: "all", label: "All Items" },
+    { id: "papers", label: "Papers & PDFs" },
+    { id: "link", label: "Links" },
+    { id: "note", label: "Notes" },
+    { id: "drawing", label: "Diagrams" },
+    { id: "image", label: "Images" },
+  ];
+
+  const UNMS_PALETTE = ["sage", "sky", "lavender", "sand", "rose", "mist", "olive", "blush"];
+
+  function categoryTone(key) {
+    const text = String(key || "paper");
+    let hash = 0;
+    for (let i = 0; i < text.length; i++) hash = (hash * 31 + text.charCodeAt(i)) >>> 0;
+    return UNMS_PALETTE[hash % UNMS_PALETTE.length];
+  }
+
+  function formatCategoryName(tag) {
+    return tag
+      .split("-")
+      .map((part) =>
+        part.length <= 3 ? part.toUpperCase() : part[0].toUpperCase() + part.slice(1),
+      )
+      .join(" ");
+  }
+
+  function primaryCategoryFor(item) {
+    const tags = item.meta?.tags ?? [];
+    const topic = tags.find(
+      (t) => !["paper", "pdf", "note", "image", "diagram", "article"].includes(t),
+    );
+    if (topic) return formatCategoryName(topic);
+    if (item.kind === "pdf") return "Paper";
+    if (isPaper(item)) return "arXiv";
+    if (item.kind === "note") return "Note";
+    if (item.kind === "drawing") return "Diagram";
+    if (item.kind === "image") return "Image";
+    return "Article";
+  }
+
+  function renderLibraryRail(searchFiltered) {
+    const typesWrap = $("spaces-lib-types");
+    typesWrap.replaceChildren();
+    for (const def of LIB_TYPE_DEFS) {
+      const count = searchFiltered.filter((item) => matchesKindFilter(item, def.id)).length;
+      const btn = button("spaces-lib-nav-btn", "", () => {
+        Object.assign(libFilter, { kind: def.id, status: null, tag: null });
+        renderLibrary();
+      });
+      btn.setAttribute(
+        "aria-pressed",
+        String(libFilter.kind === def.id && !libFilter.status && !libFilter.tag),
+      );
+      btn.append(
+        element("span", "spaces-lib-nav-label", def.label),
+        element("span", "spaces-lib-nav-count", String(count)),
+      );
+      typesWrap.append(btn);
+    }
+
+    const statusWrap = $("spaces-lib-statuses");
+    statusWrap.replaceChildren();
+    for (const st of STATUS_ORDER) {
+      const count = searchFiltered.filter((item) => item.meta?.readingStatus === st).length;
+      const btn = button("spaces-lib-nav-btn", "", () => {
+        Object.assign(libFilter, {
+          kind: "all",
+          status: libFilter.status === st ? null : st,
+          tag: null,
+        });
+        renderLibrary();
+      });
+      btn.setAttribute("aria-pressed", String(libFilter.status === st));
+      const labelWrap = element("span", "spaces-lib-nav-label");
+      const dotWrap = element("span", "spaces-status-" + st);
+      dotWrap.append(element("span", "spaces-status-dot"));
+      labelWrap.append(dotWrap, document.createTextNode(STATUS_LABELS[st]));
+      btn.append(labelWrap, element("span", "spaces-lib-nav-count", String(count)));
+      statusWrap.append(btn);
+    }
+
+    const tagCounts = new Map();
+    for (const item of searchFiltered) {
+      for (const tag of item.meta?.tags ?? []) {
+        tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1);
+      }
+    }
+    const sortedTags = [...tagCounts.entries()].sort(
+      (a, b) => b[1] - a[1] || a[0].localeCompare(b[0]),
+    );
+    const tagsWrap = $("spaces-lib-tags");
+    tagsWrap.replaceChildren();
+    if (!sortedTags.length) {
+      tagsWrap.append(element("span", "spaces-lib-empty-tags", "No categories yet"));
+      return;
+    }
+    for (const [tag, count] of sortedTags) {
+      const btn = button("spaces-lib-nav-btn", "", () => {
+        Object.assign(libFilter, {
+          kind: "all",
+          status: null,
+          tag: libFilter.tag === tag ? null : tag,
+        });
+        renderLibrary();
+      });
+      btn.setAttribute("aria-pressed", String(libFilter.tag === tag));
+      const labelWrap = element("span", "spaces-lib-nav-label");
+      const dot = element("span", `spaces-cat-dot spaces-tone-${categoryTone(tag)}`);
+      labelWrap.append(dot, document.createTextNode(formatCategoryName(tag)));
+      btn.append(labelWrap, element("span", "spaces-lib-nav-count", String(count)));
+      tagsWrap.append(btn);
+    }
+  }
+
+  function libraryCardMetaLabel(item) {
+    if (item.kind === "pdf") return `${item.pageCount} pp`;
+    if (isPaper(item)) return "arXiv";
+    if (item.kind === "drawing") return "Diagram";
+    if (item.kind === "note") return "Note";
+    if (item.kind === "image") return "Image";
+    return URL.parse(item.url)?.hostname.replace(/^www\./, "") ?? "Web";
+  }
+
+  function libraryItemSnippet(item) {
+    if (item.kind === "pdf") return item.excerpt;
+    if (item.kind === "note") return item.text;
+    return item.preview?.text || item.url || "";
+  }
+
+  function buildLibraryCard(item) {
+    const category = primaryCategoryFor(item);
+    const tone = categoryTone(category.toLowerCase());
+    const cardEl = element("article", `spaces-lib-card spaces-card-tone-${tone}`);
+    cardEl.tabIndex = 0;
+    cardEl.addEventListener("click", (event) => {
+      if (event.target.closest("button")) return;
+      openCard(item);
+    });
+    cardEl.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        openCard(item);
+      }
+    });
+
+    const top = element("div", "spaces-lib-card-top");
+    const eyebrow = element("div", "spaces-lib-eyebrow");
+    eyebrow.append(
+      element("span", "spaces-lib-year-badge", libraryCardMetaLabel(item)),
+      element("span", "spaces-lib-cat-label", category),
+    );
+    top.append(eyebrow);
+
+    const st = item.meta?.readingStatus;
+    const statusBtn = button(
+      "spaces-lib-status-btn" + (st ? " spaces-status-" + st : ""),
+      "",
+      (event) => {
+        event.stopPropagation();
+        const next = nextReadingStatus(st);
+        void (async () => {
+          try {
+            const { item: updated } = await api("spaces", {
+              action: "update-meta",
+              id: item.id,
+              readingStatus: next,
+            });
+            applyUpdatedItem(updated);
+          } catch (error) {
+            message("spaces-error", error.message);
+          }
+        })();
+      },
+    );
+    statusBtn.title = "Click to change reading status";
+    if (st) statusBtn.append(element("span", "spaces-status-dot"));
+    statusBtn.append(document.createTextNode(st ? STATUS_LABELS[st] : "Queue"));
+    top.append(statusBtn);
+    cardEl.append(top, element("h3", "spaces-lib-card-title", itemDisplayTitle(item)));
+
+    if (item.kind === "image" || item.kind === "drawing") {
+      const img = element("img", "spaces-lib-card-thumb");
+      img.src = imageUrl(item.id, item.kind === "drawing" ? item.updatedAt : undefined);
+      img.alt = itemDisplayTitle(item);
+      img.loading = "lazy";
+      cardEl.append(img);
+    } else {
+      const snippet = libraryItemSnippet(item);
+      if (snippet) cardEl.append(element("p", "spaces-lib-card-body", snippet));
+    }
+
+    const foot = element("div", "spaces-lib-card-foot");
+    const hasNote = Boolean(item.meta?.note?.trim());
+    const footMeta = element("span", "spaces-lib-foot-meta");
+    if (hasNote) {
+      footMeta.append(element("span", "spaces-lib-note-dot"), document.createTextNode("1 note"));
+    } else {
+      footMeta.textContent = date.format(new Date(item.updatedAt));
+    }
+    foot.append(footMeta);
+
+    const actions = element("div", "spaces-lib-card-actions");
+    actions.append(
+      button("spaces-lib-card-action", "Canvas", () => {
+        applyViewMode("canvas");
+        const node = $("space-card-" + item.id);
+        if (node) {
+          centerOn(node);
+          selectCard(node);
+        }
+      }),
+    );
+    foot.append(actions);
+    cardEl.append(foot);
+    return cardEl;
+  }
+
+  function sortLibraryItems(list) {
+    if (libFilter.sort === "title") {
+      return [...list].sort((a, b) =>
+        itemDisplayTitle(a).localeCompare(itemDisplayTitle(b), undefined, { sensitivity: "base" }),
+      );
+    }
+    if (libFilter.sort === "status") {
+      const rank = (item) => {
+        const idx = STATUS_ORDER.indexOf(item.meta?.readingStatus);
+        return idx === -1 ? 99 : idx;
+      };
+      return [...list].sort((a, b) => rank(a) - rank(b) || b.updatedAt.localeCompare(a.updatedAt));
+    }
+    return [...list].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }
+
+  function renderLibrary() {
+    const all = [...items.values()];
+    const matchSet = matches ? new Set(matches) : null;
+    const searchFiltered = matchSet ? all.filter((item) => matchSet.has(item.id)) : all;
+    renderLibraryRail(searchFiltered);
+
+    const filtered = searchFiltered.filter((item) => {
+      if (libFilter.status) return item.meta?.readingStatus === libFilter.status;
+      if (libFilter.tag) return (item.meta?.tags ?? []).includes(libFilter.tag);
+      return matchesKindFilter(item, libFilter.kind);
+    });
+    const visible = sortLibraryItems(filtered);
+
+    let heading = "My Library";
+    if (libFilter.status) heading = STATUS_LABELS[libFilter.status];
+    else if (libFilter.tag) heading = formatCategoryName(libFilter.tag);
+    else if (libFilter.kind !== "all") {
+      heading = LIB_TYPE_DEFS.find((d) => d.id === libFilter.kind)?.label ?? "My Library";
+    }
+    $("spaces-lib-title").textContent = heading;
+    $("spaces-lib-count").textContent = `Items (${visible.length})`;
+
+    const grid = $("spaces-lib-grid");
+    grid.replaceChildren();
+    $("spaces-lib-empty").hidden = visible.length > 0;
+    for (const item of visible) grid.append(buildLibraryCard(item));
+  }
+
+  $("spaces-mode-canvas").addEventListener("click", () => applyViewMode("canvas"));
+  $("spaces-mode-library").addEventListener("click", () => applyViewMode("library"));
+  $("spaces-lib-sort").addEventListener("change", (event) => {
+    libFilter = { ...libFilter, sort: event.target.value };
+    renderLibrary();
+  });
+  autoTagToggle.addEventListener("change", () => {
+    const enabled = autoTagToggle.checked;
+    spacesSettings = { autoTag: enabled };
+    void (async () => {
+      try {
+        const { settings } = await api("spaces", { action: "set-settings", autoTag: enabled });
+        spacesSettings = settings;
+        autoTagToggle.checked = settings.autoTag;
+        message("spaces-status", enabled ? "Auto-tagging enabled." : "Auto-tagging paused.");
+      } catch (error) {
+        autoTagToggle.checked = !enabled;
+        message("spaces-error", error.message);
+      }
+    })();
+  });
+  $("spaces-lib-autotag-all").addEventListener("click", () => {
+    void run(async () => {
+      message("spaces-status", "Auto-tagging library…");
+      const { updated, items: fresh } = await api("spaces", { action: "auto-tag" });
+      if (Array.isArray(fresh)) reconcileCards(fresh);
+      renderLibrary();
+      message(
+        "spaces-status",
+        updated
+          ? `Auto-tagged ${updated} ${updated === 1 ? "item" : "items"}.`
+          : "All items already tagged.",
+      );
+    });
+  });
+
+  // Reader modal controls: mode switcher, title editing, status, tags, auto-tag & persistent notes
+  for (const tab of readerModes.querySelectorAll("[data-reader-mode]")) {
+    tab.addEventListener("click", () => {
+      readerMode = tab.dataset.readerMode;
+      try {
+        localStorage.setItem(READER_MODE_KEY, readerMode);
+      } catch {
+        // Ignore storage errors.
+      }
+      updatePaperReader();
+    });
+  }
+  $("spaces-toggle-notes").addEventListener("click", () => {
+    notesDrawerOpen = !notesDrawerOpen;
+    updateNotesDrawerVisibility();
+  });
+  titleInput.addEventListener("change", () => {
+    if (!current) return;
+    const nextTitle = titleInput.value.trim();
+    $("spaces-card-title").textContent = nextTitle || itemDisplayTitle(current);
+    void saveCurrentMeta({ title: nextTitle }, { silent: true });
+  });
+  titleInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      titleInput.blur();
+    }
+  });
+  $("spaces-card-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+  });
+  window.addEventListener("resize", () => {
+    if (editor.open) updatePaperReader();
+  });
+  statusSelect.addEventListener("change", () => {
+    if (!current) return;
+    const val = statusSelect.value;
+    let readingStatus;
+    if (val === "") readingStatus = null;
+    else if (STATUS_ORDER.includes(val)) readingStatus = val;
+    if (readingStatus !== undefined) {
+      void saveCurrentMeta({ readingStatus }, { silent: true });
+    }
+  });
+  tagInput.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!current) return;
+    const raw = tagInput.value.replace(/^#+/, "").trim().toLowerCase();
+    tagInput.value = "";
+    if (!raw) return;
+    const existing = current.meta?.tags ?? [];
+    if (existing.includes(raw)) return;
+    if (existing.length >= 20) {
+      message("spaces-card-error", "Up to 20 tags per item.");
+      return;
+    }
+    const next = [...existing, raw];
+    current = { ...current, meta: { ...current.meta, tags: next } };
+    renderCardTags(current);
+    void saveCurrentMeta({ tags: next }, { silent: true });
+  });
+  $("spaces-card-autotag").addEventListener("click", () => {
+    if (!current) return;
+    const id = current.id;
+    void (async () => {
+      try {
+        const { item } = await api("spaces", { action: "auto-tag", id });
+        applyUpdatedItem(item);
+        message("spaces-status", "Tags updated.");
+      } catch (error) {
+        message("spaces-card-error", error.message);
+      }
+    })();
+  });
+  noteTextarea.addEventListener("input", () => {
+    if (!current) return;
+    noteDirtyId = current.id;
+    $("spaces-note-save-state").textContent = "Saving…";
+    clearTimeout(noteSaveTimer);
+    noteSaveTimer = setTimeout(() => flushPendingNoteSave(), 550);
+  });
+  noteTextarea.addEventListener("blur", () => flushPendingNoteSave());
 
   $("spaces-image").addEventListener("click", () => $("spaces-image-file").click());
   $("spaces-image-file").addEventListener("change", (event) => {
     const files = [...event.target.files];
     event.target.value = "";
-    if (files.length) addImages(files, viewCenter());
+    if (files.length) addFiles(files, viewCenter());
+  });
+  $("spaces-pdf").addEventListener("click", () => $("spaces-pdf-file").click());
+  $("spaces-lib-add-pdf").addEventListener("click", () => $("spaces-pdf-file").click());
+  $("spaces-pdf-file").addEventListener("change", (event) => {
+    const files = [...event.target.files];
+    event.target.value = "";
+    if (files.length) addFiles(files, viewMode === "canvas" ? viewCenter() : undefined);
+  });
+
+  // Drag-and-drop PDFs or images anywhere onto Spaces (Canvas or Library)
+  let dragDepth = 0;
+  section.addEventListener("dragenter", (event) => {
+    if (!event.dataTransfer?.types?.includes("Files")) return;
+    event.preventDefault();
+    dragDepth++;
+    section.classList.add("spaces-drop-active");
+  });
+  section.addEventListener("dragover", (event) => {
+    if (!event.dataTransfer?.types?.includes("Files")) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+  });
+  section.addEventListener("dragleave", (event) => {
+    if (!event.dataTransfer?.types?.includes("Files")) return;
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (dragDepth === 0) section.classList.remove("spaces-drop-active");
+  });
+  section.addEventListener("drop", (event) => {
+    dragDepth = 0;
+    section.classList.remove("spaces-drop-active");
+    const files = [...(event.dataTransfer?.files ?? [])];
+    if (!files.length) return;
+    event.preventDefault();
+    if (busy || !ready) {
+      message("spaces-error", "Wait for Spaces to finish loading, then drop again.");
+      return;
+    }
+    const at = viewMode === "canvas" ? toWorld(event.clientX, event.clientY) : undefined;
+    addFiles(files, at);
   });
   for (const control of section.querySelectorAll(".spaces-tool[data-tool]"))
     control.addEventListener("click", () => setTool(control.dataset.tool));
@@ -2874,6 +3944,9 @@ export function createSpacesView({ $, api, button, element, message }) {
     if (confirmation.returnValue !== "remove") return;
     const ids = batch ?? (current ? [current.id] : []);
     if (!ids.length) return;
+    clearTimeout(noteSaveTimer);
+    noteSaveTimer = 0;
+    noteDirtyId = null;
     void run(async () => {
       for (const id of ids) {
         const frame = frames.get($("space-card-" + id));
@@ -2887,7 +3960,8 @@ export function createSpacesView({ $, api, button, element, message }) {
       }
       if (editor.open) editor.close();
       showEmpty();
-      viewport.focus({ preventScroll: true });
+      if (viewMode === "library") renderLibrary();
+      else viewport.focus({ preventScroll: true });
       message("spaces-status", ids.length > 1 ? `${ids.length} cards removed.` : "Card removed.");
     }, "spaces-card-error");
   });
@@ -2921,6 +3995,11 @@ export function createSpacesView({ $, api, button, element, message }) {
     dismissCard();
   });
   editor.addEventListener("close", () => {
+    flushPendingNoteSave();
+    window.PimiPaperReader?.unmount();
+    reactRoot.hidden = true;
+    cardForm.hidden = false;
+    editor.classList.remove("spaces-dialog-react");
     updatePaperReader();
     window.pimiWorkspace?.setDialogOpen?.(false);
     if (cardEntry) {
@@ -3572,7 +4651,7 @@ export function createSpacesView({ $, api, button, element, message }) {
   section.addEventListener(
     "wheel",
     (event) => {
-      if (event.target.closest("dialog")) return;
+      if (event.target.closest("dialog, .spaces-library")) return;
       const editable = event.target.closest("textarea, input");
       if (editable && editable === document.activeElement) return;
       event.preventDefault();
@@ -3689,7 +4768,7 @@ export function createSpacesView({ $, api, button, element, message }) {
     else if (sticky && stickies.has(sticky)) editSticky(sticky);
     else if (selectedCard && items.has(selectedCard.dataset.id)) {
       const item = items.get(selectedCard.dataset.id);
-      if (item.kind === "link" || item.kind === "image") openCard(item);
+      if (item.kind === "link" || item.kind === "image" || item.kind === "pdf") openCard(item);
     }
   }
 
@@ -3709,6 +4788,7 @@ export function createSpacesView({ $, api, button, element, message }) {
     "[": () => reorderSelection(-1),
     "]": () => reorderSelection(1),
     i: () => $("spaces-image-file").click(),
+    f: () => $("spaces-pdf-file").click(),
     0: () => zoomTo(1, undefined, undefined, true),
     1: () => fit(true),
     "=": () => zoomTo(view.z * 1.25, undefined, undefined, true),
@@ -3718,6 +4798,7 @@ export function createSpacesView({ $, api, button, element, message }) {
   function canvasKeys(event) {
     return (
       !section.hidden &&
+      viewMode === "canvas" &&
       !editor.open &&
       !confirmation.open &&
       !event.target.closest?.("input, textarea, select, [contenteditable]")
@@ -3794,6 +4875,7 @@ export function createSpacesView({ $, api, button, element, message }) {
   window.addEventListener("blur", clearSpaceHeld);
   applyViewImmediate();
   updateColors();
+  applyViewMode(viewMode);
 
   return {
     load,

@@ -5,6 +5,21 @@ export const generalSettings = defineSettingsPage(
   { kind: "section", section: "general" },
   ({ t }) => [
     {
+      id: "general.workspaceMode",
+      title: "Workspace Mode",
+      keywords: [
+        "research",
+        "development",
+        "mode",
+        "workspace",
+        "chat",
+        "papers",
+        "library",
+        "minimal",
+        "focus",
+      ],
+    },
+    {
       id: "general.streamer",
       title: t("settings.general.streamer.label"),
       keywords: ["streaming", "screen share", "privacy", "email", "account", "hide", "recording"],

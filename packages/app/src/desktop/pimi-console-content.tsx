@@ -30,6 +30,7 @@ import {
   WindowChromeSafeArea,
 } from "@/utils/desktop-window";
 import { isWeb } from "@/constants/platform";
+import { useAppSettings } from "@/hooks/use-settings";
 import { getDesktopHost, usesPimiMacTitlebar } from "./host";
 import { PimiNavigationHistory, usePimiNavigationHistoryTracker } from "./pimi-navigation-history";
 import { PimiDraftEditorAction, usePimiWorkbench } from "./use-pimi-workbench";
@@ -105,6 +106,8 @@ function AgentsTitlebarButton() {
 function PimiWorkbenchToggle() {
   const { t } = useTranslation();
   const { mode, select, available } = usePimiWorkbench();
+  const { settings } = useAppSettings();
+  const isResearchMode = settings.workspaceMode === "research";
   const options = useMemo<SegmentedControlOption<WorkbenchMode>[]>(
     () => [
       ...WORKBENCH_OPTIONS,
@@ -122,7 +125,7 @@ function PimiWorkbenchToggle() {
     <WindowChromeRegion corners="top-right">
       <WindowChromeSafeArea placement="inline" style={styles.workbenchActions}>
         <AgentsTitlebarButton />
-        {available ? (
+        {available && !isResearchMode ? (
           <SegmentedControl
             options={options}
             value={mode}

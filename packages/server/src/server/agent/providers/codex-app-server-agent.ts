@@ -3836,20 +3836,24 @@ export class CodexAppServerAgentSession implements AgentSession {
     }
     this.client = client;
     client.setUnexpectedTerminationHandler((error) => {
-      this.handleUnexpectedTermination(error);
+      this.handleUnexpectedTermination(error, client);
     });
-    client.setNotificationHandler((method, params) => this.handleNotification(method, params));
+    client.setNotificationHandler((method, params) => {
+      if (this.client !== client) return;
+      this.handleNotification(method, params);
+    });
     this.registerRequestHandlers();
 
     try {
       const initialized = toObjectRecord(
-        await client.request("initialize", buildCodexAppServerInitializeParams()),
+        await client.request("initialize", buildCodexAppServerInitializeParams(), 30_000),
       );
       this.threadRollbackAvailable = codexServerHasThreadRollback(initialized?.userAgent);
       client.notify("initialized", {});
 
       this.speedModels =
-        CodexModelListResponseSchema.parse(await client.request("model/list", {})).data ?? [];
+        CodexModelListResponseSchema.parse(await client.request("model/list", {}, 30_000)).data ??
+        [];
       this.reconcileServiceTier();
       await this.loadResolvedWorkspaceWrite();
       await this.loadCollaborationModes();
@@ -3886,7 +3890,7 @@ export class CodexAppServerAgentSession implements AgentSession {
     if (!this.client) return;
     try {
       const response = toObjectRecord(
-        await this.client.request("config/read", { cwd: this.config.cwd ?? null }),
+        await this.client.request("config/read", { cwd: this.config.cwd ?? null }, 30_000),
       );
       const config = toObjectRecord(response?.config);
       this.resolvedWorkspaceWrite = readSandboxWorkspaceWrite(config?.sandbox_workspace_write);
@@ -3914,9 +3918,28 @@ export class CodexAppServerAgentSession implements AgentSession {
     };
   }
 
-  private handleUnexpectedTermination(error: Error): void {
+  private async disposeStaleClientSafely(client: CodexAppServerClient): Promise<void> {
+    try {
+      await client.dispose();
+    } catch (disposeError) {
+      this.logger.debug(
+        { err: disposeError },
+        "Failed to dispose Codex app-server client after unexpected termination",
+      );
+    }
+  }
+
+  private handleUnexpectedTermination(error: Error, sourceClient?: CodexAppServerClient): void {
+    if (sourceClient && this.client !== sourceClient) {
+      return;
+    }
+    const staleClient = this.client;
+    this.client = null;
     this.connectionState = "disconnected";
     this.background.stop();
+    if (staleClient) {
+      void this.disposeStaleClientSafely(staleClient);
+    }
     const hasActiveRootTurn = this.activeForegroundTurnId !== null || this.currentTurnId !== null;
     this.clearPendingPermissions({ preservePlanApprovals: !hasActiveRootTurn });
     if (hasActiveRootTurn) {
@@ -3937,7 +3960,9 @@ export class CodexAppServerAgentSession implements AgentSession {
   private async loadCollaborationModes(): Promise<void> {
     if (!this.client) return;
     try {
-      const response = toObjectRecord(await this.client.request("collaborationMode/list", {}));
+      const response = toObjectRecord(
+        await this.client.request("collaborationMode/list", {}, 30_000),
+      );
       const data = Array.isArray(response?.data) ? response.data : [];
       this.collaborationModes = data.map((entry) => {
         const record = toObjectRecord(entry);
@@ -5670,12 +5695,12 @@ export class CodexAppServerAgentSession implements AgentSession {
   private async disposeClient(): Promise<void> {
     this.background.stop();
     const client = this.client;
+    this.client = null;
     this.connectionState = "disconnected";
     this.currentTurnId = null;
     if (client) {
       await client.dispose();
     }
-    this.client = null;
   }
 
   async listCommands(): Promise<AgentSlashCommand[]> {
@@ -7863,6 +7888,7 @@ export class CodexAppServerAgentClient implements AgentClient {
           );
           return enabled;
         } catch (error) {
+          this.goalsEnabledPromise = null;
           this.logger.warn({ err: error }, "Failed to probe codex version for goals gate");
           return false;
         }
@@ -7874,12 +7900,12 @@ export class CodexAppServerAgentClient implements AgentClient {
   private resolveAutoReviewEnabled(signal?: AbortSignal): Promise<boolean> {
     if (signal) return this.probeAutoReviewEnabled(signal);
     if (!this.autoReviewEnabledPromise) {
-      this.autoReviewEnabledPromise = this.probeAutoReviewEnabled();
+      this.autoReviewEnabledPromise = this.probeAutoReviewEnabled(undefined, true);
     }
     return this.autoReviewEnabledPromise;
   }
 
-  private async probeAutoReviewEnabled(signal?: AbortSignal): Promise<boolean> {
+  private async probeAutoReviewEnabled(signal?: AbortSignal, cached = false): Promise<boolean> {
     try {
       const launchPrefix = await resolveCodexLaunchPrefix(this.runtimeSettings);
       signal?.throwIfAborted();
@@ -7892,6 +7918,7 @@ export class CodexAppServerAgentClient implements AgentClient {
       );
       return enabled;
     } catch (error) {
+      if (cached) this.autoReviewEnabledPromise = null;
       if (signal?.aborted) throw signal.reason;
       this.logger.warn({ err: error }, "Failed to probe codex version for auto-review gate");
       return false;

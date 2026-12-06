@@ -3735,7 +3735,7 @@ class ClaudeAgentSession implements AgentSession {
     oldInput?.end();
     oldQuery.close?.();
     try {
-      await oldQuery.return?.();
+      await this.awaitWithTimeout(oldQuery.return?.(), "retireQuery return");
     } catch {
       /* ignore */
     }
@@ -3752,7 +3752,22 @@ class ClaudeAgentSession implements AgentSession {
     }
   }
 
-  private async ensureQuery(launchMode: PermissionMode = this.currentMode): Promise<Query> {
+  private ensureQueryPromise: Promise<Query> | null = null;
+
+  private ensureQuery(launchMode: PermissionMode = this.currentMode): Promise<Query> {
+    if (this.ensureQueryPromise) {
+      return this.ensureQueryPromise;
+    }
+    const pending = this.ensureQueryInner(launchMode).finally(() => {
+      if (this.ensureQueryPromise === pending) {
+        this.ensureQueryPromise = null;
+      }
+    });
+    this.ensureQueryPromise = pending;
+    return pending;
+  }
+
+  private async ensureQueryInner(launchMode: PermissionMode): Promise<Query> {
     await this.ensureHistoryReady();
     // Controls use the running turn's query. Pending launch settings take effect
     // after that turn finishes, when its active query handle has been cleared.
@@ -3778,27 +3793,52 @@ class ClaudeAgentSession implements AgentSession {
     this.dispatchEvents([{ type: "background_work", provider: "claude", items: null }]);
     // A fresh Claude process has no turn of its own in flight.
     this.mainTurnInFlight = false;
-    this.query = claudeQuery(
+    let spawnedChild: ChildProcess | null = null;
+    const spawnedQuery = claudeQuery(
       { prompt: input.iterable, options },
       {
         runtimeSettings: this.runtimeSettings,
         launchEnv: this.launchEnv,
         queryFactory: this.queryFactory,
         onChildProcess: (child) => {
+          spawnedChild = child;
           this.childProcess = child;
           child.once("exit", (code, signal) => this.handleRuntimeExit(child, code, signal));
         },
       },
     );
-    const fastMode = this.resolveFastModeSetting();
-    if (fastMode !== null) {
-      await this.query.applyFlagSettings({ fastMode });
+    this.query = spawnedQuery;
+    try {
+      const fastMode = this.resolveFastModeSetting();
+      if (fastMode !== null) {
+        await spawnedQuery.applyFlagSettings({ fastMode });
+      }
+      if (this.closed) {
+        throw new Error("Claude session is closed");
+      }
+    } catch (error) {
+      if (this.query === spawnedQuery) {
+        this.query = null;
+        this.input = null;
+      }
+      if (this.childProcess === spawnedChild) {
+        this.childProcess = null;
+      }
+      input.end();
+      spawnedQuery.close?.();
+      if (spawnedChild) {
+        await terminateWithTreeKill(spawnedChild, {
+          gracefulTimeoutMs: 2_000,
+          forceTimeoutMs: 2_000,
+        }).catch(() => undefined);
+      }
+      throw error;
     }
     // Do not kick off background control-plane queries here. Methods like
     // supportedCommands()/setPermissionMode() may execute immediately after
     // ensureQuery() (for listCommands()/setMode()), and sharing the same query
     // control plane can cause those calls to wait behind supportedModels().
-    return this.query;
+    return spawnedQuery;
   }
 
   /**
@@ -4798,6 +4838,8 @@ class ClaudeAgentSession implements AgentSession {
       this.query = null;
       this.input = null;
     }
+    this.claudeSessionId = null;
+    this.historySessionId = null;
     this.persistence = null;
     this.persistedHistory = [];
     this.persistedProviderSubagentEvents = [];

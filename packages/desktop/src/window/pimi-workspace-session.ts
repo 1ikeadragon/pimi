@@ -143,25 +143,37 @@ export function createPimiWorkspaceSession(origin: string): Electron.Session {
     reply(canUsePermission(permission, details.requestingUrl, details.isMainFrame)),
   );
 
+  const isAllowedSubFrame = (details: Electron.OnBeforeRequestListenerDetails, url: URL) => {
+    if (details.method !== "GET") return false;
+    const parentUrl = details.frame?.parent?.url;
+    if (parentUrl && URL.parse(parentUrl)?.origin !== origin) return false;
+    return isPimiSpaceEmbed(url) || (url.origin === origin && url.pathname === "/api/spaces/pdf");
+  };
+  const isAllowedOriginRequest = (
+    details: Electron.OnBeforeRequestListenerDetails,
+    url: URL,
+    frameUrl: URL | null | undefined,
+  ) => {
+    const frame = details.frame;
+    if (frame && !frame.parent && frameUrl?.origin === origin) return true;
+    return (
+      details.method === "GET" &&
+      url.pathname === "/api/spaces/pdf" &&
+      (!frameUrl || frameUrl.origin === origin || frameUrl.protocol === "chrome-extension:")
+    );
+  };
+
   const network = { urls: ["http://*/*", "https://*/*", "ws://*/*", "wss://*/*"] };
   isolated.webRequest.onBeforeRequest(network, (details, reply) => {
     const url = URL.parse(details.url);
     if (!url) return reply({ cancel: true });
     if (details.resourceType === "mainFrame") return reply({ cancel: url.origin !== origin });
     if (details.resourceType === "subFrame") {
-      const parentUrl = details.frame?.parent?.url;
-      return reply({
-        cancel:
-          details.method !== "GET" ||
-          !isPimiSpaceEmbed(url) ||
-          Boolean(parentUrl && URL.parse(parentUrl)?.origin !== origin),
-      });
+      return reply({ cancel: !isAllowedSubFrame(details, url) });
     }
-    const frame = details.frame;
-    const frameUrl = frame && URL.parse(frame.url);
+    const frameUrl = details.frame && URL.parse(details.frame.url);
     if (url.origin === origin) {
-      const fromConsole = frame && !frame.parent && frameUrl?.origin === origin;
-      return reply({ cancel: !fromConsole });
+      return reply({ cancel: !isAllowedOriginRequest(details, url, frameUrl) });
     }
     reply({
       cancel: !frameUrl || !publisherAsset(url, frameUrl, details.method, details.resourceType),

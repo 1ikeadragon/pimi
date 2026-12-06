@@ -138,6 +138,7 @@ export async function buildClientConfig(
     createPluginClientBundleStore?: DaemonClientConfig["createPluginClientBundleStore"];
     password?: string;
     localCredential?: DaemonClientConfig["localCredential"];
+    ephemeralClientId?: boolean;
   } = {},
   deps: Pick<
     DaemonConnectionDependencies<DaemonProbeClient>,
@@ -149,7 +150,9 @@ export async function buildClientConfig(
 ): Promise<DaemonClientConfig> {
   if (connection.type === "routed")
     throw new Error("Routed host connections are resolved by HostRuntime");
-  const clientId = await deps.getClientId();
+  const clientId = options.ephemeralClientId
+    ? `probe_${crypto.randomUUID()}`
+    : await deps.getClientId();
   const desktopTransportFactory = deps.createDesktopTransportFactory();
   const base = {
     clientId,
@@ -287,6 +290,7 @@ interface ProbeOptions {
   timeoutMs?: number;
   password?: string;
   localCredential?: DaemonClientConfig["localCredential"];
+  ephemeralClientId?: boolean;
   trace?: DaemonClientConfig["trace"];
   createPluginClientBundleStore?: DaemonClientConfig["createPluginClientBundleStore"];
 }

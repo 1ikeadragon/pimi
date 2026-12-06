@@ -33,19 +33,22 @@ export function useClientActivity({
   const onAppResumedRef = useRef(onAppResumed);
   onAppResumedRef.current = onAppResumed;
 
-  const trackerRef = useRef<ClientActivityTracker | null>(null);
-  if (!trackerRef.current) {
-    trackerRef.current = createClientActivityTracker({
+  const trackerRef = useRef<{ client: DaemonClient; tracker: ClientActivityTracker } | null>(null);
+  if (!trackerRef.current || trackerRef.current.client !== client) {
+    trackerRef.current = {
       client,
-      deviceType: isWeb ? "web" : "mobile",
-      initialFocusedAgentId: focusedAgentId,
-      initialFocusedTerminalId: focusedTerminalId,
-      initialAppVisible: AppState.currentState === "active",
-      now: () => Date.now(),
-      onAppResumed: (awayMs) => onAppResumedRef.current?.(awayMs),
-    });
+      tracker: createClientActivityTracker({
+        client,
+        deviceType: isWeb ? "web" : "mobile",
+        initialFocusedAgentId: focusedAgentId,
+        initialFocusedTerminalId: focusedTerminalId,
+        initialAppVisible: AppState.currentState === "active",
+        now: () => Date.now(),
+        onAppResumed: (awayMs) => onAppResumedRef.current?.(awayMs),
+      }),
+    };
   }
-  const tracker = trackerRef.current;
+  const tracker = trackerRef.current.tracker;
 
   // Track app visibility via AppState (native).
   useEffect(() => {
