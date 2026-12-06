@@ -227,11 +227,14 @@ function mergeUserMessages(
   incoming: UserMessageItem,
   presentation: UserMessageItem,
 ): UserMessageItem {
+  const authoritativeTurnId =
+    incoming.timelineCursor !== undefined ? incoming.turnId : (incoming.turnId ?? existing.turnId);
   return createUserMessage({
     ...presentation,
     clientMessageId: incoming.clientMessageId ?? existing.clientMessageId,
     messageId: incoming.messageId ?? existing.messageId,
     timelineCursor: incoming.timelineCursor ?? existing.timelineCursor,
+    turnId: authoritativeTurnId,
     attachments: presentation.attachments ?? existing.attachments ?? incoming.attachments,
     sentImages: presentation.sentImages ?? existing.sentImages ?? incoming.sentImages,
   });
@@ -272,6 +275,7 @@ function produceUserMessage(
     existing.clientMessageId === merged.clientMessageId &&
     existing.messageId === merged.messageId &&
     existing.timelineCursor === merged.timelineCursor &&
+    existing.turnId === merged.turnId &&
     existing.text === merged.text &&
     existing.timestamp === merged.timestamp &&
     existing.images === merged.images &&
@@ -959,6 +963,33 @@ function appendUserMessage(
   return upsertUserMessage(state, nextItem);
 }
 
+function extendAssistantBeforeTrailingUsers(
+  state: StreamItem[],
+  chunk: string,
+  timestamp: Date,
+  messageId?: string,
+  timelineCursor?: TimelinePosition,
+): StreamItem[] | null {
+  let targetIndex = state.length - 2;
+  while (targetIndex >= 0 && state[targetIndex]?.kind === "user_message") {
+    targetIndex -= 1;
+  }
+  const candidate = targetIndex >= 0 ? state[targetIndex] : undefined;
+  if (
+    candidate?.kind !== "assistant_message" ||
+    (messageId !== undefined && candidate.messageId !== messageId)
+  ) {
+    return null;
+  }
+  const updated: AssistantMessageItem = {
+    ...candidate,
+    text: `${candidate.text}${chunk}`,
+    timestamp,
+    ...(timelineCursor ? { timelineCursor } : {}),
+  };
+  return [...state.slice(0, targetIndex), updated, ...state.slice(targetIndex + 1)];
+}
+
 function appendAssistantMessage(
   state: StreamItem[],
   text: string,
@@ -988,22 +1019,15 @@ function appendAssistantMessage(
     return [...state.slice(0, -1), updated];
   }
 
-  // A submitted user row can follow the streaming assistant during interrupt.
-  // In that case, look one row further back for the assistant to extend.
-  const secondLast = state[state.length - 2];
-  if (
-    source === "live" &&
-    last?.kind === "user_message" &&
-    secondLast?.kind === "assistant_message" &&
-    (messageId === undefined || secondLast.messageId === messageId)
-  ) {
-    const updated: AssistantMessageItem = {
-      ...secondLast,
-      text: `${secondLast.text}${chunk}`,
+  if (source === "live" && last?.kind === "user_message") {
+    const extended = extendAssistantBeforeTrailingUsers(
+      state,
+      chunk,
       timestamp,
-      ...(timelineCursor ? { timelineCursor } : {}),
-    };
-    return [...state.slice(0, -2), updated, last];
+      messageId,
+      timelineCursor,
+    );
+    if (extended) return extended;
   }
 
   if (!hasContent) {
@@ -1950,6 +1974,53 @@ export interface ApplyStreamEventResult {
   acknowledgedClientMessageIds?: string[];
 }
 
+function reconcileOptionalUserTurnMembership(
+  items: StreamItem[],
+  clientMessageId: string | undefined,
+  turnId: string | undefined,
+): StreamItem[] {
+  return clientMessageId
+    ? reconcileCanonicalUserTurnMembership(items, clientMessageId, turnId)
+    : items;
+}
+
+function applyCanonicalUserMessageToHead(params: {
+  tail: StreamItem[];
+  head: StreamItem[];
+  canonical: UserMessageItem;
+  hasPayload: boolean;
+  turnId: string | undefined;
+}): ApplyStreamEventResult {
+  const { tail, head, canonical, hasPayload, turnId } = params;
+  const reconciled = upsertUserMessageAcrossStream({
+    tail,
+    head,
+    message: canonical,
+    insert: hasPayload ? "head" : "none",
+    presentation: "existing",
+  });
+  const reconciledTail = reconcileOptionalUserTurnMembership(
+    reconciled.tail,
+    canonical.clientMessageId,
+    turnId,
+  );
+  const reconciledHead = reconcileOptionalUserTurnMembership(
+    reconciled.head,
+    canonical.clientMessageId,
+    turnId,
+  );
+  const ackId = reconciled.location?.matched
+    ? reconciled.location.message.clientMessageId
+    : undefined;
+  return {
+    tail: reconciledTail,
+    head: reconciledHead,
+    changedTail: reconciled.changedTail || reconciledTail !== reconciled.tail,
+    changedHead: reconciled.changedHead || reconciledHead !== reconciled.head,
+    acknowledgedClientMessageIds: ackId ? [ackId] : [],
+  };
+}
+
 function applyCanonicalUserMessageEvent(params: {
   tail: StreamItem[];
   head: StreamItem[];
@@ -1961,9 +2032,9 @@ function applyCanonicalUserMessageEvent(params: {
   const { tail, head, event, timestamp, timelineCursor, unmatchedInsert = "tail" } = params;
   if (event.type !== "timeline" || event.item.type !== "user_message") return null;
   const normalized = normalizeChunk(event.item.text);
+  const hasPayload =
+    normalized.hasContent || Boolean(event.item.attachments?.length || event.item.images?.length);
 
-  const flushedTail = head.length > 0 ? flushHeadToTail(tail, head) : tail;
-  const flushedHead = head.length > 0 ? [] : head;
   const canonical = createUserMessage({
     id:
       event.item.messageId ??
@@ -1974,57 +2045,33 @@ function applyCanonicalUserMessageEvent(params: {
     timelineCursor,
     text: normalized.chunk,
     timestamp,
+    attachments: event.item.attachments,
+    sentImages: event.item.images,
   });
   if (unmatchedInsert === "head") {
-    const reconciled = upsertUserMessageAcrossStream({
+    return applyCanonicalUserMessageToHead({
       tail,
       head,
-      message: canonical,
-      insert: normalized.hasContent ? "head" : "none",
-      presentation: "existing",
+      canonical,
+      hasPayload,
+      turnId: event.turnId,
     });
-    const reconciledTail = canonical.clientMessageId
-      ? reconcileCanonicalUserTurnMembership(
-          reconciled.tail,
-          canonical.clientMessageId,
-          event.turnId,
-        )
-      : reconciled.tail;
-    const reconciledHead = canonical.clientMessageId
-      ? reconcileCanonicalUserTurnMembership(
-          reconciled.head,
-          canonical.clientMessageId,
-          event.turnId,
-        )
-      : reconciled.head;
-    return {
-      tail: reconciledTail,
-      head: reconciledHead,
-      changedTail: reconciled.changedTail || reconciledTail !== reconciled.tail,
-      changedHead: reconciled.changedHead || reconciledHead !== reconciled.head,
-      acknowledgedClientMessageIds:
-        reconciled.location?.matched && reconciled.location.message.clientMessageId
-          ? [reconciled.location.message.clientMessageId]
-          : [],
-    };
   }
-  const reconciled = placeCanonicalUserMessageAtTail(flushedTail, canonical, normalized.hasContent);
-  const reconciledTail = canonical.clientMessageId
-    ? reconcileCanonicalUserTurnMembership(
-        reconciled.items,
-        canonical.clientMessageId,
-        event.turnId,
-      )
-    : reconciled.items;
+  const flushedTail = head.length > 0 ? flushHeadToTail(tail, head) : tail;
+  const flushedHead = head.length > 0 ? [] : head;
+  const reconciled = placeCanonicalUserMessageAtTail(flushedTail, canonical, hasPayload);
+  const reconciledTail = reconcileOptionalUserTurnMembership(
+    reconciled.items,
+    canonical.clientMessageId,
+    event.turnId,
+  );
+  const ackId = reconciled.matched ? reconciled.message.clientMessageId : undefined;
   return {
     tail: reconciledTail,
     head: flushedHead,
     changedTail: flushedTail !== tail || reconciledTail !== flushedTail,
     changedHead: flushedHead !== head,
-    acknowledgedClientMessageIds:
-      reconciled.matched && reconciled.message.clientMessageId
-        ? [reconciled.message.clientMessageId]
-        : [],
+    acknowledgedClientMessageIds: ackId ? [ackId] : [],
   };
 }
 

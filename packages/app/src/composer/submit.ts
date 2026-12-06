@@ -44,6 +44,7 @@ export async function submitAgentInput<TAttachment>(
 
   if (input.isAgentRunning && !input.forceSend) {
     input.queueMessage({ message: trimmedMessage, attachments });
+    input.clearDraft("sent");
     if (shouldClearOnSubmit) {
       input.setUserInput("");
       input.setAttachments([]);

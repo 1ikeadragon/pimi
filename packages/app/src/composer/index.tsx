@@ -39,6 +39,8 @@ import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { Button } from "@/components/ui/button";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { getDesktopHost } from "@/desktop/host";
+import { isPimiAndroid } from "@/utils/pimi-mobile";
+import { prepareComposerSubmission } from "@/composer/attachments/submit";
 import {
   controlSizingForLayout,
   TOOLBAR_CONTROL_GAP,
@@ -944,6 +946,18 @@ function QueueActionButton({
   );
 }
 
+function queuedMessageDisplayText(item: QueuedMessage): string {
+  const preview = chipPreviewText(item.text, annotationsOf(item.attachments));
+  if (preview) return preview;
+  const imageCount = item.sentImages?.length ?? 0;
+  if (imageCount === 1) return "Image";
+  if (imageCount > 1) return `${imageCount} images`;
+  const attachmentCount = item.attachments.length;
+  if (attachmentCount === 1) return "Attachment";
+  if (attachmentCount > 1) return `${attachmentCount} attachments`;
+  return "";
+}
+
 function QueuedMessageRow({
   item,
   onEdit,
@@ -966,7 +980,7 @@ function QueuedMessageRow({
   return (
     <View style={[styles.queueItem, glyph ? styles.compactQueueItem : null]}>
       <Text style={styles.queueText} numberOfLines={2} ellipsizeMode="tail">
-        {chipPreviewText(item.text, annotationsOf(item.attachments))}
+        {queuedMessageDisplayText(item)}
       </Text>
       <View style={[styles.queueActions, glyph ? styles.compactQueueActions : null]}>
         <QueueActionButton
@@ -1992,6 +2006,8 @@ function ComposerContentImpl({
     agentIdRef.current = agentId;
   }, [agentId]);
 
+  const retryMessageIdRef = useRef<{ key: string; clientMessageId: string } | null>(null);
+
   useEffect(() => {
     sendAgentMessageRef.current = async (
       targetAgentId: string,
@@ -2002,6 +2018,12 @@ function ComposerContentImpl({
       if (!client) {
         throw new Error(t("workspace.terminal.hostDisconnected"));
       }
+      const retryKey = `${targetAgentId}\0${text}\0${sendAttachments.length}`;
+      const clientMessageId =
+        retryMessageIdRef.current?.key === retryKey
+          ? retryMessageIdRef.current.clientMessageId
+          : generateAnnotationId();
+      retryMessageIdRef.current = { key: retryKey, clientMessageId };
       await dispatchComposerAgentMessage({
         client,
         agentId: targetAgentId,
@@ -2009,6 +2031,7 @@ function ComposerContentImpl({
         attachments: sendAttachments,
         encodeImages,
         submission: createMessageSubmissionWriter(serverId),
+        clientMessageId,
         activeTurnBehavior,
         activeTurnId:
           activeTurnBehavior === "steer"
@@ -2018,6 +2041,7 @@ function ComposerContentImpl({
               ).turnId ?? undefined)
             : undefined,
       });
+      retryMessageIdRef.current = null;
       onAttentionPromptSend?.();
     };
   }, [appSettings.sendBehavior, client, onAttentionPromptSend, serverId, t]);
@@ -2039,7 +2063,7 @@ function ComposerContentImpl({
   }, [hasText, isAgentRunning, onStartTyping]);
   // An idle chat can still stop: Stop reaches its working subagents.
   const hasWorkingSubagents = useHasWorkingSubagents(serverId, agentId);
-  const showPimiQueueControls = Boolean(getDesktopHost()?.showPimiWorkspace);
+  const showPimiQueueControls = Boolean(getDesktopHost()?.showPimiWorkspace) || isPimiAndroid();
   // Queueing behind a permission prompt would strand the message: the turn is
   // parked until the request is answered.
   const hasPendingPermission = useSessionStore((state) => {
@@ -2064,6 +2088,76 @@ function ComposerContentImpl({
     [serverId, setQueuedMessages],
   );
 
+  const patchQueuedItem = useCallback(
+    (messageId: string, patch: Partial<QueuedComposerMessage> | null) => {
+      queueWriter.write((prev) => {
+        const list = prev.get(agentId) ?? [];
+        const next = new Map(prev);
+        if (patch === null) {
+          const filtered = list.filter((entry) => entry.id !== messageId);
+          if (filtered.length === 0) next.delete(agentId);
+          else next.set(agentId, filtered);
+          return next;
+        }
+        const updated: QueuedComposerMessage[] = [];
+        for (const entry of list) {
+          updated.push(entry.id === messageId ? Object.assign({}, entry, patch) : entry);
+        }
+        next.set(agentId, updated);
+        return next;
+      });
+    },
+    [agentId, queueWriter],
+  );
+
+  const persistQueuedMessage = useCallback(
+    async (queuedItem: QueuedComposerMessage) => {
+      if (!client) return;
+      try {
+        const wirePayload = prepareComposerSubmission({
+          text: queuedItem.text,
+          attachments: queuedItem.attachments,
+        });
+        const imagesData = await encodeImages(wirePayload.images);
+        const response = await client.queueAgentMessage(agentId, wirePayload.text, {
+          messageId: queuedItem.id,
+          images: imagesData ?? [],
+          attachments: wirePayload.attachments,
+        });
+        if (response.dispatched) {
+          patchQueuedItem(queuedItem.id, null);
+          return;
+        }
+        patchQueuedItem(queuedItem.id, {
+          ...(response.queuedMessage?.images?.length
+            ? { sentImages: response.queuedMessage.images }
+            : {}),
+          syncedFromServer: true,
+          optimistic: false,
+        });
+      } catch (error) {
+        patchQueuedItem(queuedItem.id, null);
+        if (!textSource.getSnapshot().trim() && selectedAttachments.length === 0) {
+          replaceUserInput(queuedItem.text);
+          setSelectedAttachments(
+            composerWorkspaceAttachment.userAttachmentsOnly(queuedItem.attachments),
+          );
+        }
+        setSendError(error instanceof Error ? error.message : t("composer.errors.failedToSend"));
+      }
+    },
+    [
+      agentId,
+      client,
+      patchQueuedItem,
+      replaceUserInput,
+      selectedAttachments.length,
+      setSelectedAttachments,
+      t,
+      textSource,
+    ],
+  );
+
   const queueMessage = useCallback(
     (queuedMessage: string, queuedAttachments: ComposerAttachment[]) => {
       const result = queueComposerMessage({
@@ -2073,15 +2167,27 @@ function ComposerContentImpl({
         queue: queueWriter,
       });
       if (!result.queued) return;
+      const queuedItem = result.queued;
+
+      if (client) {
+        patchQueuedItem(queuedItem.id, { optimistic: true });
+      }
 
       replaceUserInput("");
       setSelectedAttachments([]);
+      clearDraft("sent");
       resetSuppression();
       clearSentAttachments(queuedAttachments);
+
+      void persistQueuedMessage(queuedItem);
     },
     [
       agentId,
+      clearDraft,
       clearSentAttachments,
+      client,
+      patchQueuedItem,
+      persistQueuedMessage,
       queueWriter,
       resetSuppression,
       setSelectedAttachments,
@@ -2518,29 +2624,30 @@ function ComposerContentImpl({
 
   const handleEditQueuedMessage = useCallback(
     (id: string) => {
-      if (
-        showPimiQueueControls &&
-        (textSource.getSnapshot().trim() || selectedAttachments.length)
-      ) {
+      if (textSource.getSnapshot().trim() || selectedAttachments.length) {
         toastErrorRef.current(t("composer.errors.finishDraftBeforeEditingQueue"));
         return;
       }
+      const existing = queueWriter.read(agentId).find((entry) => entry.id === id);
       const result = editQueuedComposerMessage({
         agentId,
         messageId: id,
         queue: queueWriter,
       });
       if (!result) return;
+      if (existing?.syncedFromServer && client) {
+        void client.removeQueuedAgentMessage(agentId, id).catch(() => undefined);
+      }
       replaceUserInput(result.text);
       setSelectedAttachments(result.attachments);
     },
     [
       agentId,
+      client,
       queueWriter,
       replaceUserInput,
       selectedAttachments.length,
       setSelectedAttachments,
-      showPimiQueueControls,
       t,
       textSource,
     ],
@@ -2548,27 +2655,55 @@ function ComposerContentImpl({
 
   const handleRemoveQueuedMessage = useCallback(
     (id: string) => {
-      removeQueuedComposerMessage({ agentId, messageId: id, queue: queueWriter });
+      const removed = removeQueuedComposerMessage({ agentId, messageId: id, queue: queueWriter });
+      if (removed?.syncedFromServer && client) {
+        void client.removeQueuedAgentMessage(agentId, id).catch(() => undefined);
+      }
     },
-    [agentId, queueWriter],
+    [agentId, client, queueWriter],
   );
 
   const handleSendQueuedNow = useCallback(
     async (id: string) => {
       if (!sendAgentMessageRef.current && !onSubmitMessageRef.current) return;
+      const existing = queueWriter.read(agentId).find((entry) => entry.id === id);
+      if (existing?.syncedFromServer && client && !onSubmitMessageRef.current) {
+        removeQueuedComposerMessage({ agentId, messageId: id, queue: queueWriter });
+        setSendError(null);
+        try {
+          const response = await client.sendQueuedAgentMessageNow(agentId, id, {
+            activeTurnBehavior: "steer",
+          });
+          if (response.status === "submitted") {
+            onAttentionPromptSend?.();
+          } else if (response.status === "failed") {
+            setSendError(response.error ?? t("composer.errors.failedToSend"));
+          }
+        } catch (error) {
+          queueWriter.write((prev) => {
+            const list = prev.get(agentId) ?? [];
+            if (list.some((entry) => entry.id === existing.id)) return prev;
+            const next = new Map(prev);
+            next.set(agentId, [existing, ...list]);
+            return next;
+          });
+          setSendError(error instanceof Error ? error.message : t("composer.errors.failedToSend"));
+        }
+        return;
+      }
       const result = await sendQueuedComposerMessageNow({
         agentId,
         messageId: id,
         queue: queueWriter,
         submitMessage: ({ text, attachments: queuedAttachments }) =>
-          submitMessage(text, queuedAttachments, showPimiQueueControls ? "steer" : undefined),
+          submitMessage(text, queuedAttachments, "steer"),
         failedToSendMessage: t("composer.errors.failedToSend"),
       });
       if (result.status === "failed") {
         setSendError(result.errorMessage);
       }
     },
-    [agentId, queueWriter, showPimiQueueControls, submitMessage, t],
+    [agentId, client, onAttentionPromptSend, queueWriter, submitMessage, t],
   );
 
   const handleQueue = useCallback(
@@ -3078,12 +3213,12 @@ function ComposerContentImpl({
         handleSendQueuedNow,
         editLabel: t("composer.attachments.editQueuedMessage"),
         sendNowLabel: t(
-          showPimiQueueControls && isAgentRunning
+          isAgentRunning
             ? "composer.attachments.steerQueuedMessageNow"
             : "composer.attachments.sendQueuedMessageNow",
         ),
         heading: showPimiQueueControls ? t("composer.input.queued") : undefined,
-        remove: showPimiQueueControls ? handleRemoveQueuedMessage : undefined,
+        remove: handleRemoveQueuedMessage,
         removeLabel: t("composer.attachments.removeQueuedMessage"),
         glyph: showPimiQueueControls ? toolbarGlyph : undefined,
       }),

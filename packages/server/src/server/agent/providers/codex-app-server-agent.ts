@@ -3629,6 +3629,7 @@ export class CodexAppServerAgentSession implements AgentSession {
   private startupEvents: AgentStreamEvent[] | null = null;
   private activeForegroundTurnId: string | null = null;
   private activeClientMessageId: string | null = null;
+  private readonly pendingSteerClientMessageIds: string[] = [];
   private cachedRuntimeInfo: AgentRuntimeInfo | null = null;
   private serviceTier: string | null = null;
   private speedModels: CodexModel[] = [];
@@ -3927,6 +3928,7 @@ export class CodexAppServerAgentSession implements AgentSession {
     }
     this.activeForegroundTurnId = null;
     this.activeClientMessageId = null;
+    this.pendingSteerClientMessageIds.length = 0;
     this.currentTurnId = null;
     this.pendingForegroundTurnIdentification?.resolve(null);
     this.pendingForegroundTurnIdentification = null;
@@ -4808,23 +4810,26 @@ export class CodexAppServerAgentSession implements AgentSession {
     }
   }
 
+  private async resolveSteerNativeTurnId(foregroundTurnId: string): Promise<string | null> {
+    if (this.currentTurnId) return this.currentTurnId;
+    const pendingIdentification = this.pendingForegroundTurnIdentification;
+    if (pendingIdentification?.foregroundTurnId === foregroundTurnId) {
+      return await pendingIdentification.promise;
+    }
+    return null;
+  }
+
   async steerActiveTurn(
     prompt: AgentPromptInput,
     options: SteerActiveTurnOptions,
   ): Promise<SteerResult> {
     const client = this.client;
     const threadId = this.currentThreadId;
-    let nativeTurnId = this.currentTurnId;
     const foregroundTurnId = this.activeForegroundTurnId;
     if (!client || !threadId || foregroundTurnId !== options.expectedTurnId) {
       return { status: "unavailable" };
     }
-    const pendingIdentification = this.pendingForegroundTurnIdentification;
-    // The start acknowledgement precedes the notification that identifies the native
-    // turn. Keep this steer attached to the accepted foreground turn while it arrives.
-    if (!nativeTurnId && pendingIdentification?.foregroundTurnId === foregroundTurnId) {
-      nativeTurnId = await pendingIdentification.promise;
-    }
+    const nativeTurnId = await this.resolveSteerNativeTurnId(foregroundTurnId);
     if (!nativeTurnId) {
       return { status: "unavailable" };
     }
@@ -4852,6 +4857,9 @@ export class CodexAppServerAgentSession implements AgentSession {
       const acknowledgedTurnId = nonEmptyString(record?.turnId) ?? nonEmptyString(turn?.id);
       if (acknowledgedTurnId !== nativeTurnId) {
         throw new Error("Codex returned an invalid steer acknowledgement");
+      }
+      if (options.clientMessageId) {
+        this.pendingSteerClientMessageIds.push(options.clientMessageId);
       }
       if (options.clearPendingPermissions) {
         await this.clearPendingPermissionsForSteer();
@@ -5419,6 +5427,7 @@ export class CodexAppServerAgentSession implements AgentSession {
       }
       this.activeForegroundTurnId = null;
       this.activeClientMessageId = null;
+      this.pendingSteerClientMessageIds.length = 0;
       this.currentTurnId = null;
       this.pendingForegroundTurnIdentification?.resolve(null);
       this.pendingForegroundTurnIdentification = null;
@@ -5635,6 +5644,7 @@ export class CodexAppServerAgentSession implements AgentSession {
     this.startupEvents = null;
     this.activeForegroundTurnId = null;
     this.activeClientMessageId = null;
+    this.pendingSteerClientMessageIds.length = 0;
     this.pendingForegroundTurnIdentification?.resolve(null);
     this.pendingForegroundTurnIdentification = null;
     await this.disposeClient();
@@ -6798,6 +6808,7 @@ export class CodexAppServerAgentSession implements AgentSession {
     }
     this.activeForegroundTurnId = null;
     this.activeClientMessageId = null;
+    this.pendingSteerClientMessageIds.length = 0;
     this.currentTurnId = null;
     this.pendingForegroundTurnIdentification?.resolve(null);
     this.pendingForegroundTurnIdentification = null;
@@ -7455,7 +7466,13 @@ export class CodexAppServerAgentSession implements AgentSession {
     if (!this.rememberCodexUserMessageTurn(timelineItem.messageId, parsed.turnId)) {
       return;
     }
-    const clientMessageId = timelineItem.clientMessageId ?? this.activeClientMessageId;
+    let clientMessageId = timelineItem.clientMessageId ?? this.activeClientMessageId;
+    if (timelineItem.clientMessageId) {
+      const idx = this.pendingSteerClientMessageIds.indexOf(timelineItem.clientMessageId);
+      if (idx >= 0) this.pendingSteerClientMessageIds.splice(idx, 1);
+    } else if (!clientMessageId && this.pendingSteerClientMessageIds.length > 0) {
+      clientMessageId = this.pendingSteerClientMessageIds.shift() ?? null;
+    }
     const item = clientMessageId ? { ...timelineItem, clientMessageId } : timelineItem;
     this.activeClientMessageId = null;
     this.emitEvent({ type: "timeline", provider: CODEX_PROVIDER, item });

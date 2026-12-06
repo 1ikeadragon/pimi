@@ -37,6 +37,7 @@ const Drawing = z.strictObject({ elements: z.array(DrawingElement).min(1).max(2_
 
 const STROKES = new Set(["pen", "arrow", "line"]);
 const SHAPES = new Set(["rect", "ellipse", "diamond"]);
+const CONNECTABLE = new Set(["rect", "ellipse", "diamond", "text"]);
 
 type ParsedDrawing = { elements: DrawingElement[] } | { error: string };
 
@@ -54,13 +55,13 @@ export function parseDrawing(text: string): ParsedDrawing {
   if (elements.some((element) => STROKES.has(element.type) !== Boolean(element.points))) {
     return { error: "This drawing could not be read." };
   }
-  const shapes = new Set(
-    elements.filter((element) => SHAPES.has(element.type)).map((element) => element.id),
+  const targets = new Set(
+    elements.filter((element) => CONNECTABLE.has(element.type)).map((element) => element.id),
   );
-  // An end attached to a shape that is gone becomes a free end.
+  // An end attached to an element that is gone becomes a free end.
   for (const element of elements) {
-    if (element.start && !shapes.has(element.start)) delete element.start;
-    if (element.end && !shapes.has(element.end)) delete element.end;
+    if (element.start && !targets.has(element.start)) delete element.start;
+    if (element.end && !targets.has(element.end)) delete element.end;
   }
   return { elements };
 }
@@ -73,25 +74,32 @@ function quote(text: string): string {
  * A text form of the drawing for agents and search: labelled shapes, arrows between them, loose
  * text, and a count of freehand strokes. The PNG carries layout; this carries the words exactly.
  */
-function shapeNames(elements: DrawingElement[]): Map<string, string> {
+function shapeNames(elements: DrawingElement[]): {
+  names: Map<string, string>;
+  shapeList: string[];
+} {
   const counters = new Map<string, number>();
   const names = new Map<string, string>();
+  const shapeList: string[] = [];
   for (const element of elements) {
-    if (!SHAPES.has(element.type)) continue;
-    if (element.text?.trim()) names.set(element.id, `${element.type} ${quote(element.text)}`);
+    if (!CONNECTABLE.has(element.type)) continue;
+    let label: string;
+    if (element.text?.trim()) label = `${element.type} ${quote(element.text)}`;
     else {
       const count = (counters.get(element.type) ?? 0) + 1;
       counters.set(element.type, count);
-      names.set(element.id, `${element.type} #${count}`);
+      label = `${element.type} #${count}`;
     }
+    names.set(element.id, label);
+    if (SHAPES.has(element.type)) shapeList.push(label);
   }
-  return names;
+  return { names, shapeList };
 }
 
 export function drawingOutline(elements: DrawingElement[]): string {
-  const names = shapeNames(elements);
+  const { names, shapeList } = shapeNames(elements);
   const end = (id: string | undefined) => (id && names.get(id)) ?? "(nothing)";
-  const shapes = [...names.values()].map((name) => `- ${name}`);
+  const shapes = shapeList.map((name) => `- ${name}`);
   const connectors: string[] = [];
   const text: string[] = [];
   let strokes = 0;

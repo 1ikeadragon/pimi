@@ -139,11 +139,17 @@ import type { HandoffHistorySource } from "./handoff/history.js";
 import type { HandoffModelTarget } from "./handoff/summary-model.js";
 import type { GenerateSummary } from "./handoff/summarizer.js";
 import { withTranscriptReadAccess } from "./handoff/read-access.js";
-import { isChatHistoryAttachment } from "./prompt-attachments.js";
-import type { AgentAttachment } from "@pimi/protocol/messages";
+import { buildAgentPrompt, isChatHistoryAttachment } from "./prompt-attachments.js";
+import type { AgentAttachment, QueuedAgentMessage } from "@pimi/protocol/messages";
 import type { AgentImageRef } from "@pimi/protocol/agent-types";
 import { canMessageProviderSubagent } from "@pimi/protocol/provider-subagent-messaging";
 import { storeProviderImage, type AgentImageStore } from "./agent-images.js";
+import {
+  buildQueuedAgentMessage,
+  MemoryQueuedMessageStore,
+  type QueuedMessageStore,
+} from "./queued-messages.js";
+import { sendPromptToAgent } from "./agent-prompt.js";
 import { SlashCommandsCache } from "./slash-commands-cache.js";
 import { SqliteTimelineStore, timelineSessionKey } from "./sqlite-timeline-store.js";
 import { prependInPlace } from "../../utils/array-in-place.js";
@@ -559,6 +565,7 @@ export type {
 
 export type AgentManagerEvent =
   | { type: "agent_state"; agent: ManagedAgent }
+  | { type: "agent_stored_state"; agentId: string }
   | { type: "agent_removed"; agentId: string; workspaceId?: string; internal: boolean }
   | { type: "provider_subagent"; event: ProviderSubagentStoreEvent }
   | { type: "background_work"; agentId: string; items: AgentBackgroundWorkItem[] }
@@ -706,6 +713,7 @@ export interface AgentManagerOptions {
   timelineArchive?: SqliteTimelineStore;
   sentAttachments?: SentAttachmentStore;
   agentImages?: AgentImageStore;
+  queuedMessages?: QueuedMessageStore;
   terminalManager?: TerminalManager | null;
   mcpBaseUrl?: string;
   mcpAuthToken?: string;
@@ -1194,6 +1202,15 @@ function isPassiveStreamEvent(event: AgentStreamEvent): boolean {
   return event.type === "usage_updated" || event.type === "tool_call_output";
 }
 
+function resolveRescueTimeouts(
+  overrides: AgentManagerRescueTimeouts | undefined,
+): Required<AgentManagerRescueTimeouts> {
+  return {
+    reloadSessionCloseMs: overrides?.reloadSessionCloseMs ?? RELOAD_SESSION_CLOSE_TIMEOUT_MS,
+    interruptSessionMs: overrides?.interruptSessionMs ?? INTERRUPT_SESSION_TIMEOUT_MS,
+  };
+}
+
 export class AgentManager {
   private readonly pluginLifecycle: PluginLifecycle | undefined;
   private readonly retiredInternalAgents = new Map<
@@ -1220,6 +1237,9 @@ export class AgentManager {
   private chatSearch: ChatSearchRuntime | null = null;
   private readonly sentAttachments?: SentAttachmentStore;
   private readonly agentImages?: AgentImageStore;
+  private readonly queuedMessages: QueuedMessageStore;
+  private readonly completedTurnReadyToDrain = new Set<string>();
+  private readonly queuedDrainInFlight = new Set<string>();
   private readonly sentJoiners = new Map<string, SentAttachmentJoiner>();
   private readonly previousStatuses = new Map<string, AgentLifecycleStatus>();
   private readonly backgroundTasks = new Set<Promise<void>>();
@@ -1276,6 +1296,7 @@ export class AgentManager {
     this.handoff = options.handoff;
     this.sentAttachments = options.sentAttachments;
     this.agentImages = options.agentImages;
+    this.queuedMessages = options.queuedMessages ?? new MemoryQueuedMessageStore();
     this.onAgentAttention = options?.onAgentAttention;
     this.onWorkspaceStateMayHaveChanged = options?.onWorkspaceStateMayHaveChanged;
     this.onAgentFileEdited = options?.onAgentFileEdited;
@@ -1291,12 +1312,7 @@ export class AgentManager {
     this.appendSystemPrompt = options.appendSystemPrompt ?? "";
     this.vault = options.vault;
     this.logger = options.logger.child({ module: "agent", component: "agent-manager" });
-    this.rescueTimeouts = {
-      reloadSessionCloseMs:
-        options.rescueTimeouts?.reloadSessionCloseMs ?? RELOAD_SESSION_CLOSE_TIMEOUT_MS,
-      interruptSessionMs:
-        options.rescueTimeouts?.interruptSessionMs ?? INTERRUPT_SESSION_TIMEOUT_MS,
-    };
+    this.rescueTimeouts = resolveRescueTimeouts(options.rescueTimeouts);
     this.beforeSteerUnavailableFallback = options.beforeSteerUnavailableFallback;
     this.agentStreamCoalescer = new AgentStreamCoalescer({
       windowMs: options.agentStreamCoalesceWindowMs ?? AGENT_STREAM_COALESCE_DEFAULT_WINDOW_MS,
@@ -3850,6 +3866,141 @@ export class AgentManager {
     this.emitState(agent);
   }
 
+  private notifyQueuedMessagesChanged(agentId: string): void {
+    const agent = this.agents.get(agentId);
+    if (agent) {
+      if (agent.internal) return;
+      this.touchUpdatedAt(agent);
+      this.emitState(agent, { persist: false });
+      return;
+    }
+    this.dispatch({ type: "agent_stored_state", agentId });
+  }
+
+  listQueuedMessages(agentId: string): QueuedAgentMessage[] {
+    return this.queuedMessages.list(agentId);
+  }
+
+  async enqueueQueuedMessage(
+    agentId: string,
+    input: {
+      id?: string;
+      text: string;
+      images?: readonly { data: string; mimeType: string }[];
+      attachments?: readonly AgentAttachment[];
+    },
+  ): Promise<QueuedAgentMessage> {
+    const prepared = prepareSentAttachments({
+      attachments: input.attachments ?? [],
+      images: input.images ?? [],
+    });
+    if (this.agentImages && prepared.blobs.size > 0) {
+      for (const blob of prepared.blobs.values()) {
+        await this.agentImages.put(agentId, { ...blob, origin: "user" });
+      }
+    }
+    const record = buildQueuedAgentMessage({
+      id: input.id,
+      text: input.text,
+      attachments: prepared.attachments,
+      images: prepared.images,
+    });
+    const stored = this.queuedMessages.enqueue(agentId, record);
+    this.notifyQueuedMessagesChanged(agentId);
+    return stored;
+  }
+
+  removeQueuedMessage(agentId: string, queuedMessageId: string): QueuedAgentMessage | null {
+    const removed = this.queuedMessages.remove(agentId, queuedMessageId);
+    if (removed) {
+      this.notifyQueuedMessagesChanged(agentId);
+    }
+    return removed;
+  }
+
+  claimQueuedMessage(agentId: string, queuedMessageId: string): QueuedAgentMessage | null {
+    return this.removeQueuedMessage(agentId, queuedMessageId);
+  }
+
+  claimNextQueuedMessage(agentId: string): QueuedAgentMessage | null {
+    const claimed = this.queuedMessages.claimNext(agentId);
+    if (claimed) {
+      this.notifyQueuedMessagesChanged(agentId);
+    }
+    return claimed;
+  }
+
+  prependQueuedMessage(agentId: string, message: QueuedAgentMessage): void {
+    this.queuedMessages.prepend(agentId, message);
+    this.notifyQueuedMessagesChanged(agentId);
+  }
+
+  async hydrateQueuedMessageImages(
+    agentId: string,
+    refs?: readonly AgentImageRef[],
+  ): Promise<Array<{ data: string; mimeType: string }>> {
+    if (!refs?.length || !this.agentImages) return [];
+    const hydrated: Array<{ data: string; mimeType: string }> = [];
+    for (const ref of refs) {
+      if (ref.unavailable) continue;
+      const loaded = await this.agentImages.read(agentId, ref.imageId);
+      if (!loaded) continue;
+      hydrated.push({
+        data: loaded.bytes.toString("base64"),
+        mimeType: loaded.mimeType,
+      });
+    }
+    return hydrated;
+  }
+
+  scheduleQueuedMessageDrain(agentId: string): void {
+    if (!this.registry || this.queuedDrainInFlight.has(agentId)) return;
+    if (this.queuedMessages.list(agentId).length === 0) return;
+    this.queuedDrainInFlight.add(agentId);
+    queueMicrotask(() => {
+      void this.runQueuedMessageDrain(agentId).finally(() => {
+        this.queuedDrainInFlight.delete(agentId);
+      });
+    });
+  }
+
+  private async runQueuedMessageDrain(agentId: string): Promise<void> {
+    if (!this.registry) return;
+    const current = this.agents.get(agentId);
+    if (
+      current &&
+      (current.lifecycle !== "idle" ||
+        current.activeForegroundTurnId !== null ||
+        current.pendingReplacement ||
+        current.pendingPermissions.size > 0)
+    ) {
+      return;
+    }
+    if (this.hasInFlightRun(agentId)) return;
+    const claimed = this.claimNextQueuedMessage(agentId);
+    if (!claimed) return;
+    try {
+      const images = await this.hydrateQueuedMessageImages(agentId, claimed.images);
+      const prompt = buildAgentPrompt(claimed.text, images, claimed.attachments);
+      await sendPromptToAgent({
+        agentManager: this,
+        agentStorage: this.registry,
+        agentId,
+        prompt,
+        messageId: claimed.id,
+        activeTurnBehavior: "steer",
+        clearPendingPermissions: false,
+        logger: this.logger,
+      });
+    } catch (error) {
+      this.logger.warn(
+        { err: error, agentId, queuedMessageId: claimed.id },
+        "Failed to auto-drain queued message; restoring to front of queue",
+      );
+      this.prependQueuedMessage(agentId, claimed);
+    }
+  }
+
   async clearAgentAttention(agentId: string): Promise<void> {
     const agent = this.requireAgent(agentId);
     if (agent.attention.requiresAttention) {
@@ -4521,6 +4672,15 @@ export class AgentManager {
       this.touchUpdatedAt(mutableAgent);
       this.emitState(mutableAgent);
     }
+    const readyToDrain = this.completedTurnReadyToDrain.delete(agent.id);
+    if (
+      readyToDrain &&
+      nextLifecycle === "idle" &&
+      !shouldHoldBusyForReplacement &&
+      mutableAgent.pendingPermissions.size === 0
+    ) {
+      this.scheduleQueuedMessageDrain(agent.id);
+    }
   }
 
   private openActiveTurn(agent: ActiveManagedAgent, turnId: string, startedAt: Date): void {
@@ -5130,6 +5290,8 @@ export class AgentManager {
       await this.removeHandoffTranscript(agentId);
       await this.sentAttachments?.delete(agentId);
       await this.agentImages?.delete(agentId);
+      this.queuedMessages.deleteAgent(agentId);
+      this.completedTurnReadyToDrain.delete(agentId);
     }
   }
 
@@ -6998,6 +7160,17 @@ export class AgentManager {
       (agent as ActiveManagedAgent).lifecycle = "idle";
       this.emitState(agent);
     }
+    if (!agent.pendingReplacement) {
+      if (isForegroundEvent && agent.activeForegroundTurnId) {
+        this.completedTurnReadyToDrain.add(agent.id);
+      } else if (
+        !agent.activeForegroundTurnId &&
+        agent.lifecycle === "idle" &&
+        agent.pendingPermissions.size === 0
+      ) {
+        this.scheduleQueuedMessageDrain(agent.id);
+      }
+    }
     void this.refreshRuntimeInfo(agent);
     this.scheduleHandoffRefresh(agent);
   }
@@ -7110,6 +7283,7 @@ export class AgentManager {
       "agent.manager.turn.canceled",
     );
     if (terminalDisposition === "stale") return;
+    this.completedTurnReadyToDrain.delete(agent.id);
     // A new prompt that replaces the running turn shows the cut itself.
     if (!options?.fromHistory && !agent.pendingReplacement) {
       this.markTurnInterrupted(agent, eventTurnId);
@@ -7731,6 +7905,8 @@ export class AgentManager {
 
   private eventBelongsToInternalAgent(event: AgentManagerEvent): boolean {
     if (event.type === "agent_state") return event.agent.internal === true;
+    if (event.type === "agent_stored_state")
+      return this.agents.get(event.agentId)?.internal === true;
     if (event.type === "agent_removed") return event.internal;
     if (event.type === "agent_stream") return this.agents.get(event.agentId)?.internal === true;
     if (event.type === "background_work") return this.agents.get(event.agentId)?.internal === true;

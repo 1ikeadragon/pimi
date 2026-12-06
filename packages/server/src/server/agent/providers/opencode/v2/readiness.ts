@@ -9,12 +9,27 @@ interface ReadinessInput {
   timeoutMs?: number;
 }
 
+export type OpenCodeBridgeReadinessStatus = "missing" | "timed_out" | string;
+
+function describeBridgeReadinessStatus(bridgeStatus: OpenCodeBridgeReadinessStatus): string {
+  if (bridgeStatus === "missing") {
+    return 'plugin "pimi" was not reported in OpenCode plugin inventory';
+  }
+  if (bridgeStatus === "timed_out") {
+    return "OpenCode plugin inventory requests timed out";
+  }
+  return `plugin "pimi" stayed in state "${bridgeStatus}"`;
+}
+
 export class OpenCodeLocationReadyTimeoutError extends Error {
   constructor(
     readonly directory: string,
     readonly waitedMs: number,
+    readonly bridgeStatus: OpenCodeBridgeReadinessStatus = "timed_out",
   ) {
-    super(`OpenCode location ${directory} did not activate within ${waitedMs}ms`);
+    super(
+      `OpenCode location ${directory} did not activate within ${waitedMs}ms (${describeBridgeReadinessStatus(bridgeStatus)})`,
+    );
     this.name = "OpenCodeLocationReadyTimeoutError";
   }
 }
@@ -37,6 +52,8 @@ async function waitForPlugins(input: PluginReadinessInput): Promise<void> {
   signal?.throwIfAborted();
   const deadline = AbortSignal.timeout(timeoutMs);
   const lifetime = signal ? AbortSignal.any([signal, deadline]) : deadline;
+  let lastBridgeStatus: OpenCodeBridgeReadinessStatus = "timed_out";
+  let pollDelayMs = 50;
   try {
     while (true) {
       const requestTimeout = AbortSignal.timeout(5_000);
@@ -48,6 +65,7 @@ async function waitForPlugins(input: PluginReadinessInput): Promise<void> {
         );
         if (!requireBridge && plugins.data.length > 0) return;
         const bridge = plugins.data.find((plugin) => plugin.id === "pimi");
+        lastBridgeStatus = bridge ? bridge.state.status : "missing";
         if (requireBridge && bridge?.state.status === "active") return;
         if (requireBridge && bridge?.state.status === "failed")
           throw new Error(`OpenCode Pimi tool bridge plugin failed: ${bridge.state.error}`);
@@ -55,12 +73,13 @@ async function waitForPlugins(input: PluginReadinessInput): Promise<void> {
         lifetime.throwIfAborted();
         if (!requestTimeout.aborted) throw error;
       }
-      await delay(50, undefined, { signal: lifetime });
+      await delay(pollDelayMs, undefined, { signal: lifetime });
+      pollDelayMs = Math.min(400, pollDelayMs * 2);
     }
   } catch (error) {
     signal?.throwIfAborted();
     if (deadline.aborted)
-      throw new OpenCodeLocationReadyTimeoutError(location.directory, timeoutMs);
+      throw new OpenCodeLocationReadyTimeoutError(location.directory, timeoutMs, lastBridgeStatus);
     throw error;
   }
 }

@@ -115,6 +115,15 @@ const SCHEMA_STEPS: readonly string[] = [
    CREATE INDEX usage_prompts_ts ON usage_prompts(ts);
    ALTER TABLE usage_tool_calls ADD COLUMN session_id TEXT;
    DELETE FROM usage_scan_cursors;`,
+  // 10: daemon-owned human queued messages per agent, synced across all connected devices.
+  `CREATE TABLE agent_queued_messages (
+     id TEXT PRIMARY KEY,
+     agent_id TEXT NOT NULL,
+     position INTEGER NOT NULL,
+     json TEXT NOT NULL,
+     created_at TEXT NOT NULL,
+     updated_at TEXT NOT NULL) STRICT;
+   CREATE INDEX agent_queued_messages_agent_pos ON agent_queued_messages(agent_id, position);`,
 ];
 
 // pimi-timeline.db: chat timelines and their search index. Large and rebuildable from provider

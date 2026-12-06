@@ -108,6 +108,7 @@ import type { StreamItem } from "@/types/stream";
 import type { ViewedTimelineStatus, ViewedTimelineUiBridge } from "@/timeline/viewed-timeline-sync";
 import { getInitDeferred, getInitKey } from "@/utils/agent-initialization";
 import { derivePendingPermissionKey, normalizeAgentSnapshot } from "@/utils/agent-snapshots";
+import { reconcileServerQueuedMessages } from "@/composer/actions";
 import type { WorkspaceFileOpenRequest } from "@/workspace/file-open";
 import { buildDraftAgentSetup, type ClientSlashCommand } from "@/client-slash-commands";
 import { openBrowserFromSlashCommand } from "@/desktop/browser/open-url";
@@ -330,6 +331,20 @@ function storeFetchedAgentDetail(input: {
     }
     return next;
   });
+
+  if (hydrated.queuedMessages !== undefined) {
+    store.setQueuedMessages(input.serverId, (previous) => {
+      const reconciled = reconcileServerQueuedMessages(
+        previous.get(hydrated.id),
+        hydrated.queuedMessages,
+      );
+      if (reconciled === undefined) return previous;
+      const next = new Map(previous);
+      if (reconciled.length === 0) next.delete(hydrated.id);
+      else next.set(hydrated.id, reconciled);
+      return next;
+    });
+  }
 
   return hydrated;
 }

@@ -1,7 +1,12 @@
 import type { SelectedFile } from "@/attachments/selected-file";
 import { FILE_UPLOAD_MAX_BYTES } from "@/attachments/upload-limit";
-import type { ForgeSearchItem } from "@pimi/protocol/messages";
-import type { ActiveTurnBehavior } from "@pimi/protocol/messages";
+import type {
+  ActiveTurnBehavior,
+  AgentAttachment,
+  ForgeSearchItem,
+  QueuedAgentMessage,
+} from "@pimi/protocol/messages";
+import type { AgentImageRef } from "@pimi/protocol/agent-types";
 import type {
   AttachmentMetadata,
   ComposerAttachment,
@@ -21,6 +26,59 @@ export interface QueuedComposerMessage {
   id: string;
   text: string;
   attachments: ComposerAttachment[];
+  sentImages?: AgentImageRef[];
+  syncedFromServer?: boolean;
+  optimistic?: boolean;
+}
+
+function agentAttachmentsToComposerAttachments(
+  attachments: readonly AgentAttachment[] | undefined,
+): ComposerAttachment[] {
+  if (!attachments?.length) return [];
+  const result: ComposerAttachment[] = [];
+  for (const attachment of attachments) {
+    if (attachment.type === "uploaded_file") {
+      result.push({ kind: "file", attachment });
+    }
+  }
+  return result;
+}
+
+export function serverQueuedMessageToComposer(
+  item: QueuedAgentMessage,
+  existing?: QueuedComposerMessage,
+): QueuedComposerMessage {
+  const attachments =
+    existing && existing.attachments.length > 0
+      ? existing.attachments
+      : agentAttachmentsToComposerAttachments(item.attachments);
+  return {
+    id: item.id,
+    text: item.text,
+    attachments,
+    ...(item.images?.length ? { sentImages: item.images } : {}),
+    syncedFromServer: true,
+    optimistic: false,
+  };
+}
+
+export function reconcileServerQueuedMessages(
+  current: readonly QueuedComposerMessage[] | undefined,
+  incoming: readonly QueuedAgentMessage[] | undefined,
+): QueuedComposerMessage[] | undefined {
+  if (incoming === undefined) return current ? [...current] : undefined;
+  const existingById = new Map((current ?? []).map((entry) => [entry.id, entry]));
+  const incomingIds = new Set(incoming.map((entry) => entry.id));
+  const reconciled = incoming.map((entry) =>
+    serverQueuedMessageToComposer(entry, existingById.get(entry.id)),
+  );
+  // Preserve still-in-flight optimistic items until their queue RPC completes.
+  for (const entry of current ?? []) {
+    if (entry.optimistic && !incomingIds.has(entry.id)) {
+      reconciled.push(entry);
+    }
+  }
+  return reconciled;
 }
 
 export interface AttachmentPersister {
@@ -193,6 +251,7 @@ export interface DispatchComposerAgentMessageInput {
   submission: MessageSubmissionWriter;
   activeTurnBehavior?: ActiveTurnBehavior;
   activeTurnId?: string;
+  clientMessageId?: string;
 }
 
 export async function dispatchComposerAgentMessage(
@@ -202,7 +261,7 @@ export async function dispatchComposerAgentMessage(
     text: input.text,
     attachments: input.attachments,
   });
-  const clientMessageId = generateMessageId();
+  const clientMessageId = input.clientMessageId ?? generateMessageId();
   const userMessage = createUserMessage({
     clientMessageId,
     text: wirePayload.text,

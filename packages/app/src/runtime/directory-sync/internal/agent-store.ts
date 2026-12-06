@@ -11,6 +11,7 @@ import { buildDraftStoreKey } from "@/stores/draft-keys";
 import { useDraftStore } from "@/stores/draft-store";
 import { getInitDeferred, getInitKey, rejectInitDeferred } from "@/utils/agent-initialization";
 import { reduceTurnLiveness, type TurnLivenessTransition } from "@/timeline/turn-liveness";
+import { reconcileServerQueuedMessages } from "@/composer/actions";
 
 function withoutAgent(agentId: string) {
   return <T>(current: Map<string, T>): Map<string, T> => {
@@ -116,6 +117,7 @@ export class AgentStoreProjection {
       clearArchiveAgentPending({ queryClient, serverId: this.serverId, agentId: accepted.id });
     }
     this.replacePendingPermissions(accepted);
+    this.syncQueuedMessages(accepted);
     useSessionStore.getState().setAgentLastActivity(accepted.id, accepted.lastActivityAt);
     return {
       agentId: accepted.id,
@@ -154,8 +156,50 @@ export class AgentStoreProjection {
       new Map(Array.from(agents.values(), (agent) => [agent.id, agent.lastActivityAt])),
     );
     store.setPendingPermissions(this.serverId, new Map(pendingPermissions));
+    this.syncQueuedMessagesBatch(agents.values());
     store.setHasHydratedAgents(this.serverId, true);
     return agents;
+  }
+
+  syncQueuedMessages(agent: Agent): void {
+    if (agent.queuedMessages === undefined) return;
+    useSessionStore.getState().setQueuedMessages(this.serverId, (current) => {
+      const existing = current.get(agent.id);
+      const reconciled = reconcileServerQueuedMessages(existing, agent.queuedMessages);
+      if (reconciled === undefined) return current;
+      if (reconciled.length === 0) {
+        if (!existing?.length) return current;
+        const next = new Map(current);
+        next.delete(agent.id);
+        return next;
+      }
+      if (existing && equal(existing, reconciled)) return current;
+      const next = new Map(current);
+      next.set(agent.id, reconciled);
+      return next;
+    });
+  }
+
+  private syncQueuedMessagesBatch(agents: Iterable<Agent>): void {
+    useSessionStore.getState().setQueuedMessages(this.serverId, (current) => {
+      let next: Map<string, ReturnType<typeof reconcileServerQueuedMessages> & object> | null =
+        null;
+      for (const agent of agents) {
+        if (agent.queuedMessages === undefined) continue;
+        const existing = (next ?? current).get(agent.id);
+        const reconciled = reconcileServerQueuedMessages(existing, agent.queuedMessages);
+        if (reconciled === undefined) continue;
+        if (reconciled.length === 0) {
+          if (!existing?.length) continue;
+          next ??= new Map(current);
+          next.delete(agent.id);
+        } else if (!existing || !equal(existing, reconciled)) {
+          next ??= new Map(current);
+          next.set(agent.id, reconciled);
+        }
+      }
+      return next ?? current;
+    });
   }
 
   replacePendingPermissions(agent: Agent): void {

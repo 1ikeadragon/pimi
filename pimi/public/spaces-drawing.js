@@ -6,11 +6,13 @@
 
 export const PAD = 28;
 export const SHAPES = new Set(["rect", "ellipse", "diamond"]);
+export const CONNECTABLE = new Set(["rect", "ellipse", "diamond", "text"]);
 export const STROKES = new Set(["pen", "arrow", "line"]);
 export const FONT_SIZE = 16;
 export const LINE_HEIGHT = 22;
 const LABEL_INSET = 10;
 const ARROW_GAP = 5;
+const PARALLEL_GAP = 14;
 const HEAD = 13;
 const SVG = "http://www.w3.org/2000/svg";
 // The PNG is read by agents, so it is always dark marks on white whatever the page theme is.
@@ -102,7 +104,7 @@ function rayExitT(shape, toward) {
 
 // Where the ray from a shape's centre toward `toward` leaves its outline, clamped so closely
 // placed or overlapping shapes never invert the connector direction.
-function edge(shape, toward, maxT = 0.96) {
+export function edge(shape, toward, maxT = 0.96) {
   const c = center(shape);
   const dx = toward.x - c.x;
   const dy = toward.y - c.y;
@@ -114,6 +116,42 @@ function edge(shape, toward, maxT = 0.96) {
   return { x: c.x + dx * t, y: c.y + dy * t };
 }
 
+const parallelSlotCache = new WeakMap();
+
+function parallelOffsetInfo(element, byId) {
+  if (!element.start || !element.end) return null;
+  let map = parallelSlotCache.get(byId);
+  if (!map) {
+    map = new Map();
+    const groups = new Map();
+    for (const entry of byId.values()) {
+      if ((entry.type !== "arrow" && entry.type !== "line") || !entry.start || !entry.end) continue;
+      if (!byId.has(entry.start) || !byId.has(entry.end)) continue;
+      const key =
+        entry.start < entry.end ? `${entry.start}\0${entry.end}` : `${entry.end}\0${entry.start}`;
+      let list = groups.get(key);
+      if (!list) {
+        list = [];
+        groups.set(key, list);
+      }
+      list.push(entry);
+    }
+    for (const list of groups.values()) {
+      if (list.length <= 1) continue;
+      const firstKey = list[0].start < list[0].end ? list[0].start : list[0].end;
+      list.forEach((entry, index) => {
+        map.set(entry.id, {
+          index,
+          count: list.length,
+          sign: entry.start === firstKey ? 1 : -1,
+        });
+      });
+    }
+    parallelSlotCache.set(byId, map);
+  }
+  return map.get(element.id) ?? null;
+}
+
 /** The two ends of a connector, following the shapes it is attached to. */
 export function connectorEnds(element, byId) {
   const points = strokePoints(element);
@@ -122,28 +160,43 @@ export function connectorEnds(element, byId) {
   if (start && end) {
     const cA = center(start);
     const cB = center(end);
-    const dist = Math.hypot(cB.x - cA.x, cB.y - cA.y);
+    const dx = cB.x - cA.x;
+    const dy = cB.y - cA.y;
+    const dist = Math.hypot(dx, dy);
     if (dist < 0.001) return [cA, cB];
     const gapT = ARROW_GAP / dist;
-    let tA = rayExitT(start, cB) + gapT;
-    let tB = rayExitT(end, cA) + gapT;
+    const bareA = rayExitT(start, cB);
+    const bareB = rayExitT(end, cA);
+    let tA = bareA + gapT;
+    let tB = bareB + gapT;
     // Prevent overlapping or tightly adjacent shapes from crossing ends and flipping arrowheads.
     if (tA + tB >= 0.96) {
-      const bareA = rayExitT(start, cB);
-      const bareB = rayExitT(end, cA);
       if (bareA + bareB < 0.96) {
         const slack = (0.96 - bareA - bareB) / 2;
         tA = bareA + slack;
         tB = bareB + slack;
+      } else if (bareA < 0.95 && bareB >= 0.95) {
+        tA = Math.min(bareA + gapT, 0.72);
+        tB = Math.max(0.05, 0.92 - tA);
+      } else if (bareB < 0.95 && bareA >= 0.95) {
+        tB = Math.min(bareB + gapT, 0.72);
+        tA = Math.max(0.05, 0.92 - tB);
       } else {
-        tA = 0.45;
-        tB = 0.45;
+        tA = 0.25;
+        tB = 0.25;
       }
     }
-    return [
-      { x: cA.x + (cB.x - cA.x) * tA, y: cA.y + (cB.y - cA.y) * tA },
-      { x: cB.x + (cA.x - cB.x) * tB, y: cB.y + (cA.y - cB.y) * tB },
-    ];
+    let a = { x: cA.x + dx * tA, y: cA.y + dy * tA };
+    let b = { x: cB.x - dx * tB, y: cB.y - dy * tB };
+    const parallel = parallelOffsetInfo(element, byId);
+    if (parallel) {
+      const offset = (parallel.index - (parallel.count - 1) / 2) * PARALLEL_GAP * parallel.sign;
+      const nx = -dy / dist;
+      const ny = dx / dist;
+      a = { x: a.x + nx * offset, y: a.y + ny * offset };
+      b = { x: b.x + nx * offset, y: b.y + ny * offset };
+    }
+    return [a, b];
   }
   let a = start ? center(start) : points[0];
   let b = end ? center(end) : points.at(-1);
@@ -227,7 +280,7 @@ export function pathData(element, byId) {
   }
   const [a, b] = connectorEnds(element, byId);
   let d = `M${round(a.x)} ${round(a.y)}L${round(b.x)} ${round(b.y)}`;
-  if (element.type === "arrow") {
+  if (element.type === "arrow" && Math.hypot(b.x - a.x, b.y - a.y) > 2) {
     const angle = Math.atan2(b.y - a.y, b.x - a.x);
     const wing = (side) => ({
       x: b.x - HEAD * Math.cos(angle + side * 0.5),
@@ -310,6 +363,19 @@ export function resizeHandles(shape) {
   ];
 }
 
+/** 4 quick-connect port handles outside the N/E/S/W midpoints of a connectable element. */
+export function quickConnectPorts(shape) {
+  const gap = 16;
+  const cx = shape.x + shape.w / 2;
+  const cy = shape.y + shape.h / 2;
+  return [
+    { id: "n", x: round(cx), y: round(shape.y - gap) },
+    { id: "e", x: round(shape.x + shape.w + gap), y: round(cy) },
+    { id: "s", x: round(cx), y: round(shape.y + shape.h + gap) },
+    { id: "w", x: round(shape.x - gap), y: round(cy) },
+  ];
+}
+
 function overlayNodes(byId, options) {
   const nodes = [];
   for (const guide of options.guides ?? []) {
@@ -324,8 +390,21 @@ function overlayNodes(byId, options) {
     );
   }
   const snapTarget = options.snapTargetId ? byId.get(options.snapTargetId) : null;
-  if (snapTarget && SHAPES.has(snapTarget.type)) {
-    nodes.push(svgNode("path", { d: pathData(snapTarget, byId), class: "draw-snap-target" }));
+  if (snapTarget && CONNECTABLE.has(snapTarget.type)) {
+    if (snapTarget.type === "text") {
+      nodes.push(
+        svgNode("rect", {
+          x: round(snapTarget.x - 4),
+          y: round(snapTarget.y - 3),
+          width: round(snapTarget.w + 8),
+          height: round(snapTarget.h + 6),
+          rx: 5,
+          class: "draw-snap-target",
+        }),
+      );
+    } else {
+      nodes.push(svgNode("path", { d: pathData(snapTarget, byId), class: "draw-snap-target" }));
+    }
   }
   if (options.snapPoint) {
     nodes.push(
@@ -385,6 +464,19 @@ function singleSelectionNodes(chosen, byId) {
           r: 4.5,
           class: "draw-handle",
           "data-handle": corner.id,
+        }),
+      );
+    }
+  }
+  if (CONNECTABLE.has(chosen.type)) {
+    for (const port of quickConnectPorts(chosen)) {
+      nodes.push(
+        svgNode("circle", {
+          cx: port.x,
+          cy: port.y,
+          r: 4.25,
+          class: "draw-port",
+          "data-port": port.id,
         }),
       );
     }
@@ -470,63 +562,189 @@ function pointInShape(element, point, margin = 0) {
   return dx <= hw && dy <= hh;
 }
 
-/** The topmost element under `point`, within `slack` drawing units of a stroke. */
+/** Approximate distance from `point` to the nearest boundary of `element` (0 when inside). */
+export function distanceToShapeEdge(element, point) {
+  if (pointInShape(element, point, 0)) return 0;
+  const cx = element.x + element.w / 2;
+  const cy = element.y + element.h / 2;
+  const dx = point.x - cx;
+  const dy = point.y - cy;
+  const dist = Math.hypot(dx, dy);
+  if (dist < 0.001) return 0;
+  if (element.type === "rect" || element.type === "text") {
+    const ox = Math.max(element.x - point.x, 0, point.x - (element.x + element.w));
+    const oy = Math.max(element.y - point.y, 0, point.y - (element.y + element.h));
+    return Math.hypot(ox, oy);
+  }
+  const exitT = rayExitT(element, point);
+  return Math.max(0, dist * (1 - exitT));
+}
+
+function pointNearShapeBorder(element, point, slack) {
+  if (!pointInShape(element, point, slack)) return false;
+  const innerW = element.w - slack * 2;
+  const innerH = element.h - slack * 2;
+  if (innerW <= 4 || innerH <= 4) return true;
+  return !pointInShape(element, point, -slack);
+}
+
+/** True when line segment `a`..`b` intersects axis-aligned `rect` ({ x, y, w, h }). */
+export function segmentIntersectsRect(a, b, rect) {
+  const minX = rect.x;
+  const maxX = rect.x + rect.w;
+  const minY = rect.y;
+  const maxY = rect.y + rect.h;
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  let t0 = 0;
+  let t1 = 1;
+  const clip = (p, q) => {
+    if (p === 0) return q >= 0;
+    const r = q / p;
+    if (p < 0) {
+      if (r > t1) return false;
+      if (r > t0) t0 = r;
+    } else {
+      if (r < t0) return false;
+      if (r < t1) t1 = r;
+    }
+    return true;
+  };
+  return (
+    clip(-dx, a.x - minX) && clip(dx, maxX - a.x) && clip(-dy, a.y - minY) && clip(dy, maxY - a.y)
+  );
+}
+
+/** True when `element`'s actual rendered geometry intersects `rect` (for accurate marquee selection). */
+export function elementIntersectsRect(element, byId, rect) {
+  if (element.type === "pen" || element.type === "arrow" || element.type === "line") {
+    const pts = element.type === "pen" ? strokePoints(element) : connectorEnds(element, byId);
+    for (let i = 1; i < pts.length; i++) {
+      if (segmentIntersectsRect(pts[i - 1], pts[i], rect)) return true;
+    }
+    if (element.text?.trim() && (element.type === "arrow" || element.type === "line")) {
+      const [a, b] = pts;
+      const tbox = textBox(element.text);
+      const lbox = {
+        x: (a.x + b.x) / 2 - tbox.w / 2,
+        y: (a.y + b.y) / 2 - tbox.h / 2,
+        w: tbox.w,
+        h: tbox.h,
+      };
+      return (
+        lbox.x <= rect.x + rect.w &&
+        lbox.x + lbox.w >= rect.x &&
+        lbox.y <= rect.y + rect.h &&
+        lbox.y + lbox.h >= rect.y
+      );
+    }
+    return false;
+  }
+  const box = bounds(element, byId);
+  return (
+    box.x <= rect.x + rect.w &&
+    box.x + box.w >= rect.x &&
+    box.y <= rect.y + rect.h &&
+    box.y + box.h >= rect.y
+  );
+}
+
+function hitStrokeElement(element, byId, point, slack) {
+  const points = element.type === "pen" ? strokePoints(element) : connectorEnds(element, byId);
+  for (let at = 1; at < points.length; at++) {
+    if (segmentDistance(point, points[at - 1], points[at]) <= slack) return true;
+  }
+  if (element.text?.trim() && (element.type === "arrow" || element.type === "line")) {
+    const [a, b] = points;
+    const tbox = textBox(element.text);
+    if (
+      Math.abs(point.x - (a.x + b.x) / 2) <= tbox.w / 2 + slack &&
+      Math.abs(point.y - (a.y + b.y) / 2) <= tbox.h / 2 + slack
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function pointInBox(box, point, slack) {
+  return (
+    point.x >= box.x - slack &&
+    point.x <= box.x + box.w + slack &&
+    point.y >= box.y - slack &&
+    point.y <= box.y + box.h + slack
+  );
+}
+
+/**
+ * The element under `point`, within `slack` drawing units of a stroke.
+ * Prefers strokes, text, and shape borders first, then the smallest enclosing shape so nested
+ * shapes inside larger container boxes remain directly selectable.
+ */
 export function hitElement(elements, point, slack) {
   const byId = indexElements(elements);
   for (let index = elements.length - 1; index >= 0; index--) {
     const element = elements[index];
     if (element.type === "pen" || STROKES.has(element.type)) {
-      const points = element.type === "pen" ? strokePoints(element) : connectorEnds(element, byId);
-      for (let at = 1; at < points.length; at++) {
-        if (segmentDistance(point, points[at - 1], points[at]) <= slack) return element;
-      }
-      // Also allow hitting a connector by clicking its centered text label.
-      if (element.text?.trim() && (element.type === "arrow" || element.type === "line")) {
-        const [a, b] = points;
-        const mx = (a.x + b.x) / 2;
-        const my = (a.y + b.y) / 2;
-        const tbox = textBox(element.text);
-        if (
-          Math.abs(point.x - mx) <= tbox.w / 2 + slack &&
-          Math.abs(point.y - my) <= tbox.h / 2 + slack
-        ) {
-          return element;
-        }
-      }
+      if (hitStrokeElement(element, byId, point, slack)) return element;
       continue;
     }
-    if (SHAPES.has(element.type)) {
-      if (pointInShape(element, point, slack)) return element;
+    if (element.type === "text") {
+      if (pointInBox(bounds(element, byId), point, slack)) return element;
       continue;
     }
-    const box = bounds(element, byId);
-    if (
-      point.x >= box.x - slack &&
-      point.x <= box.x + box.w + slack &&
-      point.y >= box.y - slack &&
-      point.y <= box.y + box.h + slack
-    )
+    if (SHAPES.has(element.type) && pointNearShapeBorder(element, point, slack)) {
       return element;
+    }
   }
-  return null;
+  let bestShape = null;
+  let bestArea = Infinity;
+  for (let index = elements.length - 1; index >= 0; index--) {
+    const element = elements[index];
+    if (!SHAPES.has(element.type) || !pointInShape(element, point, 0)) continue;
+    const area = Math.max(element.w, 1) * Math.max(element.h, 1);
+    if (area < bestArea) {
+      bestArea = area;
+      bestShape = element;
+    }
+  }
+  return bestShape;
 }
 
 /**
- * The topmost shape under or near `point`, for attaching a connector end.
- * Prefers strictly-inside hits before margin-snapped hits so overlapping/adjacent shapes attach accurately.
+ * The best connectable element under or near `point`, for attaching a connector end.
+ * Prefers strictly-inside hits (smallest enclosing shape first so nested shapes attach cleanly)
+ * before margin-snapped hits (nearest boundary distance first).
  */
 export function shapeAt(elements, point, margin = 0, excludeId = null) {
+  let bestInside = null;
+  let bestArea = Infinity;
   for (let index = elements.length - 1; index >= 0; index--) {
     const element = elements[index];
-    if (!SHAPES.has(element.type) || element.id === excludeId) continue;
-    if (pointInShape(element, point, 0)) return element;
+    if (!CONNECTABLE.has(element.type) || element.id === excludeId) continue;
+    if (pointInShape(element, point, 0)) {
+      const area = Math.max(element.w, 1) * Math.max(element.h, 1);
+      if (area < bestArea) {
+        bestArea = area;
+        bestInside = element;
+      }
+    }
   }
+  if (bestInside) return bestInside;
   if (margin > 0) {
+    let bestNear = null;
+    let bestDist = margin + 0.001;
     for (let index = elements.length - 1; index >= 0; index--) {
       const element = elements[index];
-      if (!SHAPES.has(element.type) || element.id === excludeId) continue;
-      if (pointInShape(element, point, margin)) return element;
+      if (!CONNECTABLE.has(element.type) || element.id === excludeId) continue;
+      if (!pointInShape(element, point, margin)) continue;
+      const dist = distanceToShapeEdge(element, point);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestNear = element;
+      }
     }
+    return bestNear;
   }
   return null;
 }

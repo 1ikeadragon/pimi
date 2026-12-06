@@ -1,5 +1,6 @@
 // Pimi. PolyForm-Noncommercial-1.0.0.
 import {
+  CONNECTABLE,
   PAD,
   SHAPES,
   bounds,
@@ -7,9 +8,13 @@ import {
   connectorHandles,
   contentBounds,
   createSvg,
+  distanceToShapeEdge,
+  edge,
+  elementIntersectsRect,
   elementNode,
   hitElement,
   indexElements,
+  quickConnectPorts,
   rasterize,
   renderDrawing,
   resizeHandles,
@@ -108,51 +113,41 @@ function freezeEnd(connector, which, byId) {
 }
 
 // Clones a list of elements with fresh ids and remapped internal connector bindings.
-function cloneElements(list, dx = 0, dy = 0) {
+// Pass `allElements` (e.g. `state.elements`) so connectors attached to unselected shapes freeze at
+// their exact current visual endpoints rather than stale stored points.
+function cloneElements(list, dx = 0, dy = 0, allElements = list) {
   const idMap = new Map();
+  const origByNewId = new Map();
   const copies = list.map((entry) => {
     const copy = structuredClone(entry);
     const nextId = crypto.randomUUID();
     idMap.set(entry.id, nextId);
+    origByNewId.set(nextId, entry);
     copy.id = nextId;
     copy.x = tenth(copy.x + dx);
     copy.y = tenth(copy.y + dy);
     return copy;
   });
-  const byOldId = indexElements(list);
+  const byOldId = indexElements(allElements);
   for (const copy of copies) {
-    if (copy.start) {
-      if (idMap.has(copy.start)) copy.start = idMap.get(copy.start);
-      else {
-        const orig = list.find((e) => idMap.get(e.id) === copy.id);
-        if (orig) {
-          const [a, b] = connectorEnds(orig, byOldId);
-          copy.x = tenth(a.x + dx);
-          copy.y = tenth(a.y + dy);
-          copy.points = [
-            [0, 0],
-            [tenth(b.x - a.x), tenth(b.y - a.y)],
-          ];
-        }
-        delete copy.start;
+    const dropStart = Boolean(copy.start && !idMap.has(copy.start));
+    const dropEnd = Boolean(copy.end && !idMap.has(copy.end));
+    if (dropStart || dropEnd) {
+      const orig = origByNewId.get(copy.id);
+      if (orig) {
+        const [a, b] = connectorEnds(orig, byOldId);
+        copy.x = tenth(a.x + dx);
+        copy.y = tenth(a.y + dy);
+        copy.points = [
+          [0, 0],
+          [tenth(b.x - a.x), tenth(b.y - a.y)],
+        ];
       }
+      if (dropStart) delete copy.start;
+      if (dropEnd) delete copy.end;
     }
-    if (copy.end) {
-      if (idMap.has(copy.end)) copy.end = idMap.get(copy.end);
-      else {
-        const orig = list.find((e) => idMap.get(e.id) === copy.id);
-        if (orig) {
-          const [a, b] = connectorEnds(orig, byOldId);
-          copy.x = tenth(a.x + dx);
-          copy.y = tenth(a.y + dy);
-          copy.points = [
-            [0, 0],
-            [tenth(b.x - a.x), tenth(b.y - a.y)],
-          ];
-        }
-        delete copy.end;
-      }
-    }
+    if (copy.start && idMap.has(copy.start)) copy.start = idMap.get(copy.start);
+    if (copy.end && idMap.has(copy.end)) copy.end = idMap.get(copy.end);
   }
   return copies;
 }
@@ -171,11 +166,14 @@ export function createSpacesView({ $, api, button, element, message }) {
   const marqueeNode = $("spaces-marquee");
   const zoomResetButton = $("spaces-zoom-reset");
   const contextDivider = $("spaces-context-divider");
+  const connectBtn = $("spaces-action-connect");
+  const mergeBtn = $("spaces-action-merge");
   const unlinkBtn = $("spaces-action-unlink");
   const detachBtn = $("spaces-action-detach");
   const duplicateBtn = $("spaces-action-duplicate");
   const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
   let current;
+  let pendingRemovalIds = null;
   let active = false;
   let busy = false;
   let mutating = false;
@@ -203,6 +201,7 @@ export function createSpacesView({ $, api, button, element, message }) {
   const LIMIT = 1_000_000;
   const VIEW_KEY = "pimi.spaces.view";
   const positions = new Map();
+  const savingPositions = new Set();
   let view = readView();
   let tool = "select";
   let spaceHeld = false;
@@ -424,11 +423,15 @@ export function createSpacesView({ $, api, button, element, message }) {
   }
 
   async function savePositions(entries) {
+    const ids = entries.map((entry) => entry.id);
+    for (const id of ids) savingPositions.add(id);
     try {
       for (let start = 0; start < entries.length; start += 200)
         await api("spaces", { action: "layout", positions: entries.slice(start, start + 200) });
     } catch (error) {
       message("spaces-error", "Couldn’t save where the card sits: " + error.message);
+    } finally {
+      for (const id of ids) savingPositions.delete(id);
     }
   }
 
@@ -463,6 +466,8 @@ export function createSpacesView({ $, api, button, element, message }) {
   function setTool(name) {
     tool = name;
     viewport.dataset.tool = name;
+    clearSnapHighlight();
+    clearHoverCursor();
     for (const control of section.querySelectorAll(".spaces-tool[data-tool]"))
       control.setAttribute("aria-pressed", String(control.dataset.tool === name));
     updateColors();
@@ -834,7 +839,14 @@ export function createSpacesView({ $, api, button, element, message }) {
     if (slot) observer.unobserve(slot);
     const frame = frames.get(node);
     if (frame) forget(frame);
-    if (selectedCard === node) selectCard(null);
+    if (selectedCards.has(node)) {
+      selectedCards.delete(node);
+      node.classList.remove("spaces-selected");
+      selectedCard = [...selectedCards].at(-1) ?? null;
+      updateColors();
+    } else if (selectedCard === node) {
+      selectCard(null);
+    }
     node.remove();
   }
 
@@ -957,25 +969,83 @@ export function createSpacesView({ $, api, button, element, message }) {
     scheduleRender(state);
   }
 
-  // Finds a shape under or near `worldPoint` across the preferred frame first, then any other frame.
-  function findShapeInAnyFrame(worldPoint, preferredState, excludeId, margin) {
-    if (preferredState) {
-      const local = {
-        x: worldPoint.x - preferredState.at.x,
-        y: worldPoint.y - preferredState.at.y,
-      };
-      const same = shapeAt(preferredState.elements, local, margin, excludeId);
-      if (same) return { state: preferredState, shape: same };
-    }
+  function snapMargin() {
+    return clamp(SNAP_MARGIN / view.z, 8, 28);
+  }
+
+  function framesInVisualOrder() {
     const nodes = [...world.querySelectorAll(":scope > .spaces-frame:not([hidden])")];
-    for (let index = nodes.length - 1; index >= 0; index--) {
-      const state = frames.get(nodes[index]);
-      if (!state || state === preferredState || !state.elements.length) continue;
+    return nodes
+      .map((node, domIndex) => ({
+        state: frames.get(node),
+        z: Number(node.style.zIndex) || 0,
+        domIndex,
+      }))
+      .filter((entry) => entry.state?.elements.length)
+      .sort((a, b) => b.z - a.z || b.domIndex - a.domIndex)
+      .map((entry) => entry.state);
+  }
+
+  // Finds the best connectable shape under or near `worldPoint` across all frames.
+  // Pass 1 checks strictly-inside hits across every frame (visual z-order, smallest enclosing shape)
+  // before Pass 2 checks boundary proximity by smallest actual distance to the shape's edge.
+  function findShapeInAnyFrame(worldPoint, preferredState, excludeId, margin) {
+    const ordered = framesInVisualOrder();
+    const states =
+      preferredState && preferredState.elements.length
+        ? [preferredState, ...ordered.filter((s) => s !== preferredState)]
+        : ordered;
+
+    for (const state of states) {
       const local = { x: worldPoint.x - state.at.x, y: worldPoint.y - state.at.y };
-      const hit = shapeAt(state.elements, local, margin, excludeId);
-      if (hit) return { state, shape: hit };
+      const inside = shapeAt(state.elements, local, 0, state === preferredState ? excludeId : null);
+      if (inside) return { state, shape: inside };
+    }
+
+    if (margin > 0) {
+      let best = null;
+      let bestDist = margin + 0.001;
+      for (const state of states) {
+        const local = { x: worldPoint.x - state.at.x, y: worldPoint.y - state.at.y };
+        const near = shapeAt(
+          state.elements,
+          local,
+          margin,
+          state === preferredState ? excludeId : null,
+        );
+        if (!near) continue;
+        const dist = distanceToShapeEdge(near, local);
+        if (dist < bestDist) {
+          bestDist = dist;
+          best = { state, shape: near };
+        }
+      }
+      return best;
     }
     return null;
+  }
+
+  // Finds a drawing element under `worldPoint` in any visible frame (respecting visual z-order).
+  function findElementInAnyFrame(worldPoint, excludeState, slack) {
+    for (const state of framesInVisualOrder()) {
+      if (state === excludeState) continue;
+      const local = { x: worldPoint.x - state.at.x, y: worldPoint.y - state.at.y };
+      const hit = hitElement(state.elements, local, slack);
+      if (hit) return { state, element: hit };
+    }
+    return null;
+  }
+
+  // Computes the exact border point on a target shape in another frame for live cross-frame previews.
+  function virtualTargetEdge(state, targetState, targetShape, fromLocal) {
+    const dx = targetState.at.x - state.at.x;
+    const dy = targetState.at.y - state.at.y;
+    const virtualShape = { ...targetShape, x: targetShape.x + dx, y: targetShape.y + dy };
+    const edgeInState = edge(virtualShape, fromLocal);
+    return {
+      edgeInState,
+      edgeInTarget: { x: edgeInState.x - dx, y: edgeInState.y - dy },
+    };
   }
 
   // Seamlessly merges `otherState` into `targetState` (e.g. when coupling an arrow across two frames).
@@ -1031,23 +1101,52 @@ export function createSpacesView({ $, api, button, element, message }) {
   }
 
   // Elements start PAD inside the frame; the frame moves so nothing on the canvas shifts.
+  // Also synchronizes bound connectors' stored points so bounds, cloning, and detaching stay exact.
   function normalize(state) {
     const box = contentBounds(state.elements);
     if (!box) return;
     const dx = Math.round(PAD - box.x);
     const dy = Math.round(PAD - box.y);
-    if (!dx && !dy) return;
-    for (const entry of state.elements) {
-      entry.x = tenth(entry.x + dx);
-      entry.y = tenth(entry.y + dy);
+    if (dx || dy) {
+      for (const entry of state.elements) {
+        entry.x = tenth(entry.x + dx);
+        entry.y = tenth(entry.y + dy);
+      }
+      const at = { x: state.at.x - dx, y: state.at.y - dy };
+      place(state.node, at);
+      if (state.id) positions.set(state.id, at);
     }
-    const at = { x: state.at.x - dx, y: state.at.y - dy };
-    place(state.node, at);
-    if (state.id) positions.set(state.id, at);
+    const byId = indexElements(state.elements);
+    for (const entry of state.elements) {
+      if ((entry.type === "arrow" || entry.type === "line") && (entry.start || entry.end)) {
+        const [a, b] = connectorEnds(entry, byId);
+        entry.x = tenth(a.x);
+        entry.y = tenth(a.y);
+        entry.points = [
+          [0, 0],
+          [tenth(b.x - a.x), tenth(b.y - a.y)],
+        ];
+      }
+    }
+  }
+
+  function snapshotFrame(state) {
+    return { state, elements: structuredClone(state.elements), at: { ...state.at } };
   }
 
   function snapshot(state) {
-    return { state, elements: structuredClone(state.elements), at: { ...state.at } };
+    return { frames: [snapshotFrame(state)] };
+  }
+
+  function snapshotMany(stateList) {
+    const seen = new Set();
+    const list = [];
+    for (const state of stateList) {
+      if (!state || seen.has(state)) continue;
+      seen.add(state);
+      list.push(snapshotFrame(state));
+    }
+    return { frames: list };
   }
 
   function forget(state) {
@@ -1056,55 +1155,86 @@ export function createSpacesView({ $, api, button, element, message }) {
     state.overlay = null;
     if (snapHighlightFrame === state) snapHighlightFrame = null;
     for (const stack of [undoStack, redoStack]) {
-      const kept = stack.filter((entry) => entry.state !== state);
+      const kept = stack.filter((entry) => !entry.frames.some((f) => f.state === state));
       stack.splice(0, stack.length, ...kept);
     }
     if (selectedFrame === state) selectedFrame = null;
   }
 
-  // Ends an edit: records it for undo and saves it, unless nothing changed.
-  function finish(state, before) {
-    state.overlay = null;
-    normalize(state);
-    const changed =
-      JSON.stringify(state.elements) !== JSON.stringify(before.elements) ||
-      state.at.x !== before.at.x ||
-      state.at.y !== before.at.y;
-    if (changed) {
-      undoStack.push(before);
+  function frameChanged(frameSnap) {
+    const { state } = frameSnap;
+    return (
+      JSON.stringify(state.elements) !== JSON.stringify(frameSnap.elements) ||
+      state.at.x !== frameSnap.at.x ||
+      state.at.y !== frameSnap.at.y
+    );
+  }
+
+  // Ends a multi-frame or single-frame edit atomically for undo/redo and persistence.
+  function finishMany(states, before) {
+    const allStates = [];
+    const seen = new Set();
+    for (const s of [...states, ...before.frames.map((f) => f.state)]) {
+      if (!s || seen.has(s)) continue;
+      seen.add(s);
+      allStates.push(s);
+    }
+    for (const state of allStates) {
+      state.overlay = null;
+      normalize(state);
+    }
+    const beforeMap = new Map(before.frames.map((f) => [f.state, f]));
+    const changedStates = allStates.filter((state) => {
+      const snap = beforeMap.get(state);
+      return snap ? frameChanged(snap) : state.elements.length > 0;
+    });
+    if (changedStates.length) {
+      const fullBefore = {
+        frames: allStates.map(
+          (s) => beforeMap.get(s) ?? { state: s, elements: [], at: { ...s.at } },
+        ),
+      };
+      undoStack.push(fullBefore);
       if (undoStack.length > HISTORY) undoStack.shift();
       redoStack.length = 0;
-      scheduleSave(state);
+      for (const state of changedStates) scheduleSave(state);
     }
-    syncFrame(state);
+    for (const state of allStates) syncFrame(state);
     updateColors();
   }
 
+  // Ends a single-frame edit: records it for undo and saves it, unless nothing changed.
+  function finish(state, before) {
+    finishMany([state], before);
+  }
+
   function restore(entry) {
-    const { state } = entry;
-    state.elements = structuredClone(entry.elements);
-    state.selected = null;
-    state.selectedSet.clear();
-    state.overlay = null;
-    if (selectedFrame === state) selectedFrame = null;
-    place(state.node, entry.at);
-    if (state.id) positions.set(state.id, entry.at);
-    syncFrame(state);
-    scheduleSave(state);
+    for (const frameSnap of entry.frames) {
+      const { state } = frameSnap;
+      state.elements = structuredClone(frameSnap.elements);
+      state.selected = null;
+      state.selectedSet.clear();
+      state.overlay = null;
+      if (selectedFrame === state) selectedFrame = null;
+      place(state.node, frameSnap.at);
+      if (state.id) positions.set(state.id, frameSnap.at);
+      syncFrame(state);
+      scheduleSave(state);
+    }
     updateColors();
   }
 
   function undo() {
     const entry = undoStack.pop();
     if (!entry) return;
-    redoStack.push(snapshot(entry.state));
+    redoStack.push(snapshotMany(entry.frames.map((f) => f.state)));
     restore(entry);
   }
 
   function redo() {
     const entry = redoStack.pop();
     if (!entry) return;
-    undoStack.push(snapshot(entry.state));
+    undoStack.push(snapshotMany(entry.frames.map((f) => f.state)));
     restore(entry);
   }
 
@@ -1174,6 +1304,11 @@ export function createSpacesView({ $, api, button, element, message }) {
       state.node.id = "space-card-" + item.id;
       state.node.dataset.id = item.id;
       const footer = element("div", "spaces-card-footer");
+      if (item.updatedAt) {
+        const time = element("time", "subtitle", date.format(new Date(item.updatedAt)));
+        time.dateTime = item.updatedAt;
+        footer.append(time);
+      }
       footer.append(referenceButton(item.id));
       state.node.append(footer);
       listGeneration++;
@@ -1198,6 +1333,7 @@ export function createSpacesView({ $, api, button, element, message }) {
         selectedCards.add(node);
         node.classList.add("spaces-selected");
       }
+      updateColors();
       return;
     }
     if (!node) return;
@@ -1210,6 +1346,7 @@ export function createSpacesView({ $, api, button, element, message }) {
       node.classList.add("spaces-selected");
       selectedCard = node;
     }
+    updateColors();
   }
 
   function selectElements(state, ids) {
@@ -1273,22 +1410,49 @@ export function createSpacesView({ $, api, button, element, message }) {
     return false;
   }
 
+  function selectedDrawingFrames() {
+    return [...selectedCards]
+      .map((node) => frames.get(node))
+      .filter((state) => Boolean(state?.elements.length));
+  }
+
+  function canConnectSelection() {
+    const chosen = selectedElements();
+    if (selectedFrame && chosen.filter((entry) => CONNECTABLE.has(entry.type)).length >= 2) {
+      return true;
+    }
+    const multiFrames = selectedDrawingFrames();
+    if (multiFrames.length >= 2) {
+      const connectableFrames = multiFrames.filter((state) =>
+        state.elements.some((entry) => CONNECTABLE.has(entry.type)),
+      );
+      return connectableFrames.length >= 2;
+    }
+    return false;
+  }
+
   function updateColors() {
     const chosenList = selectedElements();
     const chosen = chosenList.at(-1) ?? null;
-    colors.hidden = !chosen && !DRAW_TOOLS.has(tool);
-    const color = chosen?.color ?? currentColor;
-    for (const swatch of colors.querySelectorAll("[data-color]"))
-      swatch.setAttribute("aria-pressed", String(swatch.dataset.color === color));
+    const multiFrames = selectedDrawingFrames();
+    const canConnect = canConnectSelection();
+    const canMerge = multiFrames.length >= 2;
     const canUnlink = hasCoupledSelection();
     const canDetach = Boolean(
       selectedFrame && chosenList.length > 0 && chosenList.length < selectedFrame.elements.length,
     );
     const canDuplicate = chosenList.length > 0;
+    const hasActions = canConnect || canMerge || canUnlink || canDetach || canDuplicate;
+    colors.hidden = !chosen && !DRAW_TOOLS.has(tool) && !hasActions;
+    const color = chosen?.color ?? currentColor;
+    for (const swatch of colors.querySelectorAll("[data-color]"))
+      swatch.setAttribute("aria-pressed", String(swatch.dataset.color === color));
+    connectBtn.hidden = !canConnect;
+    mergeBtn.hidden = !canMerge;
     unlinkBtn.hidden = !canUnlink;
     detachBtn.hidden = !canDetach;
     duplicateBtn.hidden = !canDuplicate;
-    contextDivider.hidden = !(canUnlink || canDetach || canDuplicate);
+    contextDivider.hidden = !hasActions;
   }
 
   function setColor(color) {
@@ -1333,6 +1497,137 @@ export function createSpacesView({ $, api, button, element, message }) {
     message("spaces-status", "Decoupled.");
   }
 
+  // Connects 2+ selected connectable shapes (within a frame OR across multiple selected frames)
+  // with coupled arrows in clean spatial/selection order.
+  function connectSelected() {
+    const chosen = selectedElements().filter((entry) => CONNECTABLE.has(entry.type));
+    if (selectedFrame && chosen.length >= 2) {
+      const state = selectedFrame;
+      if (state.elements.length + chosen.length - 1 > MAX_ELEMENTS) return;
+      const before = snapshot(state);
+      // Preserve explicit Shift+click order; if all were selected together, sort spatially.
+      const ordered = [...chosen];
+      const createdIds = [];
+      for (let i = 0; i < ordered.length - 1; i++) {
+        const a = ordered[i];
+        const b = ordered[i + 1];
+        const exists = state.elements.some(
+          (entry) =>
+            (entry.type === "arrow" || entry.type === "line") &&
+            entry.start === a.id &&
+            entry.end === b.id,
+        );
+        if (exists) continue;
+        const arrow = {
+          id: crypto.randomUUID(),
+          type: "arrow",
+          x: 0,
+          y: 0,
+          w: 0,
+          h: 0,
+          points: [
+            [0, 0],
+            [0, 0],
+          ],
+          color: currentColor,
+          start: a.id,
+          end: b.id,
+        };
+        state.elements.push(arrow);
+        createdIds.push(arrow.id);
+      }
+      if (!createdIds.length) {
+        message("spaces-status", "Already connected.");
+        return;
+      }
+      finish(state, before);
+      selectElements(state, createdIds);
+      message("spaces-status", "Connected.");
+      return;
+    }
+
+    // Cross-frame connect: merge selected frames atomically and connect their primary shapes.
+    const multiFrames = selectedDrawingFrames().filter((state) =>
+      state.elements.some((entry) => CONNECTABLE.has(entry.type)),
+    );
+    if (multiFrames.length < 2) return;
+    const totalCount = multiFrames.reduce((sum, s) => sum + s.elements.length, 0);
+    if (totalCount + multiFrames.length - 1 > MAX_ELEMENTS) {
+      message("spaces-error", "Too many elements to connect into one drawing.");
+      return;
+    }
+    // Sort frames spatially left-to-right (breaking ties top-to-bottom).
+    const sorted = [...multiFrames].sort((a, b) => {
+      const ca = { x: a.at.x + a.node.offsetWidth / 2, y: a.at.y + a.node.offsetHeight / 2 };
+      const cb = { x: b.at.x + b.node.offsetWidth / 2, y: b.at.y + b.node.offsetHeight / 2 };
+      return Math.abs(ca.x - cb.x) > 36 ? ca.x - cb.x : ca.y - cb.y;
+    });
+    const before = snapshotMany(sorted);
+    const target = sorted[0];
+    const primaryIds = [];
+    const pickPrimary = (state) => {
+      const shapes = state.elements.filter((e) => SHAPES.has(e.type));
+      const pool = shapes.length ? shapes : state.elements.filter((e) => CONNECTABLE.has(e.type));
+      return pool.at(-1)?.id ?? null;
+    };
+    const firstId = pickPrimary(target);
+    if (firstId) primaryIds.push(firstId);
+    for (let i = 1; i < sorted.length; i++) {
+      const other = sorted[i];
+      const otherPrimary = pickPrimary(other);
+      const idMap = mergeFrameInto(target, other);
+      if (!idMap) continue;
+      if (otherPrimary && idMap.has(otherPrimary)) primaryIds.push(idMap.get(otherPrimary));
+    }
+    const createdIds = [];
+    for (let i = 0; i < primaryIds.length - 1; i++) {
+      const arrow = {
+        id: crypto.randomUUID(),
+        type: "arrow",
+        x: 0,
+        y: 0,
+        w: 0,
+        h: 0,
+        points: [
+          [0, 0],
+          [0, 0],
+        ],
+        color: currentColor,
+        start: primaryIds[i],
+        end: primaryIds[i + 1],
+      };
+      target.elements.push(arrow);
+      createdIds.push(arrow.id);
+    }
+    finishMany(sorted, before);
+    selectCard(target.node);
+    if (createdIds.length) selectElements(target, createdIds);
+    message("spaces-status", "Connected.");
+  }
+
+  // Merges 2+ selected drawing frames into one unified drawing card (inverse of Detach).
+  function mergeSelectedFrames() {
+    const multiFrames = selectedDrawingFrames();
+    if (multiFrames.length < 2) return;
+    const totalCount = multiFrames.reduce((sum, s) => sum + s.elements.length, 0);
+    if (totalCount > MAX_ELEMENTS) {
+      message("spaces-error", "Too many elements to group into one drawing.");
+      return;
+    }
+    const before = snapshotMany(multiFrames);
+    const target = multiFrames[0];
+    for (let i = 1; i < multiFrames.length; i++) {
+      mergeFrameInto(target, multiFrames[i]);
+    }
+    finishMany(multiFrames, before);
+    selectCard(target.node);
+    selectElements(
+      target,
+      target.elements.map((entry) => entry.id),
+    );
+    message("spaces-status", "Grouped into one card.");
+  }
+
   // Extracts selected element(s) out of a multi-element drawing into an independent drawing card.
   function detachSelected() {
     if (!selectedFrame) return;
@@ -1340,8 +1635,9 @@ export function createSpacesView({ $, api, button, element, message }) {
     const chosen = selectedElements();
     if (!chosen.length || chosen.length >= state.elements.length) return;
     const ids = new Set(chosen.map((entry) => entry.id));
-    const before = snapshot(state);
     const byId = indexElements(state.elements);
+    const detachedState = buildFrame(null, [], { ...state.at });
+    const before = snapshotMany([state, detachedState]);
     // Freeze any connectors that cross the boundary between kept and detached elements.
     for (const entry of state.elements) {
       if (entry.type !== "arrow" && entry.type !== "line") continue;
@@ -1353,13 +1649,10 @@ export function createSpacesView({ $, api, button, element, message }) {
       .filter((entry) => ids.has(entry.id))
       .map((entry) => structuredClone(entry));
     state.elements = state.elements.filter((entry) => !ids.has(entry.id));
-    const detachedState = buildFrame(null, extracted, { ...state.at });
+    detachedState.elements = extracted;
     world.append(detachedState.node);
     lift(detachedState.node);
-    normalize(detachedState);
-    syncFrame(detachedState);
-    scheduleSave(detachedState);
-    finish(state, before);
+    finishMany([state, detachedState], before);
     selectCard(detachedState.node);
     selectElements(
       detachedState,
@@ -1375,7 +1668,7 @@ export function createSpacesView({ $, api, button, element, message }) {
     const chosen = selectedElements();
     if (!chosen.length || state.elements.length + chosen.length > MAX_ELEMENTS) return;
     const before = snapshot(state);
-    const copies = cloneElements(chosen, 24, 24);
+    const copies = cloneElements(chosen, 24, 24, state.elements);
     state.elements.push(...copies);
     selectElements(
       state,
@@ -1400,13 +1693,17 @@ export function createSpacesView({ $, api, button, element, message }) {
   function startDraw(event, node) {
     event.preventDefault();
     cancelViewAnimation();
+    clearSnapHighlight();
     const point = toWorld(event.clientX, event.clientY);
-    let state = (node && frames.get(node)) || null;
-    if (!state && (tool === "arrow" || tool === "line")) {
-      const target = findShapeInAnyFrame(point, null, null, SNAP_MARGIN / view.z);
-      if (target) state = target.state;
+    let state = null;
+    let startHit = null;
+    if (tool === "arrow" || tool === "line") {
+      // Search connectable shapes across ALL frames first so overlapping frame DOM boxes never
+      // prevent an arrow from attaching cleanly to the shape under the cursor.
+      startHit = event.altKey ? null : findShapeInAnyFrame(point, null, null, snapMargin());
+      if (startHit) state = startHit.state;
     }
-    state ||= nearbyFrame(point) || newFrame(point);
+    state ||= (node && frames.get(node)) || nearbyFrame(point) || newFrame(point);
     if (state.elements.length >= MAX_ELEMENTS) {
       message("spaces-error", "This drawing is full. Start a new one on an empty spot.");
       syncFrame(state);
@@ -1439,8 +1736,7 @@ export function createSpacesView({ $, api, button, element, message }) {
         [0, 0],
         [0, 0],
       ];
-      const start = shapeAt(state.elements, local, SNAP_MARGIN / view.z);
-      if (start) shape.start = start.id;
+      if (startHit && startHit.state === state) shape.start = startHit.shape.id;
     }
     state.elements.push(shape);
     selectElement(null, null);
@@ -1499,7 +1795,7 @@ export function createSpacesView({ $, api, button, element, message }) {
     const tipWorld = { x: state.at.x + shape.x + dx, y: state.at.y + shape.y + dy };
     const hit = event.altKey
       ? null
-      : findShapeInAnyFrame(tipWorld, state, shape.start, SNAP_MARGIN / view.z);
+      : findShapeInAnyFrame(tipWorld, state, shape.start, snapMargin());
     gesture.snapTarget = hit;
     if (hit && hit.state === state) {
       shape.end = hit.shape.id;
@@ -1507,12 +1803,18 @@ export function createSpacesView({ $, api, button, element, message }) {
       setSnapHighlight(state, hit.shape.id, endPt);
     } else if (hit) {
       delete shape.end;
-      const targetCenter = {
-        x: hit.shape.x + hit.shape.w / 2 + hit.state.at.x - state.at.x,
-        y: hit.shape.y + hit.shape.h / 2 + hit.state.at.y - state.at.y,
-      };
-      shape.points[1] = [tenth(targetCenter.x - shape.x), tenth(targetCenter.y - shape.y)];
-      setSnapHighlight(hit.state, hit.shape.id, null);
+      const startShape = shape.start ? gesture.byId.get(shape.start) : null;
+      const fromLocal = startShape
+        ? { x: startShape.x + startShape.w / 2, y: startShape.y + startShape.h / 2 }
+        : { x: shape.x, y: shape.y };
+      const { edgeInState, edgeInTarget } = virtualTargetEdge(
+        state,
+        hit.state,
+        hit.shape,
+        fromLocal,
+      );
+      shape.points[1] = [tenth(edgeInState.x - shape.x), tenth(edgeInState.y - shape.y)];
+      setSnapHighlight(hit.state, hit.shape.id, edgeInTarget);
       scheduleRender(state);
     } else {
       delete shape.end;
@@ -1524,9 +1826,15 @@ export function createSpacesView({ $, api, button, element, message }) {
   function endDraw() {
     const { state, element: shape, before, snapTarget } = gesture;
     clearSnapHighlight();
+    let mergedFrame = null;
+    let undoBefore = before;
+    if (snapTarget && snapTarget.state !== state) {
+      mergedFrame = snapTarget.state;
+      undoBefore = { frames: [...before.frames, snapshotFrame(mergedFrame)] };
+    }
     const keep = settleDrawn(state, shape, snapTarget);
     if (!keep) state.elements = state.elements.filter((entry) => entry !== shape);
-    finish(state, before);
+    finishMany(mergedFrame ? [state, mergedFrame] : [state], undoBefore);
     if (!keep || shape.type === "pen") return;
     setTool("select");
     selectElement(state, shape.id);
@@ -1545,7 +1853,7 @@ export function createSpacesView({ $, api, button, element, message }) {
       return true;
     }
     const [dx, dy] = shape.points[1];
-    if (Math.hypot(dx, dy) < 4 && !shape.end) return false;
+    if (Math.hypot(dx, dy) < 4 && !shape.end && !snapTarget) return false;
     if (snapTarget) {
       if (snapTarget.state === state) {
         if (snapTarget.shape.id !== shape.start) shape.end = snapTarget.shape.id;
@@ -1559,12 +1867,7 @@ export function createSpacesView({ $, api, button, element, message }) {
       return true;
     }
     const others = state.elements.filter((entry) => entry !== shape);
-    const end = shapeAt(
-      others,
-      { x: shape.x + dx, y: shape.y + dy },
-      SNAP_MARGIN / view.z,
-      shape.start,
-    );
+    const end = shapeAt(others, { x: shape.x + dx, y: shape.y + dy }, snapMargin(), shape.start);
     if (end) shape.end = end.id;
     return true;
   }
@@ -1577,6 +1880,15 @@ export function createSpacesView({ $, api, button, element, message }) {
     return null;
   }
 
+  function hitQuickConnectPort(shape, local) {
+    if (!CONNECTABLE.has(shape.type)) return null;
+    const radius = 9 / view.z;
+    for (const port of quickConnectPorts(shape)) {
+      if (Math.hypot(local.x - port.x, local.y - port.y) <= radius) return port;
+    }
+    return null;
+  }
+
   function hitConnectorEndpoint(connector, byId, local) {
     const radius = 11 / view.z;
     const handles = connectorHandles(connector, byId);
@@ -1585,34 +1897,75 @@ export function createSpacesView({ $, api, button, element, message }) {
     return null;
   }
 
-  // Select tool on a drawing: connector endpoint handles, 4-corner resize handles, then element hit.
-  function startElementGesture(event, state) {
+  // Starts dragging a new coupled arrow directly from one of a selected shape's quick-connect ports.
+  function startQuickConnect(event, state, shape, port) {
+    if (state.elements.length >= MAX_ELEMENTS) return false;
+    event.preventDefault();
+    cancelViewAnimation();
+    const before = snapshot(state);
+    const arrow = {
+      id: crypto.randomUUID(),
+      type: "arrow",
+      x: port.x,
+      y: port.y,
+      w: 0,
+      h: 0,
+      points: [
+        [0, 0],
+        [0, 0],
+      ],
+      color: currentColor,
+      start: shape.id,
+    };
+    state.elements.push(arrow);
+    selectElement(null, null);
+    render(state);
+    gesture = {
+      kind: "draw",
+      state,
+      element: arrow,
+      before,
+      origin: { x: port.x, y: port.y },
+      snapTarget: null,
+      byId: indexElements(state.elements),
+      node: state.svg.lastChild,
+      quickConnect: true,
+    };
+    viewport.setPointerCapture(event.pointerId);
+    viewport.classList.add("spaces-cursor-crosshair");
+    return true;
+  }
+
+  // Checks ONLY interactive handles (connector endpoints, quick-connect ports, resize corners) of
+  // the currently selected element so overhanging handles work without stealing clicks on other cards.
+  function startHandleGesture(event, state) {
     const local = localPoint(state, event);
     const chosenList = selectedFrame === state ? selectedElements() : [];
     const chosen = chosenList.length === 1 ? chosenList[0] : null;
+    if (!chosen) return false;
     const base = { state, before: snapshot(state), x: event.clientX, y: event.clientY };
 
-    if (chosen && (chosen.type === "arrow" || chosen.type === "line")) {
+    if (chosen.type === "arrow" || chosen.type === "line") {
       const byId = indexElements(state.elements);
       const which = hitConnectorEndpoint(chosen, byId, local);
       if (which) {
         event.preventDefault();
-        freezeEnd(chosen, which, byId);
+        // Defer `freezeEnd` until pointer moves >= 3px so clicking a bound handle never detaches it!
         gesture = {
           ...base,
           kind: "endpoint",
           element: chosen,
           which,
           snapTarget: null,
+          moved: false,
         };
         viewport.setPointerCapture(event.pointerId);
         viewport.classList.add("spaces-cursor-crosshair");
-        scheduleRender(state);
         return true;
       }
     }
 
-    if (chosen && SHAPES.has(chosen.type)) {
+    if (SHAPES.has(chosen.type)) {
       const handle = hitCornerHandle(chosen, local);
       if (handle) {
         event.preventDefault();
@@ -1630,6 +1983,20 @@ export function createSpacesView({ $, api, button, element, message }) {
         return true;
       }
     }
+
+    if (CONNECTABLE.has(chosen.type)) {
+      const port = hitQuickConnectPort(chosen, local);
+      if (port) return startQuickConnect(event, state, chosen, port);
+    }
+
+    return false;
+  }
+
+  // Select tool on a drawing: hit-tests elements inside `state` for selection and dragging.
+  function startElementGesture(event, state) {
+    if (startHandleGesture(event, state)) return true;
+    const local = localPoint(state, event);
+    const base = { state, before: snapshot(state), x: event.clientX, y: event.clientY };
 
     const hit = hitElement(state.elements, local, 7 / view.z);
     if (!hit) {
@@ -1658,12 +2025,19 @@ export function createSpacesView({ $, api, button, element, message }) {
       fromMap: null,
       moved: false,
       altClone: event.altKey,
+      snapStart: null,
+      snapEnd: null,
     };
     return true;
   }
 
   function moveEndpoint(event) {
     const { state, element: connector, which } = gesture;
+    if (!gesture.moved) {
+      if (Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) < 3) return;
+      gesture.moved = true;
+      freezeEnd(connector, which, indexElements(state.elements));
+    }
     const worldPt = toWorld(event.clientX, event.clientY);
     const local = { x: worldPt.x - state.at.x, y: worldPt.y - state.at.y };
     const byId = indexElements(state.elements);
@@ -1682,7 +2056,7 @@ export function createSpacesView({ $, api, button, element, message }) {
     const targetWorld = { x: state.at.x + targetX, y: state.at.y + targetY };
     const hit = event.altKey
       ? null
-      : findShapeInAnyFrame(targetWorld, state, otherBoundId, SNAP_MARGIN / view.z);
+      : findShapeInAnyFrame(targetWorld, state, otherBoundId, snapMargin());
     gesture.snapTarget = hit;
 
     if (hit && hit.state === state) {
@@ -1692,9 +2066,15 @@ export function createSpacesView({ $, api, button, element, message }) {
     } else {
       delete connector[which];
       if (hit) {
-        targetX = hit.shape.x + hit.shape.w / 2 + hit.state.at.x - state.at.x;
-        targetY = hit.shape.y + hit.shape.h / 2 + hit.state.at.y - state.at.y;
-        setSnapHighlight(hit.state, hit.shape.id, null);
+        const { edgeInState, edgeInTarget } = virtualTargetEdge(
+          state,
+          hit.state,
+          hit.shape,
+          anchor,
+        );
+        targetX = edgeInState.x;
+        targetY = edgeInState.y;
+        setSnapHighlight(hit.state, hit.shape.id, edgeInTarget);
       } else {
         clearSnapHighlight();
       }
@@ -1720,13 +2100,18 @@ export function createSpacesView({ $, api, button, element, message }) {
   }
 
   function endEndpoint() {
-    const { state, element: connector, which, before, snapTarget } = gesture;
+    const { state, element: connector, which, before, snapTarget, moved } = gesture;
     clearSnapHighlight();
+    if (!moved) return;
     const otherBoundId = which === "start" ? connector.end : connector.start;
+    let mergedFrame = null;
+    let undoBefore = before;
     if (snapTarget) {
       if (snapTarget.state === state) {
         if (snapTarget.shape.id !== otherBoundId) connector[which] = snapTarget.shape.id;
       } else {
+        mergedFrame = snapTarget.state;
+        undoBefore = { frames: [...before.frames, snapshotFrame(mergedFrame)] };
         const idMap = mergeFrameInto(state, snapTarget.state);
         if (idMap) {
           const mergedId = idMap.get(snapTarget.shape.id);
@@ -1734,16 +2119,28 @@ export function createSpacesView({ $, api, button, element, message }) {
         }
       }
     }
-    finish(state, before);
+    finishMany(mergedFrame ? [state, mergedFrame] : [state], undoBefore);
+  }
+
+  function collectSnapCandidateBoxes(state, movingIds) {
+    const candidateBoxes = [];
+    for (const frameState of framesInVisualOrder()) {
+      const byId = indexElements(frameState.elements);
+      const ox = frameState.at.x - state.at.x;
+      const oy = frameState.at.y - state.at.y;
+      for (const entry of frameState.elements) {
+        if ((frameState === state && movingIds.has(entry.id)) || !SHAPES.has(entry.type)) continue;
+        const b = bounds(entry, byId);
+        candidateBoxes.push({ x: b.x + ox, y: b.y + oy, w: b.w, h: b.h });
+      }
+    }
+    return candidateBoxes;
   }
 
   function computeSnapGuides(state, movingIds, rawBox) {
     const tol = GUIDE_TOLERANCE / view.z;
-    const byId = indexElements(state.elements);
-    const candidates = state.elements.filter(
-      (entry) => !movingIds.has(entry.id) && SHAPES.has(entry.type),
-    );
-    if (!candidates.length) return { dx: 0, dy: 0, guides: [] };
+    const candidateBoxes = collectSnapCandidateBoxes(state, movingIds);
+    if (!candidateBoxes.length) return { dx: 0, dy: 0, guides: [] };
 
     const mX = [rawBox.x, rawBox.x + rawBox.w / 2, rawBox.x + rawBox.w];
     const mY = [rawBox.y, rawBox.y + rawBox.h / 2, rawBox.y + rawBox.h];
@@ -1752,8 +2149,7 @@ export function createSpacesView({ $, api, button, element, message }) {
     let bestDy = null;
     let bestYLine = null;
 
-    for (const other of candidates) {
-      const b = bounds(other, byId);
+    for (const b of candidateBoxes) {
       const oX = [b.x, b.x + b.w / 2, b.x + b.w];
       const oY = [b.y, b.y + b.h / 2, b.y + b.h];
       for (const x1 of mX) {
@@ -1804,7 +2200,7 @@ export function createSpacesView({ $, api, button, element, message }) {
 
     if (gesture.altClone && state.elements.length + gesture.draggingIds.length <= MAX_ELEMENTS) {
       const originals = state.elements.filter((entry) => gesture.draggingIds.includes(entry.id));
-      const copies = cloneElements(originals, 0, 0);
+      const copies = cloneElements(originals, 0, 0, state.elements);
       state.elements.push(...copies);
       gesture.draggingIds = copies.map((entry) => entry.id);
       selectElements(state, gesture.draggingIds);
@@ -1867,6 +2263,47 @@ export function createSpacesView({ $, api, button, element, message }) {
       entry.x = tenth(origin.x + wdx);
       entry.y = tenth(origin.y + wdy);
     }
+    // Dragging a free connector body magnetically previews attachment to shapes on drop.
+    gesture.snapStart = null;
+    gesture.snapEnd = null;
+    if (
+      !event.altKey &&
+      movingEntries.length === 1 &&
+      (movingEntries[0].type === "arrow" || movingEntries[0].type === "line")
+    ) {
+      const conn = movingEntries[0];
+      const byId = indexElements(state.elements);
+      const [a, b] = connectorEnds(conn, byId);
+      const margin = snapMargin();
+      const sHit = !conn.start
+        ? findShapeInAnyFrame({ x: state.at.x + a.x, y: state.at.y + a.y }, state, conn.end, margin)
+        : null;
+      const eHit = !conn.end
+        ? findShapeInAnyFrame(
+            { x: state.at.x + b.x, y: state.at.y + b.y },
+            state,
+            conn.start || (sHit?.state === state ? sHit.shape.id : null),
+            margin,
+          )
+        : null;
+      gesture.snapStart = sHit;
+      gesture.snapEnd = eHit;
+      const previewHit = eHit || sHit;
+      if (previewHit) {
+        const ptLocal = previewHit === eHit ? b : a;
+        const localOnTarget = {
+          x: state.at.x + ptLocal.x - previewHit.state.at.x,
+          y: state.at.y + ptLocal.y - previewHit.state.at.y,
+        };
+        setSnapHighlight(
+          previewHit.state,
+          previewHit.shape.id,
+          edge(previewHit.shape, localOnTarget),
+        );
+      } else {
+        clearSnapHighlight();
+      }
+    }
     scheduleRender(state);
   }
 
@@ -1904,8 +2341,45 @@ export function createSpacesView({ $, api, button, element, message }) {
   }
 
   function endElement() {
+    clearSnapHighlight();
     if (gesture.kind === "element" && !gesture.moved) return;
-    finish(gesture.state, gesture.before);
+    const { state, before, snapStart, snapEnd } = gesture;
+    const mergedFrames = [];
+    let undoBefore = before;
+    if (gesture.kind === "element" && (snapStart || snapEnd)) {
+      const conn = state.elements.find((e) => gesture.idSet?.has(e.id));
+      if (conn && (conn.type === "arrow" || conn.type === "line")) {
+        const extraFrames = [];
+        for (const hit of [snapStart, snapEnd]) {
+          if (hit && hit.state !== state && !extraFrames.includes(hit.state)) {
+            extraFrames.push(hit.state);
+          }
+        }
+        if (extraFrames.length) {
+          undoBefore = {
+            frames: [...before.frames, ...extraFrames.map((f) => snapshotFrame(f))],
+          };
+        }
+        const idMaps = new Map();
+        for (const other of extraFrames) {
+          const map = mergeFrameInto(state, other);
+          if (map) {
+            idMaps.set(other, map);
+            mergedFrames.push(other);
+          }
+        }
+        const resolveId = (hit) => {
+          if (!hit) return null;
+          if (hit.state === state) return hit.shape.id;
+          return idMaps.get(hit.state)?.get(hit.shape.id) ?? null;
+        };
+        const startId = resolveId(snapStart);
+        const endId = resolveId(snapEnd);
+        if (startId && startId !== conn.end) conn.start = startId;
+        if (endId && endId !== conn.start) conn.end = endId;
+      }
+    }
+    finishMany([state, ...mergedFrames], undoBefore);
   }
 
   function deleteElement() {
@@ -2111,7 +2585,9 @@ export function createSpacesView({ $, api, button, element, message }) {
   function reconcileCardItem(item, existing) {
     const node = existing.get(item.id);
     if (node && holdsLocalState(node)) return;
-    if (item.at && (!node || gesture?.node !== node)) positions.set(item.id, item.at);
+    const positionPending = savingPositions.has(item.id);
+    if (item.at && !positionPending && (!node || gesture?.node !== node))
+      positions.set(item.id, item.at);
     items.set(item.id, item);
     const sig = signature(item);
     let target = node;
@@ -2119,16 +2595,24 @@ export function createSpacesView({ $, api, button, element, message }) {
       const next = card(item);
       signatures.set(next, sig);
       if (target) {
+        const wasSelected = selectedCards.has(target);
+        const wasPrimary = selectedCard === target;
         const frame = frames.get(target);
         if (frame) forget(frame);
         const old = target.querySelector(".spaces-embed");
         if (old) observer.unobserve(old);
         target.replaceWith(next);
+        if (wasSelected) {
+          selectedCards.delete(target);
+          selectedCards.add(next);
+          next.classList.add("spaces-selected");
+          if (wasPrimary) selectedCard = next;
+        }
       } else world.append(next);
       target = next;
     } else refreshPaper(target);
     const at = positions.get(item.id);
-    if (at && gesture?.node !== target) place(target, at);
+    if (at && !positionPending && gesture?.node !== target) place(target, at);
   }
 
   // Reuse the card of every unchanged item so its images stay decoded and its embeds do not
@@ -2235,6 +2719,50 @@ export function createSpacesView({ $, api, button, element, message }) {
 
   searchInput.addEventListener("input", queueSearch);
 
+  document.addEventListener("copy", (event) => {
+    if (
+      section.hidden ||
+      editor.open ||
+      event.target.closest?.("input, textarea, [contenteditable]")
+    )
+      return;
+    const chosen = selectedElements();
+    if (!selectedFrame || !chosen.length) return;
+    const payload = cloneElements(chosen, 0, 0, selectedFrame.elements);
+    event.clipboardData?.setData("application/x-pimi-elements", JSON.stringify(payload));
+    event.preventDefault();
+    message("spaces-status", "Copied.");
+  });
+
+  function tryPasteCopiedElements(rawElements) {
+    if (!rawElements) return false;
+    try {
+      const parsed = JSON.parse(rawElements);
+      if (!Array.isArray(parsed) || !parsed.length) return false;
+      const at = pointer ?? viewCenter();
+      const target = selectedFrame ?? nearbyFrame(at) ?? newFrame(at);
+      if (target.elements.length + parsed.length > MAX_ELEMENTS) {
+        message("spaces-error", "This drawing is full.");
+        return true;
+      }
+      const box = contentBounds(parsed);
+      const before = snapshot(target);
+      const dx = box ? at.x - target.at.x - (box.x + box.w / 2) : 24;
+      const dy = box ? at.y - target.at.y - (box.y + box.h / 2) : 24;
+      const copies = cloneElements(parsed, dx, dy, parsed);
+      target.elements.push(...copies);
+      finish(target, before);
+      selectCard(target.node);
+      selectElements(
+        target,
+        copies.map((entry) => entry.id),
+      );
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   document.addEventListener("paste", (event) => {
     if (
       section.hidden ||
@@ -2244,6 +2772,10 @@ export function createSpacesView({ $, api, button, element, message }) {
       return;
     const clipboard = event.clipboardData;
     if (!clipboard) return;
+    if (tryPasteCopiedElements(clipboard.getData("application/x-pimi-elements"))) {
+      event.preventDefault();
+      return;
+    }
     const files = [...clipboard.files];
     const note = clipboard.getData("text/plain") || clipboard.getData("text/uri-list");
     if (!files.length && !note.trim()) return;
@@ -2288,6 +2820,8 @@ export function createSpacesView({ $, api, button, element, message }) {
     control.addEventListener("click", () => setTool(control.dataset.tool));
   for (const swatch of colors.querySelectorAll("[data-color]"))
     swatch.addEventListener("click", () => setColor(swatch.dataset.color));
+  connectBtn.addEventListener("click", connectSelected);
+  mergeBtn.addEventListener("click", mergeSelectedFrames);
   unlinkBtn.addEventListener("click", unlinkSelected);
   detachBtn.addEventListener("click", detachSelected);
   duplicateBtn.addEventListener("click", duplicateSelected);
@@ -2325,27 +2859,36 @@ export function createSpacesView({ $, api, button, element, message }) {
     "click",
     (event) => void copyReference(current.id, event.currentTarget),
   );
-  function confirmRemoval() {
+  function confirmRemoval(ids = null) {
+    pendingRemovalIds = ids && ids.length > 1 ? ids : null;
+    $("spaces-remove-title").textContent = pendingRemovalIds
+      ? `Remove ${pendingRemovalIds.length} cards?`
+      : "Remove this card?";
     confirmation.returnValue = "";
     confirmation.showModal();
   }
-  $("spaces-remove").addEventListener("click", confirmRemoval);
+  $("spaces-remove").addEventListener("click", () => confirmRemoval());
   confirmation.addEventListener("close", () => {
-    if (confirmation.returnValue !== "remove" || !current) return;
-    const { id } = current;
-    const frame = frames.get($("space-card-" + id));
+    const batch = pendingRemovalIds;
+    pendingRemovalIds = null;
+    if (confirmation.returnValue !== "remove") return;
+    const ids = batch ?? (current ? [current.id] : []);
+    if (!ids.length) return;
     void run(async () => {
-      if (frame) {
-        forget(frame);
-        await frame.saving;
+      for (const id of ids) {
+        const frame = frames.get($("space-card-" + id));
+        if (frame) {
+          forget(frame);
+          await frame.saving;
+        }
+        await api("spaces", { action: "remove", id });
+        removeCard(id);
+        positions.delete(id);
       }
-      await api("spaces", { action: "remove", id });
-      removeCard(id);
-      positions.delete(id);
-      editor.close();
+      if (editor.open) editor.close();
       showEmpty();
       viewport.focus({ preventScroll: true });
-      message("spaces-status", "Card removed.");
+      message("spaces-status", ids.length > 1 ? `${ids.length} cards removed.` : "Card removed.");
     }, "spaces-card-error");
   });
 
@@ -2423,35 +2966,63 @@ export function createSpacesView({ $, api, button, element, message }) {
     viewport.classList.remove(...CURSOR_CLASSES);
   }
 
+  function updateConnectorHoverSnap(event) {
+    clearHoverCursor();
+    if (event.altKey) {
+      clearSnapHighlight();
+      return;
+    }
+    const worldPt = toWorld(event.clientX, event.clientY);
+    const hit = findShapeInAnyFrame(worldPt, null, null, snapMargin());
+    if (hit) {
+      const local = { x: worldPt.x - hit.state.at.x, y: worldPt.y - hit.state.at.y };
+      setSnapHighlight(hit.state, hit.shape.id, edge(hit.shape, local));
+    } else {
+      clearSnapHighlight();
+    }
+  }
+
+  function selectHandleCursorClass(chosen, frame, local) {
+    if (chosen.type === "arrow" || chosen.type === "line") {
+      return hitConnectorEndpoint(chosen, indexElements(frame.elements), local)
+        ? "spaces-cursor-crosshair"
+        : null;
+    }
+    if (SHAPES.has(chosen.type)) {
+      const handle = hitCornerHandle(chosen, local);
+      if (handle) {
+        return handle.id === "nw" || handle.id === "se"
+          ? "spaces-cursor-nwse"
+          : "spaces-cursor-nesw";
+      }
+    }
+    if (CONNECTABLE.has(chosen.type) && hitQuickConnectPort(chosen, local)) {
+      return "spaces-cursor-crosshair";
+    }
+    return null;
+  }
+
   function updateHoverCursor(event) {
-    if (gesture || tool !== "select" || spaceHeld) {
+    if (gesture || spaceHeld) {
+      clearHoverCursor();
+      return;
+    }
+    if (tool === "arrow" || tool === "line") {
+      updateConnectorHoverSnap(event);
+      return;
+    }
+    if (tool !== "select") {
       clearHoverCursor();
       return;
     }
     const chosenList = selectedFrame ? selectedElements() : [];
     const chosen = chosenList.length === 1 ? chosenList[0] : null;
-    if (chosen && selectedFrame) {
-      const local = localPoint(selectedFrame, event);
-      if (chosen.type === "arrow" || chosen.type === "line") {
-        const which = hitConnectorEndpoint(chosen, indexElements(selectedFrame.elements), local);
-        if (which) {
-          clearHoverCursor();
-          viewport.classList.add("spaces-cursor-crosshair");
-          return;
-        }
-      }
-      if (SHAPES.has(chosen.type)) {
-        const handle = hitCornerHandle(chosen, local);
-        if (handle) {
-          clearHoverCursor();
-          viewport.classList.add(
-            handle.id === "nw" || handle.id === "se" ? "spaces-cursor-nwse" : "spaces-cursor-nesw",
-          );
-          return;
-        }
-      }
-    }
+    const cursorClass =
+      chosen && selectedFrame
+        ? selectHandleCursorClass(chosen, selectedFrame, localPoint(selectedFrame, event))
+        : null;
     clearHoverCursor();
+    if (cursorClass) viewport.classList.add(cursorClass);
   }
 
   function startPan(event, clearSelectionOnClick = false) {
@@ -2489,6 +3060,10 @@ export function createSpacesView({ $, api, button, element, message }) {
       startWorld,
       moved: false,
       additive: event.shiftKey,
+      baseCards: event.shiftKey ? new Set(selectedCards) : new Set(),
+      baseFrame: event.shiftKey ? selectedFrame : null,
+      baseElementIds:
+        event.shiftKey && selectedFrame ? new Set(selectedFrame.selectedSet) : new Set(),
     };
     viewport.setPointerCapture(event.pointerId);
   }
@@ -2497,21 +3072,81 @@ export function createSpacesView({ $, api, button, element, message }) {
     return a.x <= b.x + b.w && a.x + a.w >= b.x && a.y <= b.y + b.h && a.y + a.h >= b.y;
   }
 
+  function collectMarqueeHits(rect) {
+    const matchedFrames = [];
+    for (const node of world.querySelectorAll(":scope > .spaces-frame:not([hidden])")) {
+      const state = frames.get(node);
+      if (!state?.elements.length) continue;
+      const byId = indexElements(state.elements);
+      const localRect = { x: rect.x - state.at.x, y: rect.y - state.at.y, w: rect.w, h: rect.h };
+      const ids = state.elements
+        .filter((entry) => elementIntersectsRect(entry, byId, localRect))
+        .map((entry) => entry.id);
+      if (ids.length) matchedFrames.push({ state, ids });
+    }
+    const nonFrameHits = cards().filter(
+      (node) => !frames.has(node) && boxesIntersect(cardBox(node), rect),
+    );
+    return { matchedFrames, nonFrameHits };
+  }
+
+  function applyMarqueeSelection(matchedFrames, nonFrameHits) {
+    const singleFrameEligible =
+      matchedFrames.length === 1 &&
+      !nonFrameHits.length &&
+      (!gesture.additive ||
+        !gesture.baseCards.size ||
+        (gesture.baseCards.size === 1 && gesture.baseCards.has(matchedFrames[0].state.node)));
+    if (singleFrameEligible) {
+      const { state, ids } = matchedFrames[0];
+      const mergedIds =
+        gesture.additive && gesture.baseFrame === state
+          ? [...new Set([...gesture.baseElementIds, ...ids])]
+          : ids;
+      selectCard(state.node);
+      selectElements(state, mergedIds);
+      return;
+    }
+
+    if (
+      gesture.additive &&
+      !matchedFrames.length &&
+      !nonFrameHits.length &&
+      gesture.baseFrame &&
+      gesture.baseElementIds.size
+    ) {
+      selectElements(gesture.baseFrame, gesture.baseElementIds);
+      return;
+    }
+
+    const nextCards = new Set(gesture.additive ? gesture.baseCards : []);
+    for (const { state } of matchedFrames) nextCards.add(state.node);
+    for (const node of nonFrameHits) nextCards.add(node);
+
+    selectElement(null, null);
+    clearSelectedCards();
+    for (const node of nextCards) {
+      selectedCards.add(node);
+      node.classList.add("spaces-selected");
+      selectedCard = node;
+    }
+    updateColors();
+  }
+
   function moveMarquee(event) {
     const dx = event.clientX - gesture.x;
     const dy = event.clientY - gesture.y;
     if (!gesture.moved && Math.hypot(dx, dy) < 4) return;
-    gesture.moved = true;
+    if (!gesture.moved) {
+      gesture.moved = true;
+      viewport.classList.add("spaces-marquee-active");
+    }
     const { area } = gesture;
-    const left = Math.min(gesture.x, event.clientX) - area.left;
-    const top = Math.min(gesture.y, event.clientY) - area.top;
-    const width = Math.abs(dx);
-    const height = Math.abs(dy);
     marqueeNode.hidden = false;
-    marqueeNode.style.left = left + "px";
-    marqueeNode.style.top = top + "px";
-    marqueeNode.style.width = width + "px";
-    marqueeNode.style.height = height + "px";
+    marqueeNode.style.left = Math.min(gesture.x, event.clientX) - area.left + "px";
+    marqueeNode.style.top = Math.min(gesture.y, event.clientY) - area.top + "px";
+    marqueeNode.style.width = Math.abs(dx) + "px";
+    marqueeNode.style.height = Math.abs(dy) + "px";
 
     const curWorld = toWorld(event.clientX, event.clientY);
     const rect = {
@@ -2520,55 +3155,13 @@ export function createSpacesView({ $, api, button, element, message }) {
       w: Math.abs(curWorld.x - gesture.startWorld.x),
       h: Math.abs(curWorld.y - gesture.startWorld.y),
     };
-
-    // Check if the marquee selects drawing elements inside a single frame.
-    const matchedFrames = [];
-    for (const node of world.querySelectorAll(":scope > .spaces-frame:not([hidden])")) {
-      const state = frames.get(node);
-      if (!state?.elements.length) continue;
-      const byId = indexElements(state.elements);
-      const localRect = {
-        x: rect.x - state.at.x,
-        y: rect.y - state.at.y,
-        w: rect.w,
-        h: rect.h,
-      };
-      const ids = [];
-      for (const entry of state.elements) {
-        if (boxesIntersect(bounds(entry, byId), localRect)) ids.push(entry.id);
-      }
-      if (ids.length) matchedFrames.push({ state, ids });
-    }
-
-    const nonFrameHits = [];
-    for (const node of cards()) {
-      if (frames.has(node)) continue;
-      if (boxesIntersect(cardBox(node), rect)) nonFrameHits.push(node);
-    }
-
-    if (matchedFrames.length === 1 && !nonFrameHits.length) {
-      const { state, ids } = matchedFrames[0];
-      selectCard(state.node);
-      selectElements(state, ids);
-      return;
-    }
-
-    selectElement(null, null);
-    clearSelectedCards();
-    for (const { state } of matchedFrames) {
-      selectedCards.add(state.node);
-      state.node.classList.add("spaces-selected");
-      selectedCard = state.node;
-    }
-    for (const node of nonFrameHits) {
-      selectedCards.add(node);
-      node.classList.add("spaces-selected");
-      selectedCard = node;
-    }
+    const { matchedFrames, nonFrameHits } = collectMarqueeHits(rect);
+    applyMarqueeSelection(matchedFrames, nonFrameHits);
   }
 
   function endMarquee() {
     marqueeNode.hidden = true;
+    viewport.classList.remove("spaces-marquee-active");
     if (!gesture.moved && !gesture.additive) {
       selectCard(null);
       selectElement(null, null);
@@ -2771,6 +3364,7 @@ export function createSpacesView({ $, api, button, element, message }) {
       "spaces-panning",
       "spaces-dragging",
       "spaces-resizing",
+      "spaces-marquee-active",
       ...CURSOR_CLASSES,
     );
   }
@@ -2826,24 +3420,50 @@ export function createSpacesView({ $, api, button, element, message }) {
       startCardResize(event, node);
       return;
     }
-    // Check if the click lands on a handle (corner/endpoint) of an already-selected element
-    // even if that handle slightly overhangs outside the frame's DOM border.
+    // Check ONLY overhanging handles (endpoints, quick-connect ports, resize corners) of the
+    // currently selected element — never body hits, so cards stacked on top stay clickable.
     const prevSelectedFrame = selectedFrame;
-    if (prevSelectedFrame && startElementGesture(event, prevSelectedFrame)) {
+    if (prevSelectedFrame && startHandleGesture(event, prevSelectedFrame)) {
       selectCard(prevSelectedFrame.node);
       return;
     }
+    // Plain single-click + drag on empty canvas ALWAYS starts box-select (marquee).
+    // Two-finger trackpad scroll pans smoothly in any tool; Space+drag, middle-click, or Hand pans.
     if (!node) {
-      // Plain empty-canvas drag (including macOS three-finger trackpad drag) pans fluidly
-      // without needing to switch to the Hand tool; Shift/Cmd/Ctrl + drag starts marquee select.
-      if (event.shiftKey || event.metaKey || event.ctrlKey) startMarquee(event);
-      else startPan(event, true);
+      startMarquee(event);
       return;
     }
-    selectCard(node, event.shiftKey && !frames.has(node));
     const frame = frames.get(node);
-    if (frame && frame !== prevSelectedFrame && startElementGesture(event, frame)) return;
-    if (!frame) selectElement(null, null);
+    if (frame) {
+      if (startElementGesture(event, frame)) {
+        selectCard(node);
+        return;
+      }
+      // Clicked empty transparent space inside a frame's bounding box:
+      // 1. Shift+click toggles frame multi-selection (for Group / Connect across frames).
+      if (event.shiftKey) {
+        selectElement(null, null);
+        selectCard(node, true);
+        return;
+      }
+      // 2. Check if another overlapping frame underneath has an element right under the cursor.
+      const worldPt = toWorld(event.clientX, event.clientY);
+      const under = findElementInAnyFrame(worldPt, frame, 7 / view.z);
+      if (under && startElementGesture(event, under.state)) {
+        selectCard(under.state.node);
+        return;
+      }
+      // 3. If this frame is part of an active multi-card selection, drag the group.
+      if (selectedCards.has(node) && selectedCards.size > 1) {
+        startCardGesture(event, node);
+        return;
+      }
+      // 4. Otherwise start a marquee box-select so dragging inside empty frame space selects shapes!
+      startMarquee(event);
+      return;
+    }
+    selectCard(node, event.shiftKey);
+    selectElement(null, null);
     startCardGesture(event, node);
   }
 
@@ -2898,6 +3518,7 @@ export function createSpacesView({ $, api, button, element, message }) {
       "spaces-panning",
       "spaces-dragging",
       "spaces-resizing",
+      "spaces-marquee-active",
       ...CURSOR_CLASSES,
     );
   }
@@ -2907,6 +3528,7 @@ export function createSpacesView({ $, api, button, element, message }) {
     if (!gesture) {
       pointer = null;
       clearHoverCursor();
+      clearSnapHighlight();
     }
   });
   // The click that ends a drag must not open the card.
@@ -2988,9 +3610,70 @@ export function createSpacesView({ $, api, button, element, message }) {
 
   // ---- Keys -----------------------------------------------------------------------------
 
+  function clearSpaceHeld() {
+    if (!spaceHeld) return;
+    spaceHeld = false;
+    viewport.classList.remove("spaces-space-held");
+  }
+
+  function nudgeSelection(dx, dy) {
+    if (selectedFrame?.selectedSet.size) {
+      const state = selectedFrame;
+      const before = snapshot(state);
+      const idSet = new Set(state.selectedSet);
+      const byId = indexElements(state.elements);
+      for (const entry of state.elements) {
+        if (!idSet.has(entry.id)) continue;
+        freezeUnselectedConnectorEnds(entry, idSet, byId);
+        entry.x = tenth(entry.x + dx);
+        entry.y = tenth(entry.y + dy);
+      }
+      finish(state, before);
+      return;
+    }
+    if (!selectedCards.size) return;
+    const toSave = [];
+    for (const node of selectedCards) {
+      const frame = frames.get(node);
+      const from = frame?.at ?? positions.get(node.dataset.id);
+      if (!from) continue;
+      const at = {
+        ...from,
+        x: Math.round(clamp(from.x + dx, -LIMIT, LIMIT)),
+        y: Math.round(clamp(from.y + dy, -LIMIT, LIMIT)),
+      };
+      place(node, at);
+      const id = node.dataset.id;
+      if (id) {
+        positions.set(id, at);
+        toSave.push({ id, at });
+      } else if (frame) {
+        scheduleSave(frame);
+      }
+    }
+    if (toSave.length) void savePositions(toSave);
+  }
+
+  function reorderSelection(direction) {
+    if (!selectedFrame?.selectedSet.size) return;
+    const state = selectedFrame;
+    const ids = state.selectedSet;
+    const before = snapshot(state);
+    const chosen = state.elements.filter((e) => ids.has(e.id));
+    const rest = state.elements.filter((e) => !ids.has(e.id));
+    state.elements = direction > 0 ? [...rest, ...chosen] : [...chosen, ...rest];
+    finish(state, before);
+  }
+
   function removeSelected() {
     if (selectedFrame?.selectedSet.size) {
       deleteElement();
+      return;
+    }
+    const cardIds = [...selectedCards].map((node) => node.dataset.id).filter((id) => items.has(id));
+    if (cardIds.length > 1) {
+      current = items.get(cardIds[0]);
+      confirmRemoval(cardIds);
       return;
     }
     const item = items.get(selectedCard?.dataset.id);
@@ -3021,7 +3704,10 @@ export function createSpacesView({ $, api, button, element, message }) {
     l: () => setTool("line"),
     t: () => setTool("text"),
     n: () => setTool("sticky"),
+    c: connectSelected,
     u: unlinkSelected,
+    "[": () => reorderSelection(-1),
+    "]": () => reorderSelection(1),
     i: () => $("spaces-image-file").click(),
     0: () => zoomTo(1, undefined, undefined, true),
     1: () => fit(true),
@@ -3046,6 +3732,10 @@ export function createSpacesView({ $, api, button, element, message }) {
       selectCard(null);
       selectElement(null, null);
     },
+    ArrowUp: (event) => nudgeSelection(0, event.shiftKey ? -10 : -1),
+    ArrowDown: (event) => nudgeSelection(0, event.shiftKey ? 10 : 1),
+    ArrowLeft: (event) => nudgeSelection(event.shiftKey ? -10 : -1, 0),
+    ArrowRight: (event) => nudgeSelection(event.shiftKey ? 10 : 1, 0),
   };
   function handleModifierKey(event, key) {
     if (key === "z") {
@@ -3059,9 +3749,10 @@ export function createSpacesView({ $, api, button, element, message }) {
       duplicateSelected();
       return true;
     }
-    if (event.shiftKey && key === "g") {
+    if (key === "g") {
       event.preventDefault();
-      detachSelected();
+      if (event.shiftKey) detachSelected();
+      else mergeSelectedFrames();
       return true;
     }
     if (key === "a" && selectedFrame?.elements.length) {
@@ -3091,15 +3782,16 @@ export function createSpacesView({ $, api, button, element, message }) {
       return;
     }
     const action = keyActions[event.key] ?? shortcuts[key];
-    if (!action || event.repeat || mutating) return;
+    const allowRepeat = event.key.startsWith("Arrow");
+    if (!action || (event.repeat && !allowRepeat) || mutating) return;
     event.preventDefault();
     action(event);
   });
   document.addEventListener("keyup", (event) => {
     if (event.key !== " ") return;
-    spaceHeld = false;
-    viewport.classList.remove("spaces-space-held");
+    clearSpaceHeld();
   });
+  window.addEventListener("blur", clearSpaceHeld);
   applyViewImmediate();
   updateColors();
 
@@ -3108,6 +3800,8 @@ export function createSpacesView({ $, api, button, element, message }) {
     resume,
     suspend() {
       active = false;
+      clearSpaceHeld();
+      clearSnapHighlight();
       stopBackgroundSync();
       cancelViewAnimation();
       clearTimeout(searchTimer);

@@ -75,6 +75,7 @@ export function projectAgentSnapshot(agent: Agent): AgentSnapshotPayload {
     attentionTimestamp: agent.attentionTimestamp?.toISOString() ?? null,
     archivedAt: agent.archivedAt?.toISOString() ?? null,
     ...(agent.background ? { background: true } : {}),
+    ...(agent.queuedMessages !== undefined ? { queuedMessages: agent.queuedMessages } : {}),
   };
 }
 
@@ -126,6 +127,7 @@ export function normalizeAgentSnapshot(snapshot: AgentSnapshotPayload, serverId:
     background: snapshot.background === true,
     limitFallbackDisabled: snapshot.limitFallbackDisabled === true,
     handoffSummarising: snapshot.handoffSummarising === true,
+    ...(snapshot.queuedMessages !== undefined ? { queuedMessages: snapshot.queuedMessages } : {}),
     parentAgentId,
     labels: snapshot.labels,
   };

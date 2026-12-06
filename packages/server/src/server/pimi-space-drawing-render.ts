@@ -138,6 +138,46 @@ function strokePoints(element: DrawingElement): Point[] {
   return pts.map(([x, y]) => ({ x: element.x + x, y: element.y + y }));
 }
 
+const PARALLEL_GAP = 14;
+const parallelSlotCache = new WeakMap<
+  Map<string, DrawingElement>,
+  Map<string, { index: number; count: number; sign: number }>
+>();
+
+function parallelOffsetInfo(
+  element: DrawingElement,
+  byId: Map<string, DrawingElement>,
+): { index: number; count: number; sign: number } | null {
+  if (!element.start || !element.end) return null;
+  let map = parallelSlotCache.get(byId);
+  if (!map) {
+    map = new Map();
+    const groups = new Map<string, DrawingElement[]>();
+    for (const entry of byId.values()) {
+      if ((entry.type !== "arrow" && entry.type !== "line") || !entry.start || !entry.end) continue;
+      if (!byId.has(entry.start) || !byId.has(entry.end)) continue;
+      const key =
+        entry.start < entry.end ? `${entry.start}\0${entry.end}` : `${entry.end}\0${entry.start}`;
+      const list = groups.get(key) ?? [];
+      list.push(entry);
+      groups.set(key, list);
+    }
+    for (const list of groups.values()) {
+      if (list.length <= 1) continue;
+      const firstKey = list[0].start! < list[0].end! ? list[0].start! : list[0].end!;
+      list.forEach((entry, index) => {
+        map!.set(entry.id, {
+          index,
+          count: list.length,
+          sign: entry.start === firstKey ? 1 : -1,
+        });
+      });
+    }
+    parallelSlotCache.set(byId, map);
+  }
+  return map.get(element.id) ?? null;
+}
+
 export function connectorEnds(
   element: DrawingElement,
   byId: Map<string, DrawingElement>,
@@ -148,27 +188,44 @@ export function connectorEnds(
   if (start && end) {
     const cA = center(start);
     const cB = center(end);
-    const dist = Math.hypot(cB.x - cA.x, cB.y - cA.y);
+    const dx = cB.x - cA.x;
+    const dy = cB.y - cA.y;
+    const dist = Math.hypot(dx, dy);
     if (dist < 0.001) return [cA, cB];
     const gapT = ARROW_GAP / dist;
-    let tA = rayExitT(start, cB) + gapT;
-    let tB = rayExitT(end, cA) + gapT;
+    const bareA = rayExitT(start, cB);
+    const bareB = rayExitT(end, cA);
+    let tA = bareA + gapT;
+    let tB = bareB + gapT;
     if (tA + tB >= 0.96) {
-      const bareA = rayExitT(start, cB);
-      const bareB = rayExitT(end, cA);
       if (bareA + bareB < 0.96) {
         const slack = (0.96 - bareA - bareB) / 2;
         tA = bareA + slack;
         tB = bareB + slack;
+      } else if (bareA < 0.95 && bareB >= 0.95) {
+        // start is nested inside end: exit start toward cB, stop well before cB.
+        tA = Math.min(bareA + gapT, 0.72);
+        tB = Math.max(0.05, 0.92 - tA);
+      } else if (bareB < 0.95 && bareA >= 0.95) {
+        // end is nested inside start: arrive at end's edge from cA.
+        tB = Math.min(bareB + gapT, 0.72);
+        tA = Math.max(0.05, 0.92 - tB);
       } else {
-        tA = 0.45;
-        tB = 0.45;
+        tA = 0.25;
+        tB = 0.25;
       }
     }
-    return [
-      { x: cA.x + (cB.x - cA.x) * tA, y: cA.y + (cB.y - cA.y) * tA },
-      { x: cB.x + (cA.x - cB.x) * tB, y: cB.y + (cA.y - cB.y) * tB },
-    ];
+    let a: Point = { x: cA.x + dx * tA, y: cA.y + dy * tA };
+    let b: Point = { x: cB.x - dx * tB, y: cB.y - dy * tB };
+    const parallel = parallelOffsetInfo(element, byId);
+    if (parallel) {
+      const offset = (parallel.index - (parallel.count - 1) / 2) * PARALLEL_GAP * parallel.sign;
+      const nx = -dy / dist;
+      const ny = dx / dist;
+      a = { x: a.x + nx * offset, y: a.y + ny * offset };
+      b = { x: b.x + nx * offset, y: b.y + ny * offset };
+    }
+    return [a, b];
   }
   let a = start ? center(start) : points[0];
   let b = end ? center(end) : points[points.length - 1];
@@ -980,7 +1037,7 @@ export function renderDrawingPng(elements: DrawingElement[]): Buffer {
       const bx = b.x * scale;
       const by = b.y * scale;
       canvas.drawSegment(ax, ay, bx, by, strokeW, color);
-      if (el.type === "arrow") {
+      if (el.type === "arrow" && Math.hypot(bx - ax, by - ay) > 2) {
         const angle = Math.atan2(by - ay, bx - ax);
         const headLen = HEAD * scale;
         const lx = bx - headLen * Math.cos(angle + 0.5);

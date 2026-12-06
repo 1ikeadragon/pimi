@@ -2683,6 +2683,12 @@ export class HostRuntimeStore {
     }
     this.queuedAgentDrainInFlight.add(drainKey);
     const next = queue[0];
+    // Daemon-synced queued messages are drained authoritatively by the daemon on natural turn
+    // completion so multiple connected devices never race or double-submit.
+    if (next.syncedFromServer || next.optimistic) {
+      this.queuedAgentDrainInFlight.delete(drainKey);
+      return;
+    }
     void sendQueuedComposerMessageNow({
       agentId,
       messageId: next.id,

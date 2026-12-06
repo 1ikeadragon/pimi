@@ -305,7 +305,7 @@
             class="spaces-tool"
             type="button"
             data-tool="select"
-            title="Select · V"
+            title="Select · V (drag to box-select; two-finger scroll to pan)"
             aria-pressed="true"
             aria-label="Select"
           >
@@ -315,9 +315,9 @@
             class="spaces-tool"
             type="button"
             data-tool="hand"
-            title="Pan · H or hold Space"
+            title="Hand (Pan) · H or hold Space"
             aria-pressed="false"
-            aria-label="Pan"
+            aria-label="Hand (Pan)"
           >
             <svg class="glyph" aria-hidden="true"><use href="#glyph-hand" /></svg>
           </button>
@@ -480,6 +480,24 @@
             hidden
             aria-hidden="true"
           ></span>
+          <button
+            id="spaces-action-connect"
+            class="spaces-context-btn"
+            type="button"
+            title="Connect selected shapes with an arrow · C"
+            hidden
+          >
+            Connect
+          </button>
+          <button
+            id="spaces-action-merge"
+            class="spaces-context-btn"
+            type="button"
+            title="Group selected drawings into one card · ⌘G"
+            hidden
+          >
+            Group
+          </button>
           <button
             id="spaces-action-unlink"
             class="spaces-context-btn"
