@@ -2,6 +2,17 @@
 
 [Upstream release history and contributor credits](https://github.com/1ikeadragon/pimi/blob/9eb9f9e9fe879845e4c398b066ef03a60ecc74d9/CHANGELOG.md#0153---2026-11-06)
 
+## 0.17.98 - 2026-12-06
+
+- Upgrade the Spaces Paper Reader to a first-class full-viewport (`100vw × 100dvh`) view:
+  - Opening a paper fills the entire screen in `Original` view by default with a single calm top bar (`← Spaces`, `Original | Split | Reader`, status, collapsed-by-default `Notes` drawer) and a translucent floating bottom HUD pill — removing modal chrome, stacked sub-toolbars, and the bottom footer bar for maximum reading real estate.
+  - Rename `Indent` mode to **`Reader`** (`Original | Split | Reader`), render smart-cropped inline PDF.js figures/charts above `Figure N` / `Table N` captions (clickable to jump to the original page, with zero card-header clutter), prune chart-axis label noise between prose and figures, and keep spatial clause indentation toggleable via `Clauses`.
+  - Add a feathery cursor-tracking **Focus reading lamp** spotlight to **`Original`** PDF view (works across both `Original` and `Reader` modes).
+  - Fix the PDF **Maximize** (`⤢`/`⤡`) toggle to collapse sidebars & split panes into true full-width Zen reading and restore the previous layout cleanly; clicking the `100%` readout resets zoom.
+  - Fix PDF Contents/TOC in packaged Electron desktop installs: allow dedicated Web Worker requests (`/pdf.worker.min.mjs` and `/api/spaces/pdf`) in `pimi-workspace-session.ts`, resolve Homebrew/local `pdftotext`/`pdfinfo`/`python3` paths in GUI-launched macOS apps, self-heal previously empty PDF text caches, add a zero-dependency client-side PDF.js text extraction fallback, strip printed Page-2 TOC duplicates from fallback outlines, and allow `View PDF` popups on arXiv embeds.
+- Add synced **reordering of queued messages** while waiting to be sent:
+  - Add `reorder_queued_agent_messages_request`/`response` protocol RPCs, atomic SQLite `SqlQueuedMessageStore.reorder` + `AgentManager.reorderQueuedMessages` broadcasting live updates to all connected devices, and cross-platform drag-and-drop handles + Move Up/Down buttons + queue order indices in `QueuedMessagesTray` (Desktop, Web, Android, and iOS).
+
 ## 0.17.97 - 2026-12-06
 
 - Overhaul Spaces canvas navigation, selection, and intelligent shape attaching:
@@ -16,7 +27,7 @@
 - Harden provider reliability parity across Claude, Codex, and Antigravity (AGY)/ACP: add bounded JSON-RPC/turn/shutdown timeouts, explicit stdin write error handling, stale child-handle teardown guards, and serialized idle-disconnect respawn locking in `acp-agent.ts`, `antigravity-acp-agent.ts`, `claude/agent.ts`, `codex-app-server-agent.ts`, and `codex/app-server-transport.ts`.
 - Fix Local Wi-Fi pairing & remote reconnection stability across phone Wi-Fi switches and app foregrounding: persist LAN pairing port and access code atomically across daemon restarts, enable TCP keep-alive (`socket.setKeepAlive`), claim session leases on `hello`, perform make-before-break WebSocket replacement on reconnect, isolate probe client IDs, accelerate foreground/network-restore reconnection, and fix offline fast-fallback resets in `host-runtime.ts`.
 - Add **Settings → General → Workspace Mode (`Development` vs `Research`)**: non-destructively transform Pimi between a full software engineering workspace and a calm, focused research/chat UI (hiding git branch/diff/script/IDE/terminal chrome in Research mode while preserving existing workbench state and settings navigation).
-- Add UNMS Research-inspired **Spaces Library, First-Class PDF Support & Pimi-Native Research Paper Reader**:
+- Add **Spaces Library, First-Class PDF Support & Pimi-Native Research Paper Reader**:
   - Add a theme-adaptive Spaces **Library** gallery (`Canvas | Library` switcher) with book-cover cards, reading queue (`To Read`, `Reading`, `Done`), smart automatic tagging (`Auto-tag` per item or entire library, toggleable auto-tag on import), persistent per-item notes, and hybrid full-text search across PDF text, tags, and notes.
   - Add first-class PDF upload/drop support (up to 24 MB) with Poppler (`pdftotext -q`) extraction (Python `fitz`/`pypdf` and pure-Node stream fallbacks) and full agent MCP support.
   - Build a dedicated Research Paper Reader using **Radix UI** (`@radix-ui/react-select`, `@radix-ui/react-tabs`, `@radix-ui/react-tooltip`), **Framer Motion** (`motion`), **Lucide** icons, and **Mozilla PDF.js** (`pdfjs-dist`): collapsible **Left Table of Contents** (embedded PDF.js hierarchical outlines + structural heading detection with live scroll-spy and synced jumping), HiDPI virtualized PDF.js `<canvas>` rendering for crisp figures and diagrams, draggable **Split** pane, calm 100%-verbatim editorial **`Indent`** reading sheet (spatial clause indentation, subtle page tints, Focus mode, font scaling), and an animated Pimi-native **Notes & Tags** drawer.

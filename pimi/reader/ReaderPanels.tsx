@@ -5,13 +5,14 @@ import * as Tabs from "@radix-ui/react-tabs";
 import * as Tooltip from "@radix-ui/react-tooltip";
 import { AnimatePresence, motion } from "motion/react";
 import {
+  ArrowLeft,
   BookOpen,
   Check,
   ChevronDown,
   Columns2,
   Copy,
   ExternalLink,
-  IndentIncrease,
+  FileText,
   ListTree,
   PanelLeft,
   PanelRight,
@@ -33,9 +34,9 @@ export const STATUS_OPTIONS = [
 export const SPRING_FAST = { type: "spring" as const, stiffness: 460, damping: 36, mass: 0.7 };
 export const SPRING_PANEL = { type: "spring" as const, stiffness: 360, damping: 34, mass: 0.85 };
 export const TOC_INITIAL = { width: 0, opacity: 0 };
-export const TOC_ANIMATE = { width: 248, opacity: 1 };
+export const TOC_ANIMATE = { width: 256, opacity: 1 };
 export const NOTES_INITIAL = { width: 0, opacity: 0 };
-export const NOTES_ANIMATE = { width: 296, opacity: 1 };
+export const NOTES_ANIMATE = { width: 300, opacity: 1 };
 export const CHIP_INITIAL = { opacity: 0, scale: 0.88 };
 export const CHIP_ANIMATE = { opacity: 1, scale: 1 };
 export const CHIP_EXIT = { opacity: 0, scale: 0.85 };
@@ -50,7 +51,7 @@ interface ModeTabItemProps {
 function ModeTabIcon({ value }: { value: ReaderMode }) {
   if (value === "original") return <BookOpen size={13} strokeWidth={1.8} />;
   if (value === "split") return <Columns2 size={13} strokeWidth={1.8} />;
-  return <IndentIncrease size={13} strokeWidth={1.8} />;
+  return <FileText size={13} strokeWidth={1.8} />;
 }
 
 function ModeTabItem({ value, label, active }: ModeTabItemProps) {
@@ -114,10 +115,94 @@ export function StatusSelect({ value, portalTarget, onChange }: StatusSelectProp
   );
 }
 
+interface TopbarQuickActionsProps {
+  url?: string;
+  copied: boolean;
+  portalTarget?: HTMLElement;
+  onCopy: () => void;
+  onRemove: () => void;
+}
+
+function TopbarQuickActions({
+  url,
+  copied,
+  portalTarget,
+  onCopy,
+  onRemove,
+}: TopbarQuickActionsProps) {
+  return (
+    <div className="pr-quick-actions">
+      <Tooltip.Root>
+        <Tooltip.Trigger asChild>
+          <button
+            type="button"
+            id="pr-copy"
+            className="pr-header-btn pr-icon-only-btn"
+            aria-label={copied ? "Reference copied" : "Copy reference"}
+            onClick={onCopy}
+          >
+            {copied ? (
+              <Check size={14.5} strokeWidth={2.2} />
+            ) : (
+              <Copy size={14.5} strokeWidth={1.75} />
+            )}
+          </button>
+        </Tooltip.Trigger>
+        <Tooltip.Portal container={portalTarget}>
+          <Tooltip.Content className="pr-tooltip" sideOffset={6}>
+            {copied ? "Copied!" : "Copy space reference"}
+          </Tooltip.Content>
+        </Tooltip.Portal>
+      </Tooltip.Root>
+
+      {url ? (
+        <Tooltip.Root>
+          <Tooltip.Trigger asChild>
+            <a
+              className="pr-header-btn pr-icon-only-btn"
+              href={url}
+              target="_blank"
+              rel="noreferrer"
+              aria-label="Open original source"
+            >
+              <ExternalLink size={14.5} strokeWidth={1.75} />
+            </a>
+          </Tooltip.Trigger>
+          <Tooltip.Portal container={portalTarget}>
+            <Tooltip.Content className="pr-tooltip" sideOffset={6}>
+              Open original source
+            </Tooltip.Content>
+          </Tooltip.Portal>
+        </Tooltip.Root>
+      ) : null}
+
+      <Tooltip.Root>
+        <Tooltip.Trigger asChild>
+          <button
+            type="button"
+            id="pr-remove"
+            className="pr-header-btn pr-icon-only-btn"
+            aria-label="Remove item"
+            onClick={onRemove}
+          >
+            <Trash2 size={14.5} strokeWidth={1.75} />
+          </button>
+        </Tooltip.Trigger>
+        <Tooltip.Portal container={portalTarget}>
+          <Tooltip.Content className="pr-tooltip" sideOffset={6}>
+            Remove from Spaces
+          </Tooltip.Content>
+        </Tooltip.Portal>
+      </Tooltip.Root>
+    </div>
+  );
+}
+
 interface ReaderTopbarProps {
-  itemId: string;
   titleDraft: string;
   metaText: string;
+  url?: string;
+  copied: boolean;
   showTocToggle: boolean;
   tocOpen: boolean;
   supportsScannable: boolean;
@@ -134,13 +219,16 @@ interface ReaderTopbarProps {
   onModeSwitch: (next: string) => void;
   onStatusChange: (status: string) => void;
   onToggleNotes: () => void;
+  onCopy: () => void;
+  onRemove: () => void;
   onClose: () => void;
 }
 
 export function ReaderTopbar({
-  itemId,
   titleDraft,
   metaText,
+  url,
+  copied,
   showTocToggle,
   tocOpen,
   supportsScannable,
@@ -157,17 +245,43 @@ export function ReaderTopbar({
   onModeSwitch,
   onStatusChange,
   onToggleNotes,
+  onCopy,
+  onRemove,
   onClose,
 }: ReaderTopbarProps) {
   return (
     <header className="pr-topbar">
       <div className="pr-topbar-left">
+        <Tooltip.Root>
+          <Tooltip.Trigger asChild>
+            <button
+              type="button"
+              id="pr-close"
+              className="pr-header-btn pr-back-btn"
+              aria-label="Back to Spaces"
+              onClick={onClose}
+            >
+              <ArrowLeft size={15} strokeWidth={1.85} />
+              <span>Spaces</span>
+            </button>
+          </Tooltip.Trigger>
+          <Tooltip.Portal container={portalTarget}>
+            <Tooltip.Content className="pr-tooltip" sideOffset={6}>
+              Back to Spaces (Esc)
+            </Tooltip.Content>
+          </Tooltip.Portal>
+        </Tooltip.Root>
+
         {showTocToggle && (
           <Tooltip.Root>
             <Tooltip.Trigger asChild>
               <button
                 type="button"
-                className={tocOpen ? "pr-header-btn is-active" : "pr-header-btn"}
+                className={
+                  tocOpen
+                    ? "pr-header-btn pr-icon-only-btn is-active"
+                    : "pr-header-btn pr-icon-only-btn"
+                }
                 aria-label="Toggle table of contents"
                 aria-pressed={tocOpen}
                 onClick={onToggleToc}
@@ -195,11 +309,7 @@ export function ReaderTopbar({
             onBlur={onTitleBlur}
             onKeyDown={onTitleKeyDown}
           />
-          <div className="pr-meta-row">
-            <code className="pr-meta-ref">space:{itemId}</code>
-            {metaText ? <span className="pr-meta-sep">·</span> : null}
-            {metaText ? <span className="pr-meta-text">{metaText}</span> : null}
-          </div>
+          {metaText ? <span className="pr-meta-text">{metaText}</span> : null}
         </div>
       </div>
 
@@ -211,7 +321,7 @@ export function ReaderTopbar({
               {showSplitTab && (
                 <ModeTabItem value="split" label="Split" active={mode === "split"} />
               )}
-              <ModeTabItem value="scannable" label="Indent" active={mode === "scannable"} />
+              <ModeTabItem value="scannable" label="Reader" active={mode === "scannable"} />
             </Tabs.List>
           </Tabs.Root>
         )}
@@ -243,23 +353,13 @@ export function ReaderTopbar({
           </Tooltip.Portal>
         </Tooltip.Root>
 
-        <Tooltip.Root>
-          <Tooltip.Trigger asChild>
-            <button
-              type="button"
-              className="pr-header-btn pr-close-btn"
-              aria-label="Close reader"
-              onClick={onClose}
-            >
-              <X size={15} strokeWidth={1.85} />
-            </button>
-          </Tooltip.Trigger>
-          <Tooltip.Portal container={portalTarget}>
-            <Tooltip.Content className="pr-tooltip" sideOffset={6}>
-              Close (Esc)
-            </Tooltip.Content>
-          </Tooltip.Portal>
-        </Tooltip.Root>
+        <TopbarQuickActions
+          url={url}
+          copied={copied}
+          portalTarget={portalTarget}
+          onCopy={onCopy}
+          onRemove={onRemove}
+        />
       </div>
     </header>
   );
@@ -497,61 +597,6 @@ export function NotesDrawer({
         </motion.aside>
       )}
     </AnimatePresence>
-  );
-}
-
-interface ReaderFooterProps {
-  url?: string;
-  copied: boolean;
-  onRemove: () => void;
-  onCopy: () => void;
-  onClose: () => void;
-}
-
-export function ReaderFooter({ url, copied, onRemove, onCopy, onClose }: ReaderFooterProps) {
-  return (
-    <footer className="pr-footer">
-      <div className="pr-footer-left">
-        <button
-          type="button"
-          id="pr-remove"
-          className="button quiet pr-footer-btn"
-          onClick={onRemove}
-        >
-          <Trash2 size={13.5} strokeWidth={1.75} />
-          <span>Remove</span>
-        </button>
-        {url ? (
-          <a className="button quiet pr-footer-btn" href={url} target="_blank" rel="noreferrer">
-            <ExternalLink size={13.5} strokeWidth={1.75} />
-            <span>Open source</span>
-          </a>
-        ) : null}
-      </div>
-      <div className="pr-footer-right">
-        <button
-          type="button"
-          id="pr-copy"
-          className="button secondary pr-footer-btn"
-          onClick={onCopy}
-        >
-          {copied ? (
-            <Check size={13.5} strokeWidth={2.2} />
-          ) : (
-            <Copy size={13.5} strokeWidth={1.75} />
-          )}
-          <span>{copied ? "Copied" : "Copy reference"}</span>
-        </button>
-        <button
-          type="button"
-          id="pr-close"
-          className="button primary pr-footer-btn"
-          onClick={onClose}
-        >
-          Done
-        </button>
-      </div>
-    </footer>
   );
 }
 

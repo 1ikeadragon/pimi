@@ -192,7 +192,7 @@ function isLikelyHeading(line) {
   if (numMatch) {
     return isValidNumberedHeading(numMatch[1], numMatch[2], numMatch[3]);
   }
-  return /^[A-Z][A-Z\s:-]{5,44}$/.test(clean) && /[A-Z]{5}/.test(clean);
+  return false;
 }
 
 function isAbbreviationDot(text, start, dotIndex) {
@@ -390,6 +390,50 @@ function paragraphToLines(paragraph, foldClauses) {
   return lines;
 }
 
+const FIGURE_CAPTION_START = /^(?:(Figure|Fig\.|Table)\s+(\d+[a-z]?))(?:\s*[|:.—–-]|\s+[A-Z])/i;
+
+function detectFigureLabel(text) {
+  const m = FIGURE_CAPTION_START.exec(text.trim());
+  if (!m) return null;
+  const kind = m[1].toLowerCase().startsWith("tab") ? "Table" : "Figure";
+  return `${kind} ${m[2]}`;
+}
+
+function isChartNoiseLine(line) {
+  const clean = line.trim();
+  if (!clean) return false;
+  // Standalone numbers, percentages, ticks, or short model-code labels inside charts (e.g. "44.4", "2.5k", "K3.1", "V4.1", "M4").
+  if (/^[\d.,%×x+\-–—/kKmMbB\s()]+$/.test(clean) && clean.length <= 28) return true;
+  const tokens = clean.split(/\s+/);
+  if (
+    tokens.length <= 3 &&
+    tokens.every((tok) =>
+      /^(?:\d+(?:\.\d+)?[kKmMbB%]?|[A-Z]{1,4}\d*(?:\.\d+)?|Kimi|Fable|Neon|Opus|Sol|GLM|DS|GPT-?\d[\d.]*|Gemini|Claude|RoPE|MoE)$/.test(
+        tok,
+      ),
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function isChartNoiseBlock(text) {
+  const clean = text.trim();
+  if (!clean || detectFigureLabel(clean)) return false;
+  // Never drop normal prose sentences containing at least 3 lowercase words of length >= 4.
+  const proseWords = clean.match(/\b[a-z]{4,}\b/g);
+  if (proseWords && proseWords.length >= 3) return false;
+  const tokens = clean.split(/\s+/);
+  if (tokens.length === 0) return true;
+  const noiseTokens = tokens.filter((t) =>
+    /^(?:[\d.,%×x+\-–—/kKmMbB()]+|[A-Z]{1,4}\d*(?:\.\d+)?|Kimi|Fable|Neon|Opus|Sol|GLM|DS|GPT-?\d[\d.]*|Gemini|Claude|RoPE)$/.test(
+      t,
+    ),
+  );
+  return noiseTokens.length / tokens.length >= 0.6;
+}
+
 function splitParagraphs(text) {
   const rawLines = text.split("\n");
   const blocks = [];
@@ -398,7 +442,9 @@ function splitParagraphs(text) {
   const flush = () => {
     if (!buffer.length) return;
     const joined = buffer.join(" ").replace(/\s+/g, " ").trim();
-    if (joined) blocks.push({ kind: "paragraph", text: joined });
+    if (joined && !isChartNoiseBlock(joined)) {
+      blocks.push({ kind: "paragraph", text: joined, figureLabel: detectFigureLabel(joined) });
+    }
     buffer = [];
   };
 
@@ -406,6 +452,9 @@ function splitParagraphs(text) {
     const line = rawLines[i].trim();
     if (!line) {
       flush();
+      continue;
+    }
+    if (isChartNoiseLine(line) && !buffer.length) {
       continue;
     }
     // Recombine bare section numbers split across lines (e.g. "2.1." + "MiniMax Sparse Attention 2").
@@ -425,13 +474,48 @@ function splitParagraphs(text) {
       blocks.push({ kind: "heading", text: line });
       continue;
     }
-    if (/^(?:[•▪–-]\s+|\(\d+\)\s+|\d+\.\s+[A-Z])/.test(line) && buffer.length) {
+    if (
+      (FIGURE_CAPTION_START.test(line) || /^(?:[•▪–-]\s+|\(\d+\)\s+|\d+\.\s+[A-Z])/.test(line)) &&
+      buffer.length
+    ) {
       flush();
     }
     buffer.push(line);
   }
   flush();
   return blocks;
+}
+
+function isPrintedTocPage(rawText, pageNumber) {
+  if (!pageNumber || pageNumber > 4) return false;
+  const lines = rawText
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const head = lines.slice(0, 6);
+  return head.some((l) => /^(?:contents|table of contents)$/i.test(l));
+}
+
+function isOrphanFigureLabelBlock(blk, pageNumber) {
+  if (!blk || blk.figureLabel || blk.pageNumber !== pageNumber) return false;
+  if (!Array.isArray(blk.lines) || blk.lines.length === 0 || blk.lines.length > 3) return false;
+  const text = blk.lines
+    .map((l) => l.text)
+    .join(" ")
+    .trim();
+  if (!text || text.length >= 110) return false;
+  if (/[.?!:]$/.test(text)) {
+    const words = text.split(/\s+/).length;
+    const lowerWords = (text.match(/\b[a-z]{3,}\b/g) || []).length;
+    if (words >= 5 && lowerWords >= 3) return false;
+  }
+  return true;
+}
+
+function trimOrphanFigureLabels(blocks, pageNumber) {
+  while (blocks.length > 0 && isOrphanFigureLabelBlock(blocks[blocks.length - 1], pageNumber)) {
+    blocks.pop();
+  }
 }
 
 export function parseScannablePaper(
@@ -447,6 +531,7 @@ export function parseScannablePaper(
   };
 
   const pushBlocks = (rawText, pageNumber) => {
+    if (isPrintedTocPage(rawText, pageNumber)) return;
     const parts = splitParagraphs(rawText);
     for (const part of parts) {
       if (part.kind === "heading") {
@@ -464,7 +549,12 @@ export function parseScannablePaper(
       } else {
         const lines = paragraphToLines(part.text, foldClauses);
         if (lines.length) {
-          currentSection.blocks.push({ pageNumber, lines });
+          if (part.figureLabel) trimOrphanFigureLabels(currentSection.blocks, pageNumber);
+          currentSection.blocks.push({
+            pageNumber,
+            lines,
+            ...(part.figureLabel ? { figureLabel: part.figureLabel } : {}),
+          });
         }
       }
     }
@@ -482,7 +572,15 @@ export function parseScannablePaper(
     sections.push(currentSection);
   }
 
-  const cleanSections = sections.filter((sec, idx) => sec.blocks.length > 0 || idx === 0);
+  const cleanSections = sections.filter((sec, idx) => {
+    if (idx === 0) return true;
+    if (sec.blocks.length === 0) return false;
+    const nonNumericText = sec.blocks
+      .flatMap((blk) => blk.lines.map((l) => l.text))
+      .join(" ")
+      .replace(/[\d\s.,–—-]+/g, "");
+    return nonNumericText.length >= 24;
+  });
   const finalSections = cleanSections.length ? cleanSections : sections;
 
   const sentenceCount = finalSections.reduce(
@@ -618,7 +716,7 @@ export function renderScannablePaper(
   const rightGroup = document.createElement("div");
   rightGroup.className = "indent-bar-group indent-bar-right";
 
-  // UNMS-inspired subtle paper tint dots
+  // Subtle paper tint dots
   const swatches = document.createElement("div");
   swatches.className = "indent-tints";
   swatches.setAttribute("role", "group");

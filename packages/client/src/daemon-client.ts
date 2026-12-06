@@ -4399,6 +4399,33 @@ export class DaemonClient {
     };
   }
 
+  async reorderQueuedAgentMessages(
+    agentId: string,
+    messageIds: readonly string[],
+  ): Promise<{ queuedMessages: QueuedAgentMessage[] }> {
+    const requestId = this.createRequestId();
+    const message = SessionInboundMessageSchema.parse({
+      type: "reorder_queued_agent_messages_request",
+      requestId,
+      agentId,
+      messageIds: [...messageIds],
+    });
+    const payload = await this.sendRequest({
+      requestId,
+      message,
+      options: { skipQueue: true },
+      select: (msg) => {
+        if (msg.type !== "reorder_queued_agent_messages_response") return null;
+        if (msg.payload.requestId !== requestId) return null;
+        return msg.payload;
+      },
+    });
+    if (payload.error) {
+      throw new Error(payload.error);
+    }
+    return { queuedMessages: payload.queuedMessages };
+  }
+
   async rewindAgent(
     agentId: string,
     messageId: string,

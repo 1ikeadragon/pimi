@@ -3,15 +3,9 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import * as Tooltip from "@radix-ui/react-tooltip";
 import { MotionConfig, motion } from "motion/react";
 import { parseScannablePaper } from "../public/spaces-scannable.js";
-import { PdfCanvasViewer, type TocEntry } from "./PdfCanvasViewer.js";
+import { PdfCanvasViewer, usePdfDocument, type TocEntry } from "./PdfCanvasViewer.js";
 import { IndentSheet, type ParsedPaper } from "./IndentSheet.js";
-import {
-  NonPdfOriginal,
-  NotesDrawer,
-  ReaderFooter,
-  ReaderTopbar,
-  TocSidebar,
-} from "./ReaderPanels.js";
+import { NonPdfOriginal, NotesDrawer, ReaderTopbar, TocSidebar } from "./ReaderPanels.js";
 
 export type ReaderMode = "original" | "split" | "scannable";
 
@@ -73,9 +67,9 @@ export interface PaperReaderProps {
   onClose: () => void;
 }
 
-const ROOT_INITIAL = { opacity: 0, scale: 0.988 };
-const ROOT_ANIMATE = { opacity: 1, scale: 1 };
-const ROOT_TRANSITION = { duration: 0.18, ease: [0.22, 1, 0.36, 1] as const };
+const ROOT_INITIAL = { opacity: 0 };
+const ROOT_ANIMATE = { opacity: 1 };
+const ROOT_TRANSITION = { duration: 0.16, ease: [0.22, 1, 0.36, 1] as const };
 const PROGRESS_TRANSITION = { type: "spring" as const, stiffness: 260, damping: 32 };
 const FLEX_FULL_STYLE: React.CSSProperties = { flex: "1 1 0" };
 const EMPTY_TAGS: string[] = [];
@@ -179,6 +173,7 @@ export function PaperReaderApp(props: PaperReaderProps) {
   const [tocOpen, setTocOpen] = useState(() => window.innerWidth >= 1040 && isReadablePaper);
   const [tocQuery, setTocQuery] = useState("");
   const [pdfOutline, setPdfOutline] = useState<TocEntry[]>([]);
+  const [clientExtractedPaper, setClientExtractedPaper] = useState<PaperContent | null>(null);
   const [pdfPageCount, setPdfPageCount] = useState<number>(item.pageCount ?? 0);
   const [activePage, setActivePage] = useState<number>(1);
   const [activeSectionId, setActiveSectionId] = useState<string>("");
@@ -192,8 +187,22 @@ export function PaperReaderApp(props: PaperReaderProps) {
   } | null>(null);
 
   const [splitRatio, setSplitRatio] = useState(0.5);
+  const [pdfMaximized, setPdfMaximized] = useState(false);
+  const preMaxLayoutRef = useRef<{
+    tocOpen: boolean;
+    notesOpen: boolean;
+    mode: ReaderMode;
+  } | null>(null);
   const splitStageRef = useRef<HTMLDivElement | null>(null);
   const noteTimerRef = useRef<number | null>(null);
+
+  const needsClientText = !paperLoading && (!paper?.text || paper.text.trim().length < 80);
+  const pdfDocState = usePdfDocument(pdfUrl, {
+    extractTextIfNeeded: needsClientText,
+    onOutlineLoaded: setPdfOutline,
+    onPageCount: setPdfPageCount,
+    onTextExtracted: setClientExtractedPaper,
+  });
 
   useEffect(() => {
     setTitleDraft(displayTitle);
@@ -210,10 +219,13 @@ export function PaperReaderApp(props: PaperReaderProps) {
 
   useEffect(() => {
     setPdfOutline([]);
+    setClientExtractedPaper(null);
     setActivePage(1);
     setActiveSectionId("");
     setScrollProgress(0);
     setTocQuery("");
+    setPdfMaximized(false);
+    preMaxLayoutRef.current = null;
     setTocOpen(window.innerWidth >= 1040 && isReadablePaper);
   }, [item.id, isReadablePaper]);
 
@@ -223,10 +235,18 @@ export function PaperReaderApp(props: PaperReaderProps) {
     };
   }, []);
 
+  const effectivePaper = useMemo(() => {
+    if (paper?.text && paper.text.trim().length >= 80) return paper;
+    if (clientExtractedPaper?.text) return clientExtractedPaper;
+    return paper;
+  }, [paper, clientExtractedPaper]);
+
   const parsedPaper: ParsedPaper = useMemo(() => {
-    if (!paper) return { sections: [], sentenceCount: 0 };
-    return parseScannablePaper(paper, { foldClauses: scanPrefs.foldClauses }) as ParsedPaper;
-  }, [paper, scanPrefs.foldClauses]);
+    if (!effectivePaper) return { sections: [], sentenceCount: 0 };
+    return parseScannablePaper(effectivePaper, {
+      foldClauses: scanPrefs.foldClauses,
+    }) as ParsedPaper;
+  }, [effectivePaper, scanPrefs.foldClauses]);
 
   const tocEntries = useMemo(
     () => buildTocEntries(pdfOutline, parsedPaper),
@@ -244,12 +264,6 @@ export function PaperReaderApp(props: PaperReaderProps) {
     [tocEntries, activeSectionId, activePage],
   );
 
-  const activeTocTitle = useMemo(() => {
-    const found = tocEntries.find((e) => e.id === activeTocId);
-    if (!found) return displayTitle;
-    return found.pageNumber ? `${found.title} · p. ${found.pageNumber}` : found.title;
-  }, [tocEntries, activeTocId, displayTitle]);
-
   const progressAnimate = useMemo(() => {
     let ratio = scrollProgress;
     if (mode !== "scannable" && pdfPageCount > 1) {
@@ -263,14 +277,43 @@ export function PaperReaderApp(props: PaperReaderProps) {
     return FLEX_FULL_STYLE;
   }, [mode, splitRatio]);
 
-  const handleToggleToc = useCallback(() => setTocOpen((v) => !v), []);
-  const handleToggleNotes = useCallback(
-    () => onToggleNotesDrawer(!notesDrawerOpen),
-    [notesDrawerOpen, onToggleNotesDrawer],
-  );
+  const handleTogglePdfMaximize = useCallback(() => {
+    if (!pdfMaximized) {
+      preMaxLayoutRef.current = { tocOpen, notesOpen: notesDrawerOpen, mode };
+      setPdfMaximized(true);
+      setTocOpen(false);
+      if (notesDrawerOpen) onToggleNotesDrawer(false);
+      if (mode !== "original") {
+        setMode("original");
+        onModeChange("original");
+      }
+      return;
+    }
+    const prev = preMaxLayoutRef.current;
+    preMaxLayoutRef.current = null;
+    setPdfMaximized(false);
+    if (prev) {
+      setTocOpen(prev.tocOpen);
+      if (prev.notesOpen !== notesDrawerOpen) onToggleNotesDrawer(prev.notesOpen);
+      if (prev.mode !== mode) {
+        setMode(prev.mode);
+        onModeChange(prev.mode);
+      }
+    }
+  }, [mode, notesDrawerOpen, onModeChange, onToggleNotesDrawer, pdfMaximized, tocOpen]);
+
+  const handleToggleToc = useCallback(() => {
+    setPdfMaximized(false);
+    setTocOpen((v) => !v);
+  }, []);
+  const handleToggleNotes = useCallback(() => {
+    setPdfMaximized(false);
+    onToggleNotesDrawer(!notesDrawerOpen);
+  }, [notesDrawerOpen, onToggleNotesDrawer]);
   const handleModeSwitch = useCallback(
     (next: string) => {
       const m = next as ReaderMode;
+      setPdfMaximized(false);
       setMode(m);
       onModeChange(m);
     },
@@ -335,19 +378,41 @@ export function PaperReaderApp(props: PaperReaderProps) {
     if (pg) setActivePage(pg);
   }, []);
 
-  const handleJumpToc = useCallback((entry: TocEntry) => {
-    const nonce = Date.now();
-    if (entry.sectionId) setActiveSectionId(entry.sectionId);
-    if (entry.pageNumber) {
-      setActivePage(entry.pageNumber);
-      setPdfJump({ page: entry.pageNumber, nonce });
-    }
-    setIndentJump({
-      sectionId: entry.sectionId,
-      page: entry.pageNumber ?? undefined,
-      nonce,
-    });
-  }, []);
+  const handleInspectOriginalPage = useCallback(
+    (pageNumber: number) => {
+      const nonce = Date.now();
+      setActivePage(pageNumber);
+      setPdfJump({ page: pageNumber, nonce });
+      if (mode === "scannable") {
+        const nextMode: ReaderMode = window.innerWidth >= 960 ? "split" : "original";
+        setMode(nextMode);
+        onModeChange(nextMode);
+      }
+    },
+    [mode, onModeChange],
+  );
+
+  const handleJumpToc = useCallback(
+    (entry: TocEntry) => {
+      const nonce = Date.now();
+      if (entry.sectionId) setActiveSectionId(entry.sectionId);
+      if (entry.pageNumber) {
+        setActivePage(entry.pageNumber);
+        setPdfJump({ page: entry.pageNumber, nonce });
+      }
+      if (!pdfUrl && arxivUrl && mode === "original" && supportsScannable) {
+        const nextMode: ReaderMode = window.innerWidth >= 960 ? "split" : "scannable";
+        setMode(nextMode);
+        onModeChange(nextMode);
+      }
+      setIndentJump({
+        sectionId: entry.sectionId,
+        page: entry.pageNumber ?? undefined,
+        nonce,
+      });
+    },
+    [arxivUrl, mode, onModeChange, pdfUrl, supportsScannable],
+  );
 
   const handleTagKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -436,9 +501,10 @@ export function PaperReaderApp(props: PaperReaderProps) {
           )}
 
           <ReaderTopbar
-            itemId={item.id}
             titleDraft={titleDraft}
             metaText={metaText}
+            url={item.url}
+            copied={copied}
             showTocToggle={showTocToggle}
             tocOpen={tocOpen}
             supportsScannable={supportsScannable}
@@ -455,6 +521,8 @@ export function PaperReaderApp(props: PaperReaderProps) {
             onModeSwitch={handleModeSwitch}
             onStatusChange={handleStatusChange}
             onToggleNotes={handleToggleNotes}
+            onCopy={handleCopyClick}
+            onRemove={onRemove}
             onClose={onClose}
           />
 
@@ -477,10 +545,13 @@ export function PaperReaderApp(props: PaperReaderProps) {
                 <div className="pr-pane pr-pane-original" style={originalPaneStyle}>
                   {pdfUrl ? (
                     <PdfCanvasViewer
-                      pdfUrl={pdfUrl}
+                      docState={pdfDocState}
+                      focusMode={scanPrefs.focusMode}
+                      isMaximized={pdfMaximized}
                       jumpRequest={pdfJump}
-                      onOutlineLoaded={setPdfOutline}
-                      onPageCount={setPdfPageCount}
+                      portalContainer={portalTarget}
+                      onToggleFocus={handleToggleFocus}
+                      onToggleMaximize={handleTogglePdfMaximize}
                       onActivePageChange={setActivePage}
                     />
                   ) : (
@@ -505,16 +576,18 @@ export function PaperReaderApp(props: PaperReaderProps) {
                     parsed={parsedPaper}
                     loading={paperLoading}
                     truncated={paper?.truncated}
+                    pdfDoc={pdfDocState.pdfDoc}
                     focusMode={scanPrefs.focusMode}
                     foldClauses={scanPrefs.foldClauses}
                     fontScale={scanPrefs.fontScale}
                     paperTint={scanPrefs.paperTint}
-                    activeSectionTitle={activeTocTitle}
                     jumpRequest={indentJump}
+                    portalContainer={portalTarget}
                     onToggleFocus={handleToggleFocus}
                     onToggleFold={handleToggleFold}
                     onChangeScale={handleChangeScale}
                     onChangeTint={handleChangeTint}
+                    onInspectOriginalPage={pdfUrl ? handleInspectOriginalPage : undefined}
                     onActiveSectionChange={handleActiveSectionChange}
                     onScrollProgress={setScrollProgress}
                   />
@@ -536,14 +609,6 @@ export function PaperReaderApp(props: PaperReaderProps) {
               onNoteChange={handleNoteChange}
             />
           </div>
-
-          <ReaderFooter
-            url={item.url}
-            copied={copied}
-            onRemove={onRemove}
-            onCopy={handleCopyClick}
-            onClose={onClose}
-          />
         </motion.div>
       </Tooltip.Provider>
     </MotionConfig>

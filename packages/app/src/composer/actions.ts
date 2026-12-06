@@ -351,6 +351,52 @@ export function removeQueuedComposerMessage(
   return item;
 }
 
+export interface ReorderQueuedComposerMessagesInput {
+  agentId: string;
+  orderedIds: readonly string[];
+  queue: QueueWriter;
+}
+
+export interface ReorderQueuedComposerMessagesResult {
+  previousIds: string[];
+  nextIds: string[];
+  changed: boolean;
+}
+
+export function reorderQueuedComposerMessages(
+  input: ReorderQueuedComposerMessagesInput,
+): ReorderQueuedComposerMessagesResult {
+  const current = input.queue.read(input.agentId);
+  const previousIds = current.map((entry) => entry.id);
+  if (current.length <= 1 || input.orderedIds.length === 0) {
+    return { previousIds, nextIds: previousIds, changed: false };
+  }
+  const byId = new Map(current.map((entry) => [entry.id, entry]));
+  const placed = new Set<string>();
+  const reordered: QueuedComposerMessage[] = [];
+  for (const id of input.orderedIds) {
+    if (placed.has(id)) continue;
+    const match = byId.get(id);
+    if (!match) continue;
+    placed.add(id);
+    reordered.push(match);
+  }
+  for (const entry of current) {
+    if (!placed.has(entry.id)) reordered.push(entry);
+  }
+  const nextIds = reordered.map((entry) => entry.id);
+  const changed = nextIds.some((id, idx) => id !== previousIds[idx]);
+  if (!changed) {
+    return { previousIds, nextIds, changed: false };
+  }
+  input.queue.write((prev) => {
+    const next = new Map(prev);
+    next.set(input.agentId, reordered);
+    return next;
+  });
+  return { previousIds, nextIds, changed: true };
+}
+
 export interface SendQueuedComposerMessageNowInput {
   agentId: string;
   messageId: string;

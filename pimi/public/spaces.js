@@ -292,8 +292,8 @@ export function createSpacesView({ $, api, button, element, message }) {
   const READER_MODE_KEY = "pimi.spaces.readerMode";
   const SCAN_PREFS_KEY = "pimi.spaces.scanPrefs";
   let viewMode = localStorage.getItem(VIEW_MODE_KEY) === "library" ? "library" : "canvas";
-  let readerMode = localStorage.getItem(READER_MODE_KEY) || "split";
-  if (!["original", "split", "scannable"].includes(readerMode)) readerMode = "split";
+  let readerMode = localStorage.getItem(READER_MODE_KEY) || "original";
+  if (!["original", "split", "scannable"].includes(readerMode)) readerMode = "original";
   let scanPrefs = (() => {
     try {
       const saved = JSON.parse(localStorage.getItem(SCAN_PREFS_KEY));
@@ -312,7 +312,7 @@ export function createSpacesView({ $, api, button, element, message }) {
       return { focusMode: false, foldClauses: true, fontScale: 1, paperTint: "theme" };
     }
   })();
-  let notesDrawerOpen = true;
+  let notesDrawerOpen = false;
   let spacesSettings = { autoTag: true };
   let libFilter = { kind: "all", status: null, tag: null, sort: "recent" };
   let noteSaveTimer = 0;
@@ -3445,7 +3445,7 @@ export function createSpacesView({ $, api, button, element, message }) {
     });
   }
 
-  // ---- Library View (UNMS-inspired gallery, tags, reading queue & auto-tagging) ----------
+  // ---- Library View (gallery, tags, reading queue & auto-tagging) ----------
 
   function matchesKindFilter(item, kind) {
     if (kind === "all") return true;
@@ -3467,13 +3467,22 @@ export function createSpacesView({ $, api, button, element, message }) {
     { id: "image", label: "Images" },
   ];
 
-  const UNMS_PALETTE = ["sage", "sky", "lavender", "sand", "rose", "mist", "olive", "blush"];
+  const LIBRARY_CARD_PALETTE = [
+    "sage",
+    "sky",
+    "lavender",
+    "sand",
+    "rose",
+    "mist",
+    "olive",
+    "blush",
+  ];
 
   function categoryTone(key) {
     const text = String(key || "paper");
     let hash = 0;
     for (let i = 0; i < text.length; i++) hash = (hash * 31 + text.charCodeAt(i)) >>> 0;
-    return UNMS_PALETTE[hash % UNMS_PALETTE.length];
+    return LIBRARY_CARD_PALETTE[hash % LIBRARY_CARD_PALETTE.length];
   }
 
   function formatCategoryName(tag) {
