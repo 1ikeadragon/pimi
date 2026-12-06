@@ -202,6 +202,7 @@ export interface HostRuntimeControllerDeps {
     host: HostProfile;
     connection: HostConnection;
     timeoutMs?: number;
+    ephemeralClientId?: boolean;
   }) => Promise<{
     client: DaemonClient;
     serverId: string;
@@ -613,7 +614,7 @@ function createDefaultDeps(
         },
       });
     },
-    connectToDaemon: async ({ host, connection, timeoutMs }) => {
+    connectToDaemon: async ({ host, connection, timeoutMs, ephemeralClientId }) => {
       if (connection.type === "routed") {
         const origin = resolveOrigin(connection.originServerId);
         if (!origin?.isConnected)
@@ -644,6 +645,7 @@ function createDefaultDeps(
         ...(host.password ? { password: host.password } : {}),
         localCredential: () => readDesktopManagedLocalCredential(connection),
         ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+        ...(ephemeralClientId ? { ephemeralClientId: true } : {}),
         trace: createPerformanceTrace({ host: host.serverId, connection: connection.id }),
         createPluginClientBundleStore: createHostPluginClientBundleStore,
       });
@@ -793,7 +795,10 @@ export class HostRuntimeController {
     });
   }
 
-  async updateHost(host: HostProfile): Promise<void> {
+  async updateHost(
+    host: HostProfile,
+    initialConnection?: { connectionId: string; existingClient: DaemonClient },
+  ): Promise<void> {
     const passwordChanged = this.host.password !== host.password;
     const previousConnections = new Map(
       this.host.connections.map((connection) => [connection.id, connection]),
@@ -824,6 +829,15 @@ export class HostRuntimeController {
     const previousActiveConnection = findConnectionById(this.host, activeConnectionId);
     this.host = host;
     this.trackConnectionFirstSeen();
+    if (initialConnection) {
+      this.connectionLastProbedAt.delete(initialConnection.connectionId);
+      await this.switchToConnection(initialConnection).catch(async () => {
+        await initialConnection.existingClient.close().catch(() => undefined);
+      });
+      if (passwordChanged) this.connectionLastProbedAt.clear();
+      await this.runProbeCycleNow();
+      return;
+    }
     const nextActiveConnection = findConnectionById(this.host, activeConnectionId);
     if (
       activeConnectionId &&
@@ -839,7 +853,7 @@ export class HostRuntimeController {
     await this.runProbeCycleNow();
   }
 
-  ensureConnected(options?: { verify?: boolean }): void {
+  ensureConnected(options?: { verify?: boolean; fastVerify?: boolean }): void {
     this.activeClient?.ensureConnected(options);
   }
 
@@ -891,7 +905,18 @@ export class HostRuntimeController {
     await this.switchToConnection(input);
   }
 
-  async runProbeCycleNow(): Promise<void> {
+  async runProbeCycleNow(options?: {
+    force?: boolean;
+    skipEnsureConnected?: boolean;
+  }): Promise<void> {
+    if (options?.force) {
+      this.connectionLastProbedAt.clear();
+      this.connectionFirstSeenAt.clear();
+      this.trackConnectionFirstSeen();
+      if (!options.skipEnsureConnected) {
+        this.activeClient?.ensureConnected({ verify: true, fastVerify: true });
+      }
+    }
     if (this.probeCycleInFlight) {
       return this.probeCycleInFlight;
     }
@@ -1095,6 +1120,9 @@ export class HostRuntimeController {
               const { client, serverId } = await this.deps.connectToDaemon({
                 host: this.host,
                 connection,
+                // Use an ephemeral probe clientId while another live session is already online so
+                // background latency checks never collide with or disrupt the active session.
+                ephemeralClientId: hasActiveOnlineConnection,
               });
               if (serverId !== this.host.serverId) {
                 if (isPlaceholderServerId(this.host.serverId) && this.onReconcileServerId) {
@@ -1460,13 +1488,7 @@ export class HostRuntimeController {
       return;
     }
 
-    await this.disposePreviousActiveClient();
-
-    if (!this.isSwitchStillValid(requestVersion, expectedProbeVersion)) {
-      await this.abortSwitchWithClient(existingClient);
-      return;
-    }
-
+    const hadLiveClient = this.activeClient !== null && this.snapshot.client !== null;
     const nextGeneration = this.snapshot.clientGeneration + 1;
     const client =
       existingClient ??
@@ -1476,40 +1498,58 @@ export class HostRuntimeController {
         clientId,
         runtimeGeneration: nextGeneration,
       });
-    client.setReconnectEnabled(true);
 
     if (!this.isSwitchStillValid(requestVersion, expectedProbeVersion)) {
       await client.close().catch(() => undefined);
       return;
     }
 
-    this.activeClient = client;
-    this.applyConnectionEvent({
-      type: "select_connection",
-      connectionId: connection.id,
-      connection: toActiveConnection(connection),
-    });
-    this.snapshot = { ...this.snapshot, clientGeneration: nextGeneration };
-    this.updateSnapshot({
-      ...toSnapshotConnectionPatch(this.connectionMachineState, this.connectionEpoch),
-      client: null,
-    });
-
-    const failConnection = async (error: unknown) => {
-      if (!this.isCurrentSwitchRequest(requestVersion) || this.activeClient !== client) return;
-      const authFailure = getConnectionAuthFailureReason(error);
-      if (authFailure) this.authRejectedConnectionIds.add(connection.id);
-      this.unsubscribeClientStatus?.();
-      this.unsubscribeClientStatus = null;
-      this.unsubscribeClientHandlers?.();
-      this.unsubscribeClientHandlers = null;
+    // Keep auto-reconnect disabled while connecting the candidate so a network failure or timeout
+    // rejects cleanly instead of deadlocking switchToConnection / probeCycleInFlight forever.
+    if (!existingClient) {
       client.setReconnectEnabled(false);
-      this.applyConnectionEvent({ type: "connect_failed", message: toErrorMessage(error) });
+    }
+
+    // Only clear the existing client up front when there is no live healthy client to preserve;
+    // otherwise connect make-before-break so <SessionProvider> does not unmount during LAN <-> Remote failover.
+    if (!hadLiveClient) {
+      await this.disposePreviousActiveClient();
+      if (!this.isSwitchStillValid(requestVersion, expectedProbeVersion)) {
+        await client.close().catch(() => undefined);
+        return;
+      }
+      this.activeClient = client;
+      this.applyConnectionEvent({
+        type: "select_connection",
+        connectionId: connection.id,
+        connection: toActiveConnection(connection),
+      });
+      this.snapshot = { ...this.snapshot, clientGeneration: nextGeneration };
       this.updateSnapshot({
         ...toSnapshotConnectionPatch(this.connectionMachineState, this.connectionEpoch),
         client: null,
-        authFailureReason: authFailure,
       });
+    }
+
+    const failConnection = async (error: unknown) => {
+      if (!this.isCurrentSwitchRequest(requestVersion)) return;
+      const authFailure = getConnectionAuthFailureReason(error);
+      if (authFailure) this.authRejectedConnectionIds.add(connection.id);
+      if (this.activeClient === client) {
+        this.unsubscribeClientStatus?.();
+        this.unsubscribeClientStatus = null;
+        this.unsubscribeClientHandlers?.();
+        this.unsubscribeClientHandlers = null;
+        client.setReconnectEnabled(false);
+        this.applyConnectionEvent({ type: "connect_failed", message: toErrorMessage(error) });
+        this.updateSnapshot({
+          ...toSnapshotConnectionPatch(this.connectionMachineState, this.connectionEpoch),
+          client: null,
+          authFailureReason: authFailure,
+        });
+      } else {
+        client.setReconnectEnabled(false);
+      }
       if (authFailure) {
         const probes = new Map(this.snapshot.probeByConnectionId);
         probes.set(connection.id, { status: "unavailable", latencyMs: null });
@@ -1533,8 +1573,41 @@ export class HostRuntimeController {
       }
     };
     try {
-      if (!existingClient) await client.connect();
-      if (!this.isCurrentSwitchRequest(requestVersion) || this.activeClient !== client) return;
+      if (!existingClient) {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          await Promise.race([
+            client.connect(),
+            new Promise<never>((_resolve, reject) => {
+              timer = setTimeout(() => reject(new Error("Connection timed out")), 12_000);
+            }),
+          ]);
+        } finally {
+          if (timer !== undefined) clearTimeout(timer);
+        }
+      }
+      if (!this.isCurrentSwitchRequest(requestVersion)) {
+        await client.close().catch(() => undefined);
+        return;
+      }
+      if (hadLiveClient) {
+        await this.disposePreviousActiveClient();
+        if (!this.isCurrentSwitchRequest(requestVersion)) {
+          await client.close().catch(() => undefined);
+          return;
+        }
+        this.activeClient = client;
+        this.applyConnectionEvent({
+          type: "select_connection",
+          connectionId: connection.id,
+          connection: toActiveConnection(connection),
+        });
+        this.snapshot = { ...this.snapshot, clientGeneration: nextGeneration };
+      } else if (this.activeClient !== client) {
+        await client.close().catch(() => undefined);
+        return;
+      }
+      client.setReconnectEnabled(true);
       this.unsubscribeClientHandlers =
         this.deps.mountClientHandlers?.({ client, host: this.host, connection }) ?? null;
       this.unsubscribeClientStatus = client.subscribeConnectionStatus((state) => {
@@ -1543,9 +1616,20 @@ export class HostRuntimeController {
           void failConnection(new DaemonAuthenticationError(client.authFailureReason));
           return;
         }
+        const wasOnline = this.snapshot.connectionStatus === "online";
         this.applyConnectionEvent({ type: "client_state", state, lastError: client.lastError });
+        const nextConnectionPatch = toSnapshotConnectionPatch(
+          this.connectionMachineState,
+          this.connectionEpoch,
+        );
+        if (wasOnline && nextConnectionPatch.connectionStatus !== "online") {
+          // Reset first-seen timestamps when dropping offline so fallback probing starts fast (2s).
+          this.connectionFirstSeenAt.clear();
+          this.connectionLastProbedAt.clear();
+          this.trackConnectionFirstSeen();
+        }
         this.updateSnapshot({
-          ...toSnapshotConnectionPatch(this.connectionMachineState, this.connectionEpoch),
+          ...nextConnectionPatch,
           ...this.buildAgentDirectoryStatusPatch(),
           client,
           authFailureReason: null,
@@ -2481,12 +2565,7 @@ export class HostRuntimeStore {
       const initialConnection = options?.initialConnectionByServerId?.get(host.serverId);
       const existing = this.controllers.get(host.serverId);
       if (existing) {
-        void existing.updateHost(host);
-        if (initialConnection) {
-          void existing.activateConnection(initialConnection).catch(() => {
-            void initialConnection.existingClient.close().catch(() => undefined);
-          });
-        }
+        void existing.updateHost(host, initialConnection);
         continue;
       }
       const controller = new HostRuntimeController({
@@ -2831,7 +2910,7 @@ export class HostRuntimeStore {
     return earliestServerId;
   }
 
-  ensureConnectedAll(options?: { verify?: boolean }): void {
+  ensureConnectedAll(options?: { verify?: boolean; fastVerify?: boolean }): void {
     for (const controller of this.controllers.values()) {
       controller.ensureConnected(options);
     }
@@ -2839,21 +2918,36 @@ export class HostRuntimeStore {
 
   setAppVisible(visible: boolean): void {
     // Keep normal reconnect backoff running while hidden, for as long as the OS
-    // lets us execute. Foregrounding bypasses that backoff without closing healthy sockets.
+    // lets us execute. Foregrounding bypasses backoff, fast-verifies live sockets, and probes
+    // offline hosts immediately so Wi-Fi disconnects/reconnects recover without losing the session.
     if (!visible) {
       void this.replicaCache.flush();
       return;
     }
 
-    this.ensureConnectedAll({ verify: true });
+    this.ensureConnectedAll({ verify: true, fastVerify: true });
+    for (const controller of this.controllers.values()) {
+      if (controller.getSnapshot().connectionStatus !== "online") {
+        void controller.runProbeCycleNow({ force: true, skipEnsureConnected: true });
+      }
+    }
+  }
+
+  handleNetworkRestored(): void {
+    this.ensureConnectedAll({ verify: true, fastVerify: true });
+    for (const controller of this.controllers.values()) {
+      void controller.runProbeCycleNow({ force: true, skipEnsureConnected: true });
+    }
   }
 
   runProbeCycleNow(serverId?: string): Promise<void> {
     if (serverId) {
-      return this.controllers.get(serverId)?.runProbeCycleNow() ?? Promise.resolve();
+      return this.controllers.get(serverId)?.runProbeCycleNow({ force: true }) ?? Promise.resolve();
     }
     return Promise.all(
-      Array.from(this.controllers.values(), (controller) => controller.runProbeCycleNow()),
+      Array.from(this.controllers.values(), (controller) =>
+        controller.runProbeCycleNow({ force: true }),
+      ),
     ).then(() => undefined);
   }
 

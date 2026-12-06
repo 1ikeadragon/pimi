@@ -6,6 +6,7 @@ import type { TerminalProfile } from "@pimi/protocol/messages";
 import { Combobox, type ComboboxOption, type ComboboxProps } from "@/components/ui/combobox";
 import { HostStatusDot } from "@/components/host-status-dot";
 import { HostPicker } from "@/components/hosts/host-picker";
+import { useAppSettings } from "@/hooks/use-settings";
 import type { LaunchTarget } from "@/new-workspace-launch/target";
 import type { HostProjectListItem } from "@/projects/host-projects";
 import type { HostProfile } from "@/types/host-connection";
@@ -165,6 +166,61 @@ function useRefRenderOption(itemById: Map<string, PickerItem>, isPending: boolea
  * that does not apply to the selected project is left out. Host always shows, even with one host, so
  * its Add host action keeps multi-host discoverable.
  */
+function buildGitFields({
+  isResearchMode,
+  variant,
+  isPending,
+  isolation,
+  base,
+  isWorktree,
+  isolationValue,
+  refIcon,
+  t,
+}: {
+  isResearchMode: boolean;
+  variant: FieldTriggerVariant;
+  isPending: boolean;
+  isolation: NewWorkspaceFormProps["isolation"];
+  base: NewWorkspaceFormProps["base"];
+  isWorktree: boolean;
+  isolationValue: string;
+  refIcon: ReactElement;
+  t: ReturnType<typeof useTranslation>["t"];
+}) {
+  if (isResearchMode) {
+    return { isolationField: null, baseField: null };
+  }
+  const isolationField = isolation.canCreateWorktree ? (
+    <FieldTrigger
+      ref={isolation.anchorRef}
+      variant={variant}
+      label={t("newWorkspace.isolation.label")}
+      accessibilityLabel="Workspace isolation"
+      tooltip={t("newWorkspace.tooltips.isolation")}
+      icon={isWorktree ? branchIcon : folderIcon}
+      value={isolationValue}
+      onPress={isolation.open}
+      disabled={isPending}
+      testID="workspace-create-isolation-trigger"
+    />
+  ) : null;
+  const baseField = base.showRefPicker ? (
+    <FieldTrigger
+      ref={base.anchorRef}
+      variant={variant}
+      label={t("newWorkspace.fields.branch")}
+      accessibilityLabel={t("newWorkspace.refPicker.startingRef")}
+      tooltip={t("newWorkspace.tooltips.startingRef")}
+      icon={refIcon}
+      value={base.triggerLabel}
+      onPress={base.open}
+      disabled={isPending || !base.selectedSourceDirectory}
+      testID="new-workspace-ref-picker-trigger"
+    />
+  ) : null;
+  return { isolationField, baseField };
+}
+
 export function useNewWorkspaceForm(props: NewWorkspaceFormProps): ReactElement {
   const { t } = useTranslation();
   const { isCompact, isPending, project, host, isolation, base, launch } = props;
@@ -247,35 +303,20 @@ export function useNewWorkspaceForm(props: NewWorkspaceFormProps): ReactElement 
       />
     </HostPicker>
   );
-  const isolationField = isolation.canCreateWorktree ? (
-    <FieldTrigger
-      ref={isolation.anchorRef}
-      variant={variant}
-      label={t("newWorkspace.isolation.label")}
-      accessibilityLabel="Workspace isolation"
-      tooltip={t("newWorkspace.tooltips.isolation")}
-      icon={isWorktree ? branchIcon : folderIcon}
-      value={isolationValue}
-      onPress={isolation.open}
-      disabled={isPending}
-      testID="workspace-create-isolation-trigger"
-    />
-  ) : null;
-  const baseField = base.showRefPicker ? (
-    <FieldTrigger
-      ref={base.anchorRef}
-      variant={variant}
-      label={t("newWorkspace.fields.branch")}
-      accessibilityLabel={t("newWorkspace.refPicker.startingRef")}
-      tooltip={t("newWorkspace.tooltips.startingRef")}
-      icon={refIcon}
-      value={base.triggerLabel}
-      onPress={base.open}
-      disabled={isPending || !base.selectedSourceDirectory}
-      testID="new-workspace-ref-picker-trigger"
-    />
-  ) : null;
-  const launchField = (
+  const { settings } = useAppSettings();
+  const isResearchMode = settings.workspaceMode === "research";
+  const { isolationField, baseField } = buildGitFields({
+    isResearchMode,
+    variant,
+    isPending,
+    isolation,
+    base,
+    isWorktree,
+    isolationValue,
+    refIcon,
+    t,
+  });
+  const launchField = isResearchMode ? null : (
     <LaunchControl
       variant={variant}
       serverId={launch.serverId}
@@ -344,8 +385,12 @@ export function useNewWorkspaceForm(props: NewWorkspaceFormProps): ReactElement 
         {launchField}
         {/* Isolation and Base come and go with the project; their rows stay reserved so the
             stack keeps one height and nothing above the composer jumps. */}
-        {isolationField ? null : <View style={styles.reservedField} pointerEvents="none" />}
-        {baseField ? null : <View style={styles.reservedField} pointerEvents="none" />}
+        {!isResearchMode && !isolationField ? (
+          <View style={styles.reservedField} pointerEvents="none" />
+        ) : null}
+        {!isResearchMode && !baseField ? (
+          <View style={styles.reservedField} pointerEvents="none" />
+        ) : null}
         {pickers}
       </View>
     );

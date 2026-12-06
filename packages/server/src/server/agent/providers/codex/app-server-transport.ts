@@ -229,6 +229,13 @@ export class CodexAppServerClient {
       }
     });
 
+    // Guard child.stdin against EPIPE / ERR_STREAM_DESTROYED so a sudden app-server exit
+    // never turns into an uncaught exception that crashes the daemon.
+    child.stdin.on("error", (err) => {
+      this.logger.warn({ err }, "Codex app-server stdin stream error");
+      this.handleUnexpectedTermination(err);
+    });
+
     child.on("error", (err) => {
       this.logger.error({ err }, "Codex app-server child process error");
       this.handleUnexpectedTermination(err);
@@ -261,13 +268,19 @@ export class CodexAppServerClient {
   }
 
   request(method: string, params?: unknown, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<unknown> {
-    if (this.disposed) {
+    if (this.disposed || this.child.stdin.destroyed || !this.child.stdin.writable) {
       return Promise.reject(new Error("Codex app-server client is closed"));
     }
     const id = this.nextId++;
     const payload: JsonRpcRequest = { id, method, params };
     const serialized = JSON.stringify(payload);
-    this.child.stdin.write(`${serialized}\n`);
+    try {
+      this.child.stdin.write(`${serialized}\n`);
+    } catch (error) {
+      const err = error instanceof Error ? error : new Error(String(error));
+      this.handleUnexpectedTermination(err);
+      return Promise.reject(err);
+    }
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
@@ -278,19 +291,24 @@ export class CodexAppServerClient {
   }
 
   async forkThread(params: CodexThreadForkParams): Promise<CodexThreadForkResponse> {
-    return parseCodexThreadForkResponse(await this.request("thread/fork", params));
+    return parseCodexThreadForkResponse(await this.request("thread/fork", params, 60_000));
   }
 
   async rollbackThread(params: CodexThreadRollbackParams): Promise<CodexThreadRollbackResponse> {
-    return parseCodexThreadRollbackResponse(await this.request("thread/rollback", params));
+    return parseCodexThreadRollbackResponse(await this.request("thread/rollback", params, 60_000));
   }
 
   notify(method: string, params?: unknown): void {
-    if (this.disposed) {
+    if (this.disposed || this.child.stdin.destroyed || !this.child.stdin.writable) {
       return;
     }
     const payload: JsonRpcNotification = { method, params };
-    this.child.stdin.write(`${JSON.stringify(payload)}\n`);
+    try {
+      this.child.stdin.write(`${JSON.stringify(payload)}\n`);
+    } catch (error) {
+      const err = error instanceof Error ? error : new Error(String(error));
+      this.handleUnexpectedTermination(err);
+    }
   }
 
   async dispose(): Promise<void> {

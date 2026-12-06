@@ -3,7 +3,11 @@
   "options": {
     "typeAware": false
   },
-  "ignorePatterns": [".dev/**"],
+  "ignorePatterns": [
+    ".dev/**",
+    "pimi/public/paper-reader.bundle.js",
+    "pimi/public/pdf.worker.min.mjs"
+  ],
   "plugins": ["react", "react-perf", "unicorn", "typescript", "oxc", "import", "promise"],
   "jsPlugins": ["./scripts/oxlint/pimi-plugin.mjs"],
   "categories": {

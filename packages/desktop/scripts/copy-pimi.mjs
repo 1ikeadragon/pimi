@@ -3,7 +3,8 @@ import { cp } from "node:fs/promises";
 
 await cp(new URL("../../../pimi/", import.meta.url), new URL("../dist/pimi/", import.meta.url), {
   recursive: true,
-  filter: (path) => !path.endsWith(".md"),
+  filter: (path) =>
+    !path.endsWith(".md") && !path.includes("/pimi/reader") && !path.endsWith("/build-reader.mjs"),
 });
 
 await cp(

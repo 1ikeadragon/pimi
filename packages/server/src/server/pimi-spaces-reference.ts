@@ -79,6 +79,9 @@ export class SpacesReferences {
           card.kind === "note" &&
           key &&
           titleKey(card.text.split(/\r?\n/, 1)[0]) === key) ||
+        (card.kind === "pdf" &&
+          key &&
+          (titleKey(card.meta?.title || card.title) === key || titleKey(card.filename) === key)) ||
         (card.kind === "link" && card.url === query),
     );
     if (direct.length || !arxiv || !key) return direct;

@@ -181,6 +181,9 @@ export async function resolveAntigravityCatalogModels({
   const resolved: AgentModelDefinition[] = [];
 
   for (const model of models) {
+    if (connection.signal?.aborted) {
+      throw new Error(`${provider} ACP connection closed during catalog probe`);
+    }
     if (model.id === defaultModelId) {
       resolved.push(model);
       continue;
@@ -202,6 +205,9 @@ export async function resolveAntigravityCatalogModels({
           thinkingOptions.find((option) => option.isDefault)?.id ?? undefined,
       });
     } catch (error) {
+      if (connection.signal?.aborted) {
+        throw error;
+      }
       logger.warn(
         { modelId: model.id, error: toDiagnosticErrorMessage(error) },
         `${provider} catalog probe could not resolve thinking options for model "${model.id}"; omitting thinking options`,
@@ -214,7 +220,7 @@ export async function resolveAntigravityCatalogModels({
     }
   }
 
-  if (defaultModelId) {
+  if (defaultModelId && !connection.signal?.aborted) {
     await runRequest(() =>
       connection.setSessionConfigOption({
         sessionId,

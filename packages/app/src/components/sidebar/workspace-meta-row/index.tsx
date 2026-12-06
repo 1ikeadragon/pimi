@@ -11,6 +11,7 @@ import type { PrHint } from "@/git/pr-hint";
 import { getForgePresentation, normalizeForge } from "@/git/forge";
 import { openLink } from "@/links/link-routing";
 import { useSidebarMetaPreferences } from "@/components/sidebar/display-preferences/model";
+import { useAppSettings } from "@/hooks/use-settings";
 import type { Theme } from "@/styles/theme";
 import { PullRequestStateIcon } from "@/git/pull-request-state-icon";
 import { CheckIndicator } from "./check-indicator";
@@ -74,15 +75,17 @@ export function WorkspaceMetaRow({
   labels?: readonly Label[];
 }) {
   const { rowItems, checksDisplay } = useSidebarMetaPreferences();
+  const { settings } = useAppSettings();
+  const isResearchMode = settings.workspaceMode === "research";
   const items = selectMetaRowItems({
-    currentBranch,
+    currentBranch: isResearchMode ? null : currentBranch,
     projectName,
     hasHostBadge: hostBadge !== null,
-    prHint,
-    serviceSummary,
+    prHint: isResearchMode ? null : prHint,
+    serviceSummary: isResearchMode ? null : serviceSummary,
     labels,
     visible: rowItems,
-    checksDisplay,
+    checksDisplay: isResearchMode ? "none" : checksDisplay,
   });
 
   if (items.length === 0) return null;

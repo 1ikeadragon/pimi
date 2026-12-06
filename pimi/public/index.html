@@ -9,6 +9,8 @@
     <link rel="stylesheet" href="/pimi-textures/appearance.css" />
     <link rel="stylesheet" href="/style.css" />
     <link rel="stylesheet" href="/spaces.css" />
+    <link rel="stylesheet" href="/paper-reader.css" />
+    <script type="module" src="/paper-reader.bundle.js"></script>
     <script type="module" src="/app.js"></script>
   </head>
   <body>
@@ -94,6 +96,23 @@
         <rect x="3" y="4" width="18" height="16" rx="2" />
         <circle cx="9" cy="10" r="2" />
         <path d="M21 16l-5-5-9 9" />
+      </symbol>
+      <symbol id="glyph-pdf" viewBox="0 0 24 24">
+        <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z" />
+        <path d="M14 3v5h5M9 13h6M9 17h4" />
+      </symbol>
+      <symbol id="glyph-library" viewBox="0 0 24 24">
+        <rect x="4" y="4" width="6.5" height="6.5" rx="1.5" />
+        <rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5" />
+        <rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5" />
+        <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5" />
+      </symbol>
+      <symbol id="glyph-sparkle" viewBox="0 0 24 24">
+        <path d="M12 3l2.1 6.2L20 11.3l-5.9 2.1L12 19.6l-2.1-6.2L4 11.3l5.9-2.1Z" />
+      </symbol>
+      <symbol id="glyph-notes" viewBox="0 0 24 24">
+        <path d="M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Z" />
+        <path d="M8 9h8M8 13h8M8 17h5" />
       </symbol>
       <symbol id="glyph-more" viewBox="0 0 24 24">
         <path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3" />
@@ -286,6 +305,9 @@
         <template id="spaces-paper-icon"
           ><svg class="glyph" aria-hidden="true"><use href="#glyph-list" /></svg
         ></template>
+        <template id="spaces-pdf-icon"
+          ><svg class="glyph" aria-hidden="true"><use href="#glyph-pdf" /></svg
+        ></template>
         <div
           id="spaces-viewport"
           class="spaces-viewport"
@@ -296,9 +318,96 @@
           <div id="spaces-items" class="spaces-world"></div>
           <div id="spaces-marquee" class="spaces-marquee" hidden aria-hidden="true"></div>
         </div>
+        <div id="spaces-library" class="spaces-library" hidden aria-label="Spaces Library">
+          <aside class="spaces-lib-rail" aria-label="Library navigation">
+            <div class="spaces-lib-section">
+              <div id="spaces-lib-types" class="spaces-lib-nav"></div>
+            </div>
+            <div class="spaces-lib-section">
+              <span class="spaces-lib-label">Reading list</span>
+              <div id="spaces-lib-statuses" class="spaces-lib-nav"></div>
+            </div>
+            <div class="spaces-lib-section spaces-lib-tags-section">
+              <div class="spaces-lib-label-row">
+                <span class="spaces-lib-label">My library</span>
+                <button
+                  id="spaces-lib-autotag-all"
+                  class="spaces-lib-mini-btn"
+                  type="button"
+                  title="Auto-categorize all items"
+                >
+                  Auto-tag
+                </button>
+              </div>
+              <div id="spaces-lib-tags" class="spaces-lib-nav"></div>
+            </div>
+            <div class="spaces-lib-footer">
+              <label class="spaces-lib-toggle">
+                <input id="spaces-autotag-toggle" type="checkbox" checked />
+                <span>Auto-tag new items</span>
+              </label>
+            </div>
+          </aside>
+          <div class="spaces-lib-main">
+            <header class="spaces-lib-header">
+              <div class="spaces-lib-heading-block">
+                <h2 id="spaces-lib-title">My Library</h2>
+                <p id="spaces-lib-desc" class="spaces-lib-desc">
+                  Papers, PDFs, web articles, and reading notes organized in one quiet space.
+                </p>
+              </div>
+            </header>
+            <div class="spaces-lib-toolbar">
+              <div class="spaces-lib-toolbar-left">
+                <span id="spaces-lib-count" class="spaces-lib-count"></span>
+                <button id="spaces-lib-add-pdf" class="spaces-lib-add-btn" type="button">
+                  + Add PDF
+                </button>
+              </div>
+              <div class="spaces-lib-controls">
+                <select id="spaces-lib-sort" class="spaces-lib-select" aria-label="Sort library">
+                  <option value="recent">Recently accessed</option>
+                  <option value="title">Title A–Z</option>
+                  <option value="status">Reading status</option>
+                </select>
+              </div>
+            </div>
+            <div id="spaces-lib-grid" class="spaces-lib-grid"></div>
+            <div id="spaces-lib-empty" class="spaces-lib-empty" hidden>
+              <svg class="glyph" aria-hidden="true"><use href="#glyph-pdf" /></svg>
+              <p id="spaces-lib-empty-text">Drop a PDF or paste any paper link to begin.</p>
+            </div>
+          </div>
+        </div>
         <div class="spaces-overlay spaces-overlay-start">
-          <h1>Spaces</h1>
-          <p class="subtitle">Paste, write or draw to explain to an agent.</p>
+          <div class="spaces-brand-row">
+            <h1>Spaces</h1>
+            <div class="spaces-view-switch" role="tablist" aria-label="Spaces view">
+              <button
+                id="spaces-mode-canvas"
+                class="spaces-view-tab"
+                type="button"
+                role="tab"
+                aria-selected="true"
+                data-view="canvas"
+              >
+                <svg class="glyph" aria-hidden="true"><use href="#glyph-spaces" /></svg>
+                <span>Canvas</span>
+              </button>
+              <button
+                id="spaces-mode-library"
+                class="spaces-view-tab"
+                type="button"
+                role="tab"
+                aria-selected="false"
+                data-view="library"
+              >
+                <svg class="glyph" aria-hidden="true"><use href="#glyph-library" /></svg>
+                <span>Library</span>
+              </button>
+            </div>
+          </div>
+          <p id="spaces-subtitle" class="subtitle">Drop PDFs, paste links, or sketch ideas.</p>
         </div>
         <div class="spaces-overlay spaces-tools" role="toolbar" aria-label="Spaces tools">
           <button
@@ -411,6 +520,15 @@
           >
             <svg class="glyph" aria-hidden="true"><use href="#glyph-image" /></svg>
           </button>
+          <button
+            id="spaces-pdf"
+            class="spaces-tool"
+            type="button"
+            title="Add PDF paper · F"
+            aria-label="Add PDF paper"
+          >
+            <svg class="glyph" aria-hidden="true"><use href="#glyph-pdf" /></svg>
+          </button>
           <input
             id="spaces-image-file"
             type="file"
@@ -418,6 +536,7 @@
             multiple
             hidden
           />
+          <input id="spaces-pdf-file" type="file" accept="application/pdf,.pdf" multiple hidden />
         </div>
         <div
           id="spaces-colors"
@@ -592,18 +711,95 @@
           class="settings-dialog spaces-dialog"
           aria-labelledby="spaces-card-title"
         >
-          <form id="spaces-card-form">
-            <button
-              id="spaces-dismiss"
-              class="button quiet glyph-button spaces-dialog-x"
-              type="button"
-              aria-label="Close"
-              title="Close"
-            >
-              <svg class="glyph" aria-hidden="true" viewBox="0 0 24 24">
-                <path d="M6 6l12 12M18 6L6 18" />
-              </svg>
-            </button>
+          <div id="spaces-reader-react-root" hidden></div>
+          <form id="spaces-card-form" class="spaces-reader-form">
+            <header class="spaces-reader-topbar">
+              <div class="spaces-reader-title-group">
+                <h2 id="spaces-card-title" hidden>Link</h2>
+                <input
+                  id="spaces-card-title-input"
+                  class="spaces-reader-title-input"
+                  type="text"
+                  maxlength="300"
+                  aria-label="Item title"
+                  placeholder="Untitled item"
+                />
+                <div class="spaces-reader-meta-strip">
+                  <code id="spaces-card-reference"></code>
+                  <span id="spaces-card-subtitle-meta" class="subtitle"></span>
+                </div>
+              </div>
+              <div class="spaces-reader-toolbar">
+                <div
+                  id="spaces-reader-modes"
+                  class="spaces-reader-modes"
+                  role="tablist"
+                  aria-label="Paper reading mode"
+                  hidden
+                >
+                  <button
+                    type="button"
+                    class="spaces-reader-mode-btn"
+                    role="tab"
+                    data-reader-mode="original"
+                    aria-selected="true"
+                  >
+                    Original
+                  </button>
+                  <button
+                    type="button"
+                    class="spaces-reader-mode-btn"
+                    role="tab"
+                    data-reader-mode="split"
+                    aria-selected="false"
+                  >
+                    Split
+                  </button>
+                  <button
+                    type="button"
+                    class="spaces-reader-mode-btn"
+                    role="tab"
+                    data-reader-mode="scannable"
+                    aria-selected="false"
+                  >
+                    Indent
+                  </button>
+                </div>
+                <span class="spaces-select-wrap">
+                  <select
+                    id="spaces-card-status-select"
+                    class="spaces-reader-status-select"
+                    aria-label="Reading status"
+                  >
+                    <option value="">No status</option>
+                    <option value="to-read">To Read</option>
+                    <option value="reading">Reading</option>
+                    <option value="done">Done</option>
+                  </select>
+                </span>
+                <button
+                  id="spaces-toggle-notes"
+                  class="spaces-reader-icon-btn"
+                  type="button"
+                  aria-pressed="true"
+                  title="Toggle notes & tags drawer"
+                >
+                  <svg class="glyph" aria-hidden="true"><use href="#glyph-notes" /></svg>
+                  <span>Notes</span>
+                </button>
+                <button
+                  id="spaces-dismiss"
+                  class="button quiet glyph-button spaces-dialog-x-inline"
+                  type="button"
+                  aria-label="Close"
+                  title="Close"
+                >
+                  <svg class="glyph" aria-hidden="true" viewBox="0 0 24 24">
+                    <path d="M6 6l12 12M18 6L6 18" />
+                  </svg>
+                </button>
+              </div>
+            </header>
             <p id="spaces-card-copy-feedback" class="spaces-copy-feedback" role="status" hidden>
               <svg class="glyph" aria-hidden="true" viewBox="0 0 24 24">
                 <circle cx="12" cy="12" r="8" />
@@ -611,37 +807,91 @@
               </svg>
               Card ID copied
             </p>
-            <div class="spaces-card-heading">
-              <h2 id="spaces-card-title">Link</h2>
-              <code id="spaces-card-reference"></code>
-            </div>
-            <img id="spaces-card-image" alt="Pasted image" hidden />
-            <div id="spaces-card-link" class="spaces-card-link-detail" hidden>
-              <p id="spaces-card-url"></p>
-              <p id="spaces-card-link-text" hidden></p>
-              <p id="spaces-card-link-status" class="subtitle" role="status" hidden></p>
-              <div id="spaces-paper-reader" hidden></div>
-              <p id="spaces-paper-unavailable" class="subtitle" role="status" hidden>
-                HTML preview unavailable. Open the paper in your browser to find its abstract or
-                PDF.
-              </p>
-              <div class="spaces-link-actions">
-                <button
-                  id="spaces-open-link"
-                  class="button secondary"
-                  type="button"
-                  data-space-url=""
-                >
-                  Open in browser
-                </button>
+            <div id="spaces-reader-workspace" class="spaces-reader-workspace">
+              <div id="spaces-reader-stage" class="spaces-reader-stage">
+                <img id="spaces-card-image" alt="Pasted image" hidden />
+                <div id="spaces-card-note-view" class="spaces-card-note-view" hidden></div>
+                <div id="spaces-card-link" class="spaces-card-link-detail" hidden>
+                  <p id="spaces-card-url"></p>
+                  <p id="spaces-card-link-text" hidden></p>
+                  <p id="spaces-card-link-status" class="subtitle" role="status" hidden></p>
+                </div>
+                <div id="spaces-paper-stage" class="spaces-paper-stage" hidden>
+                  <div id="spaces-paper-original-pane" class="spaces-paper-pane">
+                    <div id="spaces-paper-reader" hidden></div>
+                    <p id="spaces-paper-unavailable" class="subtitle" role="status" hidden>
+                      HTML preview unavailable. Switch to Scannable or open in your browser.
+                    </p>
+                  </div>
+                  <div
+                    id="spaces-scannable-pane"
+                    class="spaces-paper-pane spaces-scannable-pane"
+                    hidden
+                  >
+                    <div id="spaces-scannable-loading" class="spaces-scannable-loading" hidden>
+                      Preparing indented reading view…
+                    </div>
+                    <div id="spaces-scannable-reader" class="spaces-scannable-reader"></div>
+                  </div>
+                </div>
               </div>
+              <aside
+                id="spaces-notes-drawer"
+                class="spaces-notes-drawer"
+                aria-label="Notes and tags"
+              >
+                <div class="spaces-drawer-block">
+                  <div class="spaces-drawer-block-head">
+                    <span class="spaces-lib-label">Tags</span>
+                    <button
+                      id="spaces-card-autotag"
+                      class="spaces-lib-mini-btn"
+                      type="button"
+                      title="Auto-tag this item"
+                    >
+                      <svg class="glyph" aria-hidden="true"><use href="#glyph-sparkle" /></svg>
+                      Auto-tag
+                    </button>
+                  </div>
+                  <div id="spaces-card-tags" class="spaces-card-tags"></div>
+                  <input
+                    id="spaces-card-tag-input"
+                    class="spaces-tag-input"
+                    type="text"
+                    maxlength="40"
+                    placeholder="Add tag & press Enter…"
+                    aria-label="Add tag"
+                  />
+                </div>
+                <div class="spaces-drawer-block spaces-drawer-notes-block">
+                  <div class="spaces-drawer-block-head">
+                    <span class="spaces-lib-label">Notes</span>
+                    <span id="spaces-note-save-state" class="spaces-note-save-state"></span>
+                  </div>
+                  <textarea
+                    id="spaces-card-note"
+                    class="spaces-drawer-textarea"
+                    placeholder="Capture key takeaways, equations, open questions, or links to revisit later…"
+                    aria-label="Personal notes on this item"
+                  ></textarea>
+                </div>
+              </aside>
             </div>
             <p id="spaces-card-error" class="warning" role="alert" hidden></p>
             <div class="spaces-dialog-actions">
-              <button id="spaces-remove" class="button quiet" type="button">Remove card</button>
+              <button id="spaces-remove" class="button quiet" type="button">Remove</button>
+              <button
+                id="spaces-open-link"
+                class="button quiet"
+                type="button"
+                data-space-url=""
+                hidden
+              >
+                Open in browser
+              </button>
               <div>
                 <button id="spaces-copy" class="button quiet" type="button">Copy reference</button>
-                <button id="spaces-close" class="button secondary" type="button">Close</button>
+                <button id="spaces-close" class="button secondary" type="button">Done</button>
               </div>
             </div>
           </form>

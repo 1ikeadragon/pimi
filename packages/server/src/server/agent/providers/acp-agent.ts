@@ -463,7 +463,9 @@ export type ACPExtensionCommandsParser = (
  * the catalog plumbing.
  */
 export interface ACPCatalogModelResolverContext {
-  connection: Pick<ClientSideConnection, "setSessionConfigOption" | "extMethod">;
+  connection: Pick<ClientSideConnection, "setSessionConfigOption" | "extMethod"> & {
+    signal?: AbortSignal;
+  };
   sessionId: string;
   models: AgentModelDefinition[];
   configOptions: SessionConfigOption[] | null | undefined;
@@ -1068,6 +1070,7 @@ export class ACPAgentClient implements AgentClient {
         extensionCommandsParser: this.extensionCommandsParser,
         waitForInitialCommands: this.waitForInitialCommands,
         initialCommandsWaitTimeoutMs: this.initialCommandsWaitTimeoutMs,
+        terminateProcess: this.terminateProcess,
       },
     );
     await session.initializeNewSession();
@@ -1130,6 +1133,7 @@ export class ACPAgentClient implements AgentClient {
       extensionCommandsParser: this.extensionCommandsParser,
       waitForInitialCommands: this.waitForInitialCommands,
       initialCommandsWaitTimeoutMs: this.initialCommandsWaitTimeoutMs,
+      terminateProcess: this.terminateProcess,
     });
     await session.initializeResumedSession();
     return session;
@@ -1184,11 +1188,17 @@ export class ACPAgentClient implements AgentClient {
         ),
       );
       probe = initializedProbe;
-      probeSessionPromise = this.runACPRequest(() =>
-        initializedProbe.connection.newSession({
-          cwd,
-          mcpServers: [],
-        }),
+      probeSessionPromise = this.runACPRequest(
+        () =>
+          initializedProbe.connection.newSession({
+            cwd,
+            mcpServers: [],
+          }),
+        {
+          connection: initializedProbe.connection,
+          child: initializedProbe.child,
+          label: "session/new",
+        },
       );
       const response = await runProviderRefreshActivity(context, "session/new", () =>
         raceProviderRefreshAbort(context?.signal, probeSessionPromise!),
@@ -1209,7 +1219,12 @@ export class ACPAgentClient implements AgentClient {
                 sessionId: response.sessionId,
                 models: derivedModels,
                 configOptions: transformed.configOptions,
-                runRequest: (request) => this.runACPRequest(request),
+                runRequest: (request) =>
+                  this.runACPRequest(request, {
+                    connection: initializedProbe.connection,
+                    child: initializedProbe.child,
+                    label: "catalog",
+                  }),
                 transformConfigOptions: (configOptions) =>
                   this.configOptionsTransformer
                     ? this.configOptionsTransformer(configOptions)
@@ -1242,14 +1257,16 @@ export class ACPAgentClient implements AgentClient {
     }
 
     this.assertProvider(config);
-    const probe = await this.spawnProcess(PROBE_ENV);
+    const probe = await this.spawnProcess(PROBE_ENV, { initializeTimeoutMs: 30_000 });
     let probeSessionId: string | null = null;
     try {
-      const response = await this.runACPRequest(() =>
-        probe.connection.newSession({
-          cwd: config.cwd,
-          mcpServers: [],
-        }),
+      const response = await this.runACPRequest(
+        () =>
+          probe.connection.newSession({
+            cwd: config.cwd,
+            mcpServers: [],
+          }),
+        { connection: probe.connection, child: probe.child, label: "listFeatures/newSession" },
       );
       probeSessionId = response.sessionId;
       const transformed = this.transformSessionResponse(response);
@@ -1268,6 +1285,7 @@ export class ACPAgentClient implements AgentClient {
     const history = new ACPImportHistoryCollector();
     const probe = await this.spawnProcess(PROBE_ENV, {
       client: this.buildProbeClient((params) => history.accept(params)),
+      initializeTimeoutMs: 30_000,
     });
     try {
       if (!probe.initialize.agentCapabilities?.sessionCapabilities?.list) {
@@ -1282,8 +1300,9 @@ export class ACPAgentClient implements AgentClient {
       let scanned = 0;
       let cursor: string | null | undefined;
       for (;;) {
-        const page: ListSessionsResponse = await this.runACPRequest(() =>
-          probe.connection.listSessions(acpSessionListRequest(cursor, options?.cwd)),
+        const page: ListSessionsResponse = await this.runACPRequest(
+          () => probe.connection.listSessions(acpSessionListRequest(cursor, options?.cwd)),
+          { connection: probe.connection, child: probe.child, label: "listSessions" },
         );
         for (const session of page.sessions) {
           if (scanned >= scanLimit || sessions.length >= resultLimit) break;
@@ -1576,11 +1595,43 @@ export class ACPAgentClient implements AgentClient {
     }
   }
 
-  protected async runACPRequest<T>(request: () => Promise<T>): Promise<T> {
+  protected async runACPRequest<T>(
+    request: () => Promise<T>,
+    options?: {
+      connection?: ClientSideConnection | null;
+      child?: ChildProcess | null;
+      timeoutMs?: number;
+      label?: string;
+    },
+  ): Promise<T> {
+    const connection = options?.connection;
+    const child = options?.child ?? null;
+    const timeoutMs = options?.timeoutMs ?? 30_000;
+    if (connection?.signal.aborted) {
+      throw new Error(describeACPDisconnect(child));
+    }
+    let onAbort: (() => void) | null = null;
+    const abortRace = connection
+      ? new Promise<never>((_resolve, reject) => {
+          onAbort = () => reject(new Error(describeACPDisconnect(child)));
+          connection.signal.addEventListener("abort", onAbort, { once: true });
+        })
+      : null;
     try {
-      return await request();
+      const call = request();
+      void call.catch(() => undefined);
+      const raced = abortRace ? Promise.race([call, abortRace]) : call;
+      return await withTimeout(
+        raced,
+        timeoutMs,
+        `${this.provider} ACP ${options?.label ?? "request"} timed out after ${timeoutMs}ms`,
+      );
     } catch (error) {
       throw toACPRequestError(error);
+    } finally {
+      if (connection && onAbort) {
+        connection.signal.removeEventListener("abort", onAbort);
+      }
     }
   }
 
@@ -1974,15 +2025,7 @@ export class ACPAgentSession implements AgentSession, ACPClient {
   private async releaseHistoryRuntime(): Promise<void> {
     const child = this.child;
     if (child) {
-      const result = await this.terminateProcess(child, {
-        gracefulTimeoutMs: 2_000,
-        forceTimeoutMs: 2_000,
-      });
-      if (result === "kill-timeout") {
-        // Keep the child registered so close() can retry the shutdown.
-        this.logger.warn("ACP history resume could not release the provider process");
-        return;
-      }
+      await terminateChildProcess(child, 2_000, this.terminateProcess);
     }
     this.historyRuntimeReleased = true;
     this.connection = null;
@@ -2025,6 +2068,9 @@ export class ACPAgentSession implements AgentSession, ACPClient {
   ): Promise<{ turnId: string }> {
     if (this.closed) {
       throw new Error(`${this.provider} session is closed`);
+    }
+    if ((!this.connection || this.connection.signal.aborted) && this.sessionId) {
+      await this.respawnAfterIdleDisconnect();
     }
     if (!this.connection || !this.sessionId) {
       throw new Error(`${this.provider} session is not initialized`);
@@ -2705,7 +2751,7 @@ export class ACPAgentSession implements AgentSession, ACPClient {
     this.terminalEntries.clear();
 
     if (this.child) {
-      await this.terminateProcess(this.child, { gracefulTimeoutMs: 2_000, forceTimeoutMs: 2_000 });
+      await terminateChildProcess(this.child, 2_000, this.terminateProcess);
     }
 
     this.subscribers.clear();
@@ -3007,8 +3053,17 @@ export class ACPAgentSession implements AgentSession, ACPClient {
     assertChildWithPipes(child);
 
     const stderrChunks: string[] = [];
+    let stderrBytes = 0;
+    const STDERR_CAP = 8_192;
+    this.stderrChunks = stderrChunks;
     child.stderr.on("data", (chunk: Buffer | string) => {
-      stderrChunks.push(chunk.toString());
+      const text = chunk.toString();
+      stderrChunks.push(text);
+      stderrBytes += text.length;
+      while (stderrBytes > STDERR_CAP && stderrChunks.length > 1) {
+        const removed = stderrChunks.shift() ?? "";
+        stderrBytes -= removed.length;
+      }
     });
     const processError = rejectOnProcessFailure(child, stderrChunks);
     child.once("exit", (code, signal) => {
@@ -3025,6 +3080,11 @@ export class ACPAgentSession implements AgentSession, ACPClient {
           turnId: this.activeForegroundTurnId,
         });
       }
+      // Drop dead handles so subsequent turns transparently respawn instead of staying wedged.
+      if (this.child === child) {
+        this.child = null;
+        this.connection = null;
+      }
     });
 
     const stream = createLoggedNdJsonStream(
@@ -3037,28 +3097,114 @@ export class ACPAgentSession implements AgentSession, ACPClient {
     // close the process even when the ACP handshake itself rejects.
     this.child = child;
     this.connection = connection;
-    const initialize = await this.runACPRequest(() =>
-      Promise.race([
-        connection.initialize({
-          protocolVersion: PROTOCOL_VERSION,
-          clientCapabilities: buildACPClientCapabilities(
-            this.clientCapabilityMeta,
-            this.clientCapabilities,
-          ),
-          clientInfo: { name: "Pimi", version: "dev" },
-        }),
-        processError,
-      ]),
+    const initialize = await this.runACPRequest(
+      () =>
+        Promise.race([
+          connection.initialize({
+            protocolVersion: PROTOCOL_VERSION,
+            clientCapabilities: buildACPClientCapabilities(
+              this.clientCapabilityMeta,
+              this.clientCapabilities,
+            ),
+            clientInfo: { name: "Pimi", version: "dev" },
+          }),
+          processError,
+        ]),
+      { timeoutMs: 30_000, label: "initialize" },
     );
 
     return { child, connection, initialize };
   }
 
-  private async runACPRequest<T>(request: () => Promise<T>): Promise<T> {
+  private stderrChunks: string[] = [];
+  private respawnPromise: Promise<void> | null = null;
+
+  private async respawnAfterIdleDisconnect(): Promise<void> {
+    if (this.respawnPromise) {
+      return this.respawnPromise;
+    }
+    const run = this.performRespawnAfterIdleDisconnect().finally(() => {
+      if (this.respawnPromise === run) {
+        this.respawnPromise = null;
+      }
+    });
+    this.respawnPromise = run;
+    return run;
+  }
+
+  private async performRespawnAfterIdleDisconnect(): Promise<void> {
+    const sessionId = this.sessionId;
+    if (!sessionId || this.closed) return;
+    if (this.child) {
+      await terminateChildProcess(this.child, 2_000, this.terminateProcess).catch(() => undefined);
+      this.child = null;
+      this.connection = null;
+    }
+    const spawned = await this.spawnProcess();
+    this.child = spawned.child;
+    this.connection = spawned.connection;
+    this.agentCapabilities = spawned.initialize.agentCapabilities ?? null;
+    const sessionCapabilities = this.agentCapabilities?.sessionCapabilities;
+    if (this.agentCapabilities?.loadSession) {
+      const response = await this.runACPRequest(
+        () =>
+          this.connection!.loadSession({
+            sessionId,
+            cwd: this.config.cwd,
+            mcpServers: this.acpMcpServers(),
+          }),
+        { timeoutMs: 45_000, label: "loadSession" },
+      );
+      this.applySessionState(response);
+    } else if (sessionCapabilities?.resume) {
+      const response = await this.runACPRequest(
+        () =>
+          this.connection!.unstable_resumeSession({
+            sessionId,
+            cwd: this.config.cwd,
+            mcpServers: this.acpMcpServers(),
+          }),
+        { timeoutMs: 45_000, label: "resumeSession" },
+      );
+      this.applySessionState(response);
+    } else {
+      throw new Error(`${this.provider} session disconnected and does not support resume`);
+    }
+    await this.applyConfiguredOverrides();
+  }
+
+  private async runACPRequest<T>(
+    request: () => Promise<T>,
+    options?: { timeoutMs?: number; label?: string },
+  ): Promise<T> {
+    const connection = this.connection;
+    const child = this.child;
+    const timeoutMs = options?.timeoutMs ?? 30_000;
+    if (connection?.signal.aborted) {
+      throw new Error(describeACPDisconnect(child));
+    }
+    let onAbort: (() => void) | null = null;
+    const abortRace = connection
+      ? new Promise<never>((_resolve, reject) => {
+          onAbort = () => reject(new Error(describeACPDisconnect(child)));
+          connection.signal.addEventListener("abort", onAbort, { once: true });
+        })
+      : null;
     try {
-      return await request();
+      const call = request();
+      void call.catch(() => undefined);
+      const raced = abortRace ? Promise.race([call, abortRace]) : call;
+      return await withTimeout(
+        raced,
+        timeoutMs,
+        `${this.provider} ACP ${options?.label ?? "request"} timed out after ${timeoutMs}ms`,
+      );
     } catch (error) {
       throw toACPRequestError(error);
+    } finally {
+      if (connection && onAbort) {
+        connection.signal.removeEventListener("abort", onAbort);
+      }
     }
   }
 
@@ -3680,6 +3826,10 @@ export class ACPAgentSession implements AgentSession, ACPClient {
     }
     if (this.child?.signalCode) {
       parts.push(`signal=${this.child.signalCode}`);
+    }
+    const stderr = this.stderrChunks.join("").trim();
+    if (stderr) {
+      parts.push(`stderr=${stderr.slice(-1000)}`);
     }
     return parts.length > 0 ? parts.join(" | ") : undefined;
   }

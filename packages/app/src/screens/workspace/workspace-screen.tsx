@@ -1409,6 +1409,7 @@ function WorkspaceScreenContent({
   );
   const openInSidePane = useSettings((settings) => settings.openInSidePane);
   const pullRequestOpenLocation = useSettings((settings) => settings.pullRequestOpenLocation);
+  const isResearchMode = useSettings((settings) => settings.workspaceMode === "research");
   const selectWorkspaceTabInPane = useWorkspaceLayoutStore((state) => state.selectTabInPane);
   const closeWorkspaceTab = useWorkspaceLayoutStore((state) => state.closeTab);
   const sheets = useWorkspaceLayoutStore((state) =>
@@ -2546,6 +2547,7 @@ function WorkspaceScreenContent({
           handleCreateDraftTab();
           return true;
         case "workspace.terminal.new":
+          if (isResearchMode) return true;
           handleCreateTerminal();
           return true;
         case "workspace.browser.new":
@@ -2593,6 +2595,7 @@ function WorkspaceScreenContent({
       handleCreateBrowserTab,
       handleCreateNewTab,
       handleCreateTerminal,
+      isResearchMode,
       focusedPaneTabState.pane?.id,
       navigateToTabId,
       tabs,
@@ -2610,7 +2613,7 @@ function WorkspaceScreenContent({
           handleCreateBrowserTab({ paneId });
           return true;
         case "workspace.tab.target.changes":
-          if (persistenceKey && isGitCheckout) {
+          if (!isResearchMode && persistenceKey && isGitCheckout) {
             openExplorerSidebarView({
               isCompact: isMobile,
               workspaceKey: persistenceKey,
@@ -2619,7 +2622,7 @@ function WorkspaceScreenContent({
           }
           return true;
         case "workspace.tab.target.files":
-          if (persistenceKey) {
+          if (!isResearchMode && persistenceKey) {
             openExplorerSidebarView({
               isCompact: isMobile,
               workspaceKey: persistenceKey,
@@ -2637,6 +2640,7 @@ function WorkspaceScreenContent({
       handleCreateDraftTab,
       isGitCheckout,
       isMobile,
+      isResearchMode,
       persistenceKey,
     ],
   );
@@ -2644,7 +2648,7 @@ function WorkspaceScreenContent({
   const handleWorkspaceSidebarAction = useCallback(
     (action: KeyboardActionDefinition): boolean => {
       if (action.id === "sidebar.toggle.right") {
-        handleToggleExplorerSidebar();
+        if (!isResearchMode) handleToggleExplorerSidebar();
         return true;
       }
       if (action.id !== "sidebar.toggle.both") {
@@ -2655,17 +2659,19 @@ function WorkspaceScreenContent({
       const panel = usePanelStore.getState();
       toggleDesktopSidebarsWithCheckoutIntent({
         isAgentListOpen: selectIsAgentListOpen(panel, { isCompact: isMobile }),
-        isExplorerOpen: isExplorerSidebarOpen({
-          isCompact: isMobile,
-          workspaceKey: persistenceKey,
-        }),
+        isExplorerOpen: isResearchMode
+          ? false
+          : isExplorerSidebarOpen({
+              isCompact: isMobile,
+              workspaceKey: persistenceKey,
+            }),
         openAgentList: () => panel.openAgentListForLayout({ isCompact: isMobile }),
         closeAgentList: () => panel.closeAgentListForLayout({ isCompact: isMobile }),
-        toggleExplorer: handleToggleExplorerSidebar,
+        toggleExplorer: isResearchMode ? () => {} : handleToggleExplorerSidebar,
       });
       return true;
     },
-    [handleToggleExplorerSidebar, isMobile, persistenceKey],
+    [handleToggleExplorerSidebar, isMobile, isResearchMode, persistenceKey],
   );
 
   const handleWorkspacePaneAction = useCallback(
@@ -3209,7 +3215,7 @@ function WorkspaceScreenContent({
     () => (
       <View style={styles.headerRight}>
         <PluginHeaderButtons serverId={normalizedServerId} workspaceId={normalizedWorkspaceId} />
-        {workspaceDescriptor && workspaceDescriptor.scripts.length > 0 ? (
+        {!isResearchMode && workspaceDescriptor && workspaceDescriptor.scripts.length > 0 ? (
           <WorkspaceScriptsButton
             actions={scriptActions}
             scripts={workspaceDescriptor.scripts}
@@ -3219,12 +3225,13 @@ function WorkspaceScreenContent({
             hideLabels
           />
         ) : null}
-        {workspaceDirectory ? (
+        {!isResearchMode && workspaceDirectory ? (
           <WorkspaceActions serverId={normalizedServerId} cwd={workspaceDirectory} />
         ) : null}
       </View>
     ),
     [
+      isResearchMode,
       workspaceDescriptor,
       normalizedServerId,
       normalizedWorkspaceId,
@@ -3238,7 +3245,7 @@ function WorkspaceScreenContent({
   // Sits after the Agent/IDE/Attack switcher, at the edge the Explorer opens from.
   const headerExplorerToggle = useMemo(
     () =>
-      workspaceDirectory && !workspaceActionsInBar ? (
+      !isResearchMode && workspaceDirectory && !workspaceActionsInBar ? (
         <WorkspaceHeaderExplorerToggle
           owner={explorerToggleOwner}
           onPress={handleToggleExplorerSidebar}
@@ -3249,6 +3256,7 @@ function WorkspaceScreenContent({
         />
       ) : null,
     [
+      isResearchMode,
       workspaceDirectory,
       workspaceActionsInBar,
       explorerToggleOwner,
@@ -3378,12 +3386,13 @@ function WorkspaceScreenContent({
   const compactHeaderScripts = useMemo(
     () => ({
       actions: scriptActions,
-      scripts: workspaceScripts,
+      scripts: isResearchMode ? [] : workspaceScripts,
       liveTerminalIds,
       onViewTerminal: handleViewScriptTerminal,
       onOpenUrlInBrowserTab: handleOpenUrlInNewBrowserTab,
     }),
     [
+      isResearchMode,
       workspaceScripts,
       liveTerminalIds,
       scriptActions,
@@ -3469,7 +3478,7 @@ function WorkspaceScreenContent({
             normalizedServerId={normalizedServerId}
             normalizedWorkspaceId={normalizedWorkspaceId}
             scripts={compactHeaderScripts}
-            currentBranchName={currentBranchName}
+            currentBranchName={isResearchMode ? null : currentBranchName}
             showWorkspaceSetup={showWorkspaceSetup}
             showCreateBrowserTab={showCreateBrowserTab}
             createTerminalDisabled={createTerminalDisabled}
@@ -3509,6 +3518,7 @@ function WorkspaceScreenContent({
       handleOpenSetupTab,
       handleToggleExplorerSidebar,
       isMobile,
+      isResearchMode,
       isRouteFocused,
       isWorkspaceHeaderLoading,
       normalizedServerId,
@@ -3711,7 +3721,9 @@ function WorkspaceScreenContent({
     }
   }, []);
   const sharedExplorer = useMemo(() => {
-    if (!workspaceLayout || !explorerSidebarPaneId || !persistenceKey) return null;
+    if (isResearchMode || !workspaceLayout || !explorerSidebarPaneId || !persistenceKey) {
+      return null;
+    }
     const explorerPane = findPaneById(workspaceLayout.root, explorerSidebarPaneId);
     if (!explorerPane) return null;
     const dock = (
@@ -3786,6 +3798,7 @@ function WorkspaceScreenContent({
     workspaceViewportWidth,
     desktopFocusModeEnabled,
     editorMode,
+    isResearchMode,
   ]);
 
   const { revealDirectory } = useFileExplorerActions({

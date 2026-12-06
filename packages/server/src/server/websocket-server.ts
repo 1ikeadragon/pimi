@@ -1837,6 +1837,7 @@ export class VoiceAssistantWebSocketServer {
     connection.session.setRouted(message.routed === true);
     this.assignHostSource(connection, message, pluginId);
     this.sessions.set(ws, connection);
+    this.applicationSocketLease.claim(ws);
     if (connection.lifecycle === "reconnectable") {
       this.externalSessionsByKey.set(clientId, connection);
     }
@@ -2000,6 +2001,7 @@ export class VoiceAssistantWebSocketServer {
     existing.session.registerClientSource(ws);
     existing.sockets.add(ws);
     this.sessions.set(ws, existing);
+    this.applicationSocketLease.claim(ws);
     pending.identity.sessionId = existing.session.getSessionId();
     this.sendHelloResponse(ws, existing.session, message);
     pending.connectionLogger.info(

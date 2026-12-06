@@ -1,6 +1,6 @@
 // Pimi. PolyForm-Noncommercial-1.0.0.
 import type { RequestHandler } from "express";
-import { PIMI_SPACE_IMAGE_BYTES } from "@pimi/protocol/pimi-task";
+import { PIMI_SPACE_IMAGE_BYTES, PIMI_SPACE_PDF_BYTES } from "@pimi/protocol/pimi-task";
 import { z } from "zod";
 import {
   SpaceImageType,
@@ -9,7 +9,9 @@ import {
   SpaceNote,
   SpacePlacement,
   SpacePoint,
+  SpaceReadingStatus,
   SpaceSearchQuery,
+  SpaceTag,
   type PimiSpaces,
 } from "./pimi-spaces.js";
 import { SpacesReferences } from "./pimi-spaces-reference.js";
@@ -35,6 +37,15 @@ function decodePastedImage(data: string, mime: z.infer<typeof SpaceImageType>): 
   return bytes;
 }
 
+function decodeUploadedPdf(data: string): Buffer {
+  const bytes = Buffer.from(data, "base64");
+  const headerSlice = bytes.subarray(0, 1024).toString("latin1");
+  if (bytes.length === 0 || bytes.length > PIMI_SPACE_PDF_BYTES || !headerSlice.includes("%PDF-")) {
+    throw new SpaceInputError("Upload a valid PDF file up to 24 MB.");
+  }
+  return bytes;
+}
+
 function decodeDrawing(drawing: string, png: string) {
   const parsed = parseDrawing(drawing);
   if ("error" in parsed) throw new SpaceInputError(parsed.error);
@@ -51,6 +62,7 @@ function decodeDrawing(drawing: string, png: string) {
 
 const DrawingJson = z.string().max(DRAWING_JSON_CHARS);
 const DrawingPng = z.string().max(4 * Math.ceil(DRAWING_PNG_BYTES / 3));
+const PdfBase64 = z.string().max(4 * Math.ceil(PIMI_SPACE_PDF_BYTES / 3) + 16);
 
 const input = z.discriminatedUnion("action", [
   z.strictObject({
@@ -68,6 +80,30 @@ const input = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("edit-note"), id: SpaceItemId, text: SpaceNote }),
   z.strictObject({ action: z.literal("remove"), id: SpaceItemId }),
   z.strictObject({ action: z.literal("image"), id: SpaceItemId }),
+  z.strictObject({ action: z.literal("pdf"), id: SpaceItemId }),
+  z.strictObject({ action: z.literal("paper-text"), id: SpaceItemId }),
+  z.strictObject({
+    action: z.literal("add-pdf"),
+    filename: z.string().trim().min(1).max(300),
+    data: PdfBase64,
+    at: SpacePoint.optional(),
+  }),
+  z.strictObject({
+    action: z.literal("update-meta"),
+    id: SpaceItemId,
+    title: z.string().max(300).optional(),
+    tags: z.array(SpaceTag).max(20).optional(),
+    readingStatus: SpaceReadingStatus.nullable().optional(),
+    note: z.string().max(65536).optional(),
+  }),
+  z.strictObject({
+    action: z.literal("auto-tag"),
+    id: SpaceItemId.optional(),
+  }),
+  z.strictObject({
+    action: z.literal("set-settings"),
+    autoTag: z.boolean(),
+  }),
   z.strictObject({
     action: z.literal("add-drawing"),
     drawing: DrawingJson,
@@ -79,7 +115,7 @@ const input = z.discriminatedUnion("action", [
     positions: z
       .array(z.strictObject({ id: SpaceItemId, at: SpacePlacement }))
       .min(1)
-      .max(200),
+      .max(1000),
   }),
   z.strictObject({
     action: z.literal("edit-drawing"),
@@ -98,7 +134,9 @@ const input = z.discriminatedUnion("action", [
 
 type SpacesInput = z.infer<typeof input>;
 type Action<Name extends SpacesInput["action"]> = Extract<SpacesInput, { action: Name }>;
-type ReadInput = Action<"list" | "search" | "preview-link" | "find-reference" | "image">;
+type ReadInput = Action<
+  "list" | "search" | "preview-link" | "find-reference" | "image" | "pdf" | "paper-text"
+>;
 type WriteInput = Exclude<SpacesInput, ReadInput>;
 
 interface SpacesContext {
@@ -107,7 +145,15 @@ interface SpacesContext {
 }
 
 function isRead(body: SpacesInput): body is ReadInput {
-  return ["list", "search", "preview-link", "find-reference", "image"].includes(body.action);
+  return [
+    "list",
+    "search",
+    "preview-link",
+    "find-reference",
+    "image",
+    "pdf",
+    "paper-text",
+  ].includes(body.action);
 }
 
 async function read({ spaces, references }: SpacesContext, body: ReadInput): Promise<object> {
@@ -117,7 +163,8 @@ async function read({ spaces, references }: SpacesContext, body: ReadInput): Pro
       if (body.sinceRevision !== undefined && body.sinceRevision === revision) {
         return { unchanged: true, revision };
       }
-      return { items: await spaces.list(), revision: spaces.currentRevision };
+      const [items, settings] = await Promise.all([spaces.list(), spaces.getSettings()]);
+      return { items, settings, revision: spaces.currentRevision };
     }
     case "search": {
       const result = await spaces.search(body.query);
@@ -145,6 +192,16 @@ async function read({ spaces, references }: SpacesContext, body: ReadInput): Pro
         throw new SpaceInputError("This image no longer exists.", 404);
       return { mime: item.mime, data: item.data };
     }
+    case "pdf": {
+      const pdf = await spaces.readPdfBytes(body.id);
+      if (!pdf) throw new SpaceInputError("This PDF no longer exists.", 404);
+      return { filename: pdf.filename, data: pdf.data.toString("base64") };
+    }
+    case "paper-text": {
+      const paper = await spaces.readPaperText(body.id);
+      if (!paper) throw new SpaceInputError("Readable text is unavailable for this item.", 404);
+      return { paper };
+    }
   }
 }
 
@@ -154,6 +211,24 @@ async function write(spaces: PimiSpaces, body: WriteInput): Promise<object> {
       return { item: await spaces.addNote(body.text, body.at) };
     case "edit-note":
       return { item: await spaces.editNote(body.id, body.text) };
+    case "add-pdf":
+      return {
+        item: await spaces.addPdf(decodeUploadedPdf(body.data), body.filename, body.at),
+      };
+    case "update-meta":
+      return {
+        item: await spaces.updateMeta(body.id, {
+          title: body.title,
+          tags: body.tags,
+          readingStatus: body.readingStatus,
+          note: body.note,
+        }),
+      };
+    case "auto-tag":
+      if (body.id) return { item: await spaces.autoTagCard(body.id) };
+      return await spaces.autoTagAll();
+    case "set-settings":
+      return { settings: await spaces.setSettings({ autoTag: body.autoTag }) };
     case "layout":
       await spaces.place(body.positions);
       return { placed: true };
@@ -186,7 +261,7 @@ export function createPimiSpacesHandler(
     if (!parsed.success) {
       res
         .status(400)
-        .json({ error: "Enter a note, draw something, or paste an image up to 4 MB." });
+        .json({ error: "Enter a note, draw something, upload a PDF, or paste an image." });
       return;
     }
     const body = parsed.data;

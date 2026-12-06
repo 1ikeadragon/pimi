@@ -67,6 +67,7 @@ export const AgentTracks = memo(function AgentTracks({
   );
   const isCompact = useIsCompactFormFactor();
   const openInSidePane = useSettings((settings) => settings.openInSidePane);
+  const isResearchMode = useSettings((settings) => settings.workspaceMode === "research");
   const workspaceKey = buildWorkspaceTabPersistenceKey({ serverId, workspaceId });
   const archiveSubagent = useArchiveSubagent();
   const detachSubagent = useDetachSubagent();
@@ -157,13 +158,15 @@ export const AgentTracks = memo(function AgentTracks({
         agentId={agentId}
         compact={isCompact}
       />
-      <WorkspaceDiffStatPill
-        serverId={serverId}
-        workspaceId={workspaceId}
-        onPress={handleOpenChanges}
-        pimiReview={pimiReview}
-        isWorkspaceFocused={isWorkspaceFocused}
-      />
+      {!isResearchMode ? (
+        <WorkspaceDiffStatPill
+          serverId={serverId}
+          workspaceId={workspaceId}
+          onPress={handleOpenChanges}
+          pimiReview={pimiReview}
+          isWorkspaceFocused={isWorkspaceFocused}
+        />
+      ) : null}
     </ComposerTrackBar>
   );
 });

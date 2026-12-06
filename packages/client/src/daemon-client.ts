@@ -1939,6 +1939,7 @@ export class DaemonClient {
           });
         }),
         transport.onError((event) => {
+          if (this.transport !== transport) return;
           this.traceInstant("pimi.connection.error");
           this.resetConnectTimeout();
           const reason = describeTransportError(event);
@@ -1952,10 +1953,12 @@ export class DaemonClient {
               this.pendingGenericTransportErrorTimeout = setTimeout(() => {
                 this.pendingGenericTransportErrorTimeout = null;
                 if (
-                  this.connectionState.status === "connected" ||
-                  this.connectionState.status === "connecting"
+                  this.transport === transport &&
+                  (this.connectionState.status === "connected" ||
+                    this.connectionState.status === "connecting")
                 ) {
                   this.lastErrorValue = reason;
+                  this.disposeTransport();
                   this.scheduleReconnect({
                     reason,
                     failure: event instanceof Error ? event : undefined,
@@ -1973,6 +1976,9 @@ export class DaemonClient {
             this.pendingGenericTransportErrorTimeout = null;
           }
           this.lastErrorValue = reason;
+          // Dispose the broken transport before scheduling reconnect so a trailing onClose from
+          // the same socket (common on Android OkHttp) never double-increments reconnect backoff.
+          this.disposeTransport();
           this.scheduleReconnect({
             reason,
             failure: event instanceof Error ? event : undefined,
@@ -2062,7 +2068,7 @@ export class DaemonClient {
     );
   }
 
-  ensureConnected(options?: { verify?: boolean }): void {
+  ensureConnected(options?: { verify?: boolean; fastVerify?: boolean }): void {
     if (this.connectionState.status === "disposed") {
       return;
     }
@@ -2070,10 +2076,25 @@ export class DaemonClient {
       this.shouldReconnect = true;
     }
     if (this.connectionState.status === "connected") {
-      if (options?.verify) this.tickLivenessHeartbeat();
+      if (options?.fastVerify) {
+        this.reconnectAttempt = 0;
+        this.fastVerifyLiveness();
+      } else if (options?.verify) {
+        this.tickLivenessHeartbeat();
+      }
       return;
     }
-    if (this.connectionState.status === "connecting") return;
+    if (this.connectionState.status === "connecting") {
+      if (options?.fastVerify) {
+        // A network bounce (e.g. phone Wi-Fi disconnect/reconnect) can leave a TCP SYN wedged on
+        // the dead interface. Tear down the stalled socket and reconnect immediately.
+        this.reconnectAttempt = 0;
+        this.disposeTransport();
+        this.attemptConnect();
+      }
+      return;
+    }
+    this.reconnectAttempt = 0;
     if (this.connectPromise) {
       this.attemptConnect();
       return;
@@ -2081,6 +2102,32 @@ export class DaemonClient {
     void this.connect().catch((error: unknown) =>
       this.logger.debug({ err: error }, "Connection attempt ended"),
     );
+  }
+
+  private fastVerifyLiveness(): void {
+    this.stopLivenessHeartbeat();
+    const transport = this.transport;
+    void this.runFastLivenessCheck(transport);
+  }
+
+  private async runFastLivenessCheck(transport: DaemonTransport | null): Promise<void> {
+    try {
+      const alive = await this.livenessPing({ timeoutMs: 4_000 });
+      if (this.transport !== transport) return;
+      if (!alive) {
+        this.reconnectAttempt = 0;
+        this.disposeTransport();
+        this.scheduleReconnect({
+          reason: "Connection stalled after network change",
+          event: "LIVENESS_TIMEOUT",
+          reasonCode: "liveness_timeout",
+        });
+        return;
+      }
+      this.scheduleNextLivenessHeartbeat();
+    } catch {
+      if (this.transport === transport) this.scheduleNextLivenessHeartbeat();
+    }
   }
 
   private recordTransportActivity(): void {

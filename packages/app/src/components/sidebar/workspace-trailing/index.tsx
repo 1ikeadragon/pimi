@@ -18,8 +18,11 @@ export type { SidebarWorkspaceTrailing };
  */
 export function useSidebarWorkspaceTrailing(): SidebarWorkspaceTrailing {
   const {
-    settings: { sidebarWorkspaceTrailing },
+    settings: { sidebarWorkspaceTrailing, workspaceMode },
   } = useAppSettings();
+  if (workspaceMode === "research" && sidebarWorkspaceTrailing === "diff") {
+    return "timestamp";
+  }
   return sidebarWorkspaceTrailing;
 }
 

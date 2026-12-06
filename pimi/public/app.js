@@ -135,6 +135,8 @@ if (window.pimiWorkspace) {
     document.documentElement.dataset.appearance = mode;
   });
 } else {
+  $("show-memory").hidden = false;
+  $("show-spaces").hidden = false;
   $("open-settings").hidden = false;
   $("open-settings").addEventListener("click", () => {
     $("settings-dialog").showModal();

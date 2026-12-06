@@ -560,6 +560,7 @@ async function createWorkspaceSurface(options: PimiWindowOptions): Promise<Works
       nodeIntegrationInSubFrames: false,
       contextIsolation: true,
       sandbox: true,
+      plugins: true,
     },
   });
   view.setBackgroundColor(workspaceViewBackground(getPimiAppearance()));

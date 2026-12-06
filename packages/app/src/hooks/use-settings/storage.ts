@@ -34,6 +34,7 @@ export { APP_SETTINGS_KEY } from "./keys";
 export const APP_SETTINGS_QUERY_KEY = ["app-settings"];
 
 export type SendShortcut = "enter" | "mod-enter";
+export type WorkspaceMode = "development" | "research";
 
 export type SendBehavior = ActiveTurnBehavior | "queue";
 export type ReleaseChannel = "stable" | "beta";
@@ -92,6 +93,7 @@ export const MIN_CONTENT_MAX_WIDTH = 600;
 export const MAX_CONTENT_MAX_WIDTH = 4000;
 
 export interface AppSettings {
+  workspaceMode: WorkspaceMode;
   theme: ThemePreference;
   /** Which contributed theme `theme: "plugin"` selects. */
   pluginThemeId: string | null;
@@ -171,6 +173,7 @@ export interface Settings extends AppSettings {
 }
 
 export const DEFAULT_CLIENT_SETTINGS: AppSettings = {
+  workspaceMode: "development",
   theme: DEFAULT_THEME_PREFERENCE,
   pluginThemeId: null,
   skin: "theme",
@@ -247,6 +250,7 @@ const DEFAULT_STORED_APP_SETTINGS = {
 
 const StoredAppSettingsSchema = z
   .looseObject({
+    workspaceMode: z.enum(["development", "research"]).catch("development"),
     theme: ThemePreferenceSchema.catch(DEFAULT_THEME_PREFERENCE),
     pluginThemeId: z.string().nullable().catch(null),
     skin: z.enum(["theme", ...SKIN_IDS]).catch("theme"),
