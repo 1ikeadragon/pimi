@@ -2,6 +2,20 @@
 
 [Upstream release history and contributor credits](https://github.com/1ikeadragon/pimi/blob/9eb9f9e9fe879845e4c398b066ef03a60ecc74d9/CHANGELOG.md#0153---2026-11-06)
 
+## 0.17.100 - 2026-12-07
+
+- Add **Paper Highlights & Ask Agent** inside the Spaces Paper Reader:
+  - Render a selectable PDF.js `TextLayer` over every Original PDF page and match saved highlights in `Reader` mode (`<mark class="pr-hl-mark">`).
+  - Show a floating selection bar above any highlighted passage with **4 highlight colors** (yellow, rose, mint, sky), **Ask Agent**, **Note**, and **Copy**.
+  - Persist highlights in Spaces item metadata (`highlights`), index highlighted quotes in Spaces search, and list all highlights inside the **Notes** drawer with one-click jump-to-page, `Ask`, and delete controls.
+  - Wire **Ask Agent** (from a text selection, a saved highlight card, or the topbar `Ask` button) over Electron desktop IPC (`pimi:workspace:ask-agent`) to dismiss the Spaces overlay, bring Pimi chat into focus, and pre-fill the active chat composer with the paper title, `space:<id>`, page number, and quoted passage.
+- Fix **Paper Reader buttons** becoming unresponsive after clicking `Focus`, `Reader`, or `Status` inside the full-viewport reader:
+  - Move the Focus spotlight cursor tracking in `PdfCanvasViewer` to a direct DOM CSS variable ref (`--focus-y`) instead of React state so pointer movement no longer triggers 120Hz re-renders that starve clicks.
+  - Replace Radix `Tabs`, `Select`, and `Tooltip` primitives inside the modal `<dialog>` with direct click controls and local responsive state in `PaperReaderApp`.
+- Fix **Spaces Canvas `Space` + drag panning** and double-click cursor flicker:
+  - Handle `Space` `keydown`/`keyup` in the capture phase (blurring previously focused toolbar/card buttons) and route capture-phase `pointerdown` panning so holding `Space` + left-click drags smoothly from anywhere on the canvas.
+  - Raise the card drag threshold (`6px`), skip drag/marquee gestures on `event.detail >= 2`, and clear drag cursor classes on `dblclick`.
+
 ## 0.17.99 - 2026-12-07
 
 - Add native **LaTeX & KaTeX math rendering** across chat messages, Markdown file previews (`FileMarkdownPreview`), plans, review threads, and all Markdown surfaces:

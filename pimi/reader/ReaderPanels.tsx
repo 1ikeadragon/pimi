@@ -1,8 +1,5 @@
 // Pimi. PolyForm-Noncommercial-1.0.0.
-import React, { useCallback } from "react";
-import * as Select from "@radix-ui/react-select";
-import * as Tabs from "@radix-ui/react-tabs";
-import * as Tooltip from "@radix-ui/react-tooltip";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowLeft,
@@ -21,7 +18,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import type { TocEntry } from "./PdfCanvasViewer.js";
+import type { PaperHighlight, TocEntry } from "./PdfCanvasViewer.js";
 import type { ReaderMode, SpaceCardItem } from "./PaperReaderApp.js";
 
 export const STATUS_OPTIONS = [
@@ -46,6 +43,7 @@ interface ModeTabItemProps {
   value: ReaderMode;
   label: string;
   active: boolean;
+  onSelect: (mode: ReaderMode) => void;
 }
 
 function ModeTabIcon({ value }: { value: ReaderMode }) {
@@ -54,9 +52,18 @@ function ModeTabIcon({ value }: { value: ReaderMode }) {
   return <FileText size={13} strokeWidth={1.8} />;
 }
 
-function ModeTabItem({ value, label, active }: ModeTabItemProps) {
+function ModeTabItem({ value, label, active, onSelect }: ModeTabItemProps) {
+  const handleClick = useCallback(() => onSelect(value), [onSelect, value]);
   return (
-    <Tabs.Trigger value={value} data-reader-mode={value} className="pr-mode-tab">
+    <button
+      type="button"
+      role="tab"
+      aria-selected={active}
+      data-state={active ? "active" : "inactive"}
+      data-reader-mode={value}
+      className="pr-mode-tab"
+      onClick={handleClick}
+    >
       {active && (
         <motion.span layoutId="pr-mode-pill" className="pr-mode-tab-bg" transition={SPRING_FAST} />
       )}
@@ -64,136 +71,159 @@ function ModeTabItem({ value, label, active }: ModeTabItemProps) {
         <ModeTabIcon value={value} />
         <span>{label}</span>
       </span>
-    </Tabs.Trigger>
+    </button>
   );
 }
 
 interface StatusSelectProps {
   value: string;
-  portalTarget?: HTMLElement;
   onChange: (status: string) => void;
 }
 
-export function StatusSelect({ value, portalTarget, onChange }: StatusSelectProps) {
+interface StatusOptionRowProps {
+  option: (typeof STATUS_OPTIONS)[number];
+  selected: boolean;
+  onChoose: (value: string) => void;
+}
+
+function StatusOptionRow({ option, selected, onChoose }: StatusOptionRowProps) {
+  const handleClick = useCallback(() => onChoose(option.value), [onChoose, option.value]);
+  return (
+    <button
+      type="button"
+      role="option"
+      aria-selected={selected}
+      className={selected ? "pr-select-item is-selected" : "pr-select-item"}
+      onClick={handleClick}
+    >
+      <span className={`pr-status-dot pr-status-dot-${option.dot}`} />
+      <span>{option.label}</span>
+      {selected ? (
+        <span className="pr-select-check">
+          <Check size={13} strokeWidth={2.2} />
+        </span>
+      ) : null}
+    </button>
+  );
+}
+
+export function StatusSelect({ value, onChange }: StatusSelectProps) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement | null>(null);
   const currentMeta = STATUS_OPTIONS.find((opt) => opt.value === value) ?? STATUS_OPTIONS[0];
-  const handleValueChange = useCallback(
+
+  const handleToggle = useCallback(() => setOpen((v) => !v), []);
+  const handleChoose = useCallback(
     (next: string) => {
+      setOpen(false);
       onChange(next === "__none__" ? "" : next);
     },
     [onChange],
   );
 
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        setOpen(false);
+      }
+    };
+    window.addEventListener("pointerdown", onPointerDown, true);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown, true);
+      window.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, [open]);
+
   return (
-    <Select.Root value={value} onValueChange={handleValueChange}>
-      <Select.Trigger
+    <div ref={wrapRef} className="pr-status-wrap">
+      <button
+        type="button"
         id="pr-status-select"
         className="pr-status-trigger"
+        data-state={open ? "open" : "closed"}
         aria-label="Reading status"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={handleToggle}
       >
         <span className={`pr-status-dot pr-status-dot-${currentMeta.dot}`} />
-        <Select.Value>{currentMeta.label}</Select.Value>
-        <Select.Icon className="pr-select-chevron">
+        <span>{currentMeta.label}</span>
+        <span className="pr-select-chevron" aria-hidden="true">
           <ChevronDown size={13.5} strokeWidth={1.85} />
-        </Select.Icon>
-      </Select.Trigger>
-      <Select.Portal container={portalTarget}>
-        <Select.Content className="pr-select-content" position="popper" sideOffset={6} align="end">
-          <Select.Viewport className="pr-select-viewport">
+        </span>
+      </button>
+      {open ? (
+        <div
+          className="pr-select-content pr-status-menu"
+          role="listbox"
+          aria-label="Reading status"
+        >
+          <div className="pr-select-viewport">
             {STATUS_OPTIONS.map((opt) => (
-              <Select.Item key={opt.value} value={opt.value} className="pr-select-item">
-                <span className={`pr-status-dot pr-status-dot-${opt.dot}`} />
-                <Select.ItemText>{opt.label}</Select.ItemText>
-                <Select.ItemIndicator className="pr-select-check">
-                  <Check size={13} strokeWidth={2.2} />
-                </Select.ItemIndicator>
-              </Select.Item>
+              <StatusOptionRow
+                key={opt.value}
+                option={opt}
+                selected={opt.value === value}
+                onChoose={handleChoose}
+              />
             ))}
-          </Select.Viewport>
-        </Select.Content>
-      </Select.Portal>
-    </Select.Root>
+          </div>
+        </div>
+      ) : null}
+    </div>
   );
 }
 
 interface TopbarQuickActionsProps {
   url?: string;
   copied: boolean;
-  portalTarget?: HTMLElement;
   onCopy: () => void;
   onRemove: () => void;
 }
 
-function TopbarQuickActions({
-  url,
-  copied,
-  portalTarget,
-  onCopy,
-  onRemove,
-}: TopbarQuickActionsProps) {
+function TopbarQuickActions({ url, copied, onCopy, onRemove }: TopbarQuickActionsProps) {
   return (
     <div className="pr-quick-actions">
-      <Tooltip.Root>
-        <Tooltip.Trigger asChild>
-          <button
-            type="button"
-            id="pr-copy"
-            className="pr-header-btn pr-icon-only-btn"
-            aria-label={copied ? "Reference copied" : "Copy reference"}
-            onClick={onCopy}
-          >
-            {copied ? (
-              <Check size={14.5} strokeWidth={2.2} />
-            ) : (
-              <Copy size={14.5} strokeWidth={1.75} />
-            )}
-          </button>
-        </Tooltip.Trigger>
-        <Tooltip.Portal container={portalTarget}>
-          <Tooltip.Content className="pr-tooltip" sideOffset={6}>
-            {copied ? "Copied!" : "Copy space reference"}
-          </Tooltip.Content>
-        </Tooltip.Portal>
-      </Tooltip.Root>
+      <button
+        type="button"
+        id="pr-copy"
+        className="pr-header-btn pr-icon-only-btn"
+        aria-label={copied ? "Reference copied" : "Copy reference"}
+        title={copied ? "Copied!" : "Copy space reference"}
+        onClick={onCopy}
+      >
+        {copied ? <Check size={14.5} strokeWidth={2.2} /> : <Copy size={14.5} strokeWidth={1.75} />}
+      </button>
 
       {url ? (
-        <Tooltip.Root>
-          <Tooltip.Trigger asChild>
-            <a
-              className="pr-header-btn pr-icon-only-btn"
-              href={url}
-              target="_blank"
-              rel="noreferrer"
-              aria-label="Open original source"
-            >
-              <ExternalLink size={14.5} strokeWidth={1.75} />
-            </a>
-          </Tooltip.Trigger>
-          <Tooltip.Portal container={portalTarget}>
-            <Tooltip.Content className="pr-tooltip" sideOffset={6}>
-              Open original source
-            </Tooltip.Content>
-          </Tooltip.Portal>
-        </Tooltip.Root>
+        <a
+          className="pr-header-btn pr-icon-only-btn"
+          href={url}
+          target="_blank"
+          rel="noreferrer"
+          aria-label="Open original source"
+          title="Open original source"
+        >
+          <ExternalLink size={14.5} strokeWidth={1.75} />
+        </a>
       ) : null}
 
-      <Tooltip.Root>
-        <Tooltip.Trigger asChild>
-          <button
-            type="button"
-            id="pr-remove"
-            className="pr-header-btn pr-icon-only-btn"
-            aria-label="Remove item"
-            onClick={onRemove}
-          >
-            <Trash2 size={14.5} strokeWidth={1.75} />
-          </button>
-        </Tooltip.Trigger>
-        <Tooltip.Portal container={portalTarget}>
-          <Tooltip.Content className="pr-tooltip" sideOffset={6}>
-            Remove from Spaces
-          </Tooltip.Content>
-        </Tooltip.Portal>
-      </Tooltip.Root>
+      <button
+        type="button"
+        id="pr-remove"
+        className="pr-header-btn pr-icon-only-btn"
+        aria-label="Remove item"
+        title="Remove from Spaces"
+        onClick={onRemove}
+      >
+        <Trash2 size={14.5} strokeWidth={1.75} />
+      </button>
     </div>
   );
 }
@@ -211,14 +241,15 @@ interface ReaderTopbarProps {
   statusValue: string;
   notesDrawerOpen: boolean;
   hasNote: boolean;
-  portalTarget?: HTMLElement;
+  highlightCount: number;
   onToggleToc: () => void;
   onTitleChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
   onTitleBlur: () => void;
   onTitleKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => void;
-  onModeSwitch: (next: string) => void;
+  onModeSwitch: (next: ReaderMode) => void;
   onStatusChange: (status: string) => void;
   onToggleNotes: () => void;
+  onAskPaper: () => void;
   onCopy: () => void;
   onRemove: () => void;
   onClose: () => void;
@@ -237,7 +268,7 @@ export function ReaderTopbar({
   statusValue,
   notesDrawerOpen,
   hasNote,
-  portalTarget,
+  highlightCount,
   onToggleToc,
   onTitleChange,
   onTitleBlur,
@@ -245,6 +276,7 @@ export function ReaderTopbar({
   onModeSwitch,
   onStatusChange,
   onToggleNotes,
+  onAskPaper,
   onCopy,
   onRemove,
   onClose,
@@ -252,49 +284,33 @@ export function ReaderTopbar({
   return (
     <header className="pr-topbar">
       <div className="pr-topbar-left">
-        <Tooltip.Root>
-          <Tooltip.Trigger asChild>
-            <button
-              type="button"
-              id="pr-close"
-              className="pr-header-btn pr-back-btn"
-              aria-label="Back to Spaces"
-              onClick={onClose}
-            >
-              <ArrowLeft size={15} strokeWidth={1.85} />
-              <span>Spaces</span>
-            </button>
-          </Tooltip.Trigger>
-          <Tooltip.Portal container={portalTarget}>
-            <Tooltip.Content className="pr-tooltip" sideOffset={6}>
-              Back to Spaces (Esc)
-            </Tooltip.Content>
-          </Tooltip.Portal>
-        </Tooltip.Root>
+        <button
+          type="button"
+          id="pr-close"
+          className="pr-header-btn pr-back-btn"
+          aria-label="Back to Spaces"
+          title="Back to Spaces (Esc)"
+          onClick={onClose}
+        >
+          <ArrowLeft size={15} strokeWidth={1.85} />
+          <span>Spaces</span>
+        </button>
 
         {showTocToggle && (
-          <Tooltip.Root>
-            <Tooltip.Trigger asChild>
-              <button
-                type="button"
-                className={
-                  tocOpen
-                    ? "pr-header-btn pr-icon-only-btn is-active"
-                    : "pr-header-btn pr-icon-only-btn"
-                }
-                aria-label="Toggle table of contents"
-                aria-pressed={tocOpen}
-                onClick={onToggleToc}
-              >
-                <PanelLeft size={15} strokeWidth={1.75} />
-              </button>
-            </Tooltip.Trigger>
-            <Tooltip.Portal container={portalTarget}>
-              <Tooltip.Content className="pr-tooltip" sideOffset={6}>
-                {tocOpen ? "Hide contents" : "Show contents"}
-              </Tooltip.Content>
-            </Tooltip.Portal>
-          </Tooltip.Root>
+          <button
+            type="button"
+            className={
+              tocOpen
+                ? "pr-header-btn pr-icon-only-btn is-active"
+                : "pr-header-btn pr-icon-only-btn"
+            }
+            aria-label="Toggle table of contents"
+            aria-pressed={tocOpen}
+            title={tocOpen ? "Hide contents" : "Show contents"}
+            onClick={onToggleToc}
+          >
+            <PanelLeft size={15} strokeWidth={1.75} />
+          </button>
         )}
 
         <div className="pr-title-stack">
@@ -315,51 +331,61 @@ export function ReaderTopbar({
 
       <div className="pr-topbar-right">
         {supportsScannable && (
-          <Tabs.Root value={mode} onValueChange={onModeSwitch}>
-            <Tabs.List className="pr-mode-tabs" aria-label="Reading mode">
-              <ModeTabItem value="original" label="Original" active={mode === "original"} />
-              {showSplitTab && (
-                <ModeTabItem value="split" label="Split" active={mode === "split"} />
-              )}
-              <ModeTabItem value="scannable" label="Reader" active={mode === "scannable"} />
-            </Tabs.List>
-          </Tabs.Root>
+          <div className="pr-mode-tabs" role="tablist" aria-label="Reading mode">
+            <ModeTabItem
+              value="original"
+              label="Original"
+              active={mode === "original"}
+              onSelect={onModeSwitch}
+            />
+            {showSplitTab && (
+              <ModeTabItem
+                value="split"
+                label="Split"
+                active={mode === "split"}
+                onSelect={onModeSwitch}
+              />
+            )}
+            <ModeTabItem
+              value="scannable"
+              label="Reader"
+              active={mode === "scannable"}
+              onSelect={onModeSwitch}
+            />
+          </div>
         )}
 
-        <StatusSelect value={statusValue} portalTarget={portalTarget} onChange={onStatusChange} />
+        <StatusSelect value={statusValue} onChange={onStatusChange} />
 
-        <Tooltip.Root>
-          <Tooltip.Trigger asChild>
-            <button
-              type="button"
-              id="pr-toggle-notes"
-              className={
-                notesDrawerOpen
-                  ? "pr-header-btn pr-notes-btn is-active"
-                  : "pr-header-btn pr-notes-btn"
-              }
-              aria-pressed={notesDrawerOpen}
-              onClick={onToggleNotes}
-            >
-              <PanelRight size={14.5} strokeWidth={1.75} />
-              <span>Notes</span>
-              {hasNote && <span className="pr-notes-pip" />}
-            </button>
-          </Tooltip.Trigger>
-          <Tooltip.Portal container={portalTarget}>
-            <Tooltip.Content className="pr-tooltip" sideOffset={6}>
-              {notesDrawerOpen ? "Hide notes & tags" : "Show notes & tags"}
-            </Tooltip.Content>
-          </Tooltip.Portal>
-        </Tooltip.Root>
+        <button
+          type="button"
+          id="pr-ask-agent"
+          className="pr-header-btn pr-ask-btn"
+          title="Ask Pimi agent about this paper"
+          onClick={onAskPaper}
+        >
+          <Sparkles size={14} strokeWidth={1.85} />
+          <span>Ask</span>
+        </button>
 
-        <TopbarQuickActions
-          url={url}
-          copied={copied}
-          portalTarget={portalTarget}
-          onCopy={onCopy}
-          onRemove={onRemove}
-        />
+        <button
+          type="button"
+          id="pr-toggle-notes"
+          className={
+            notesDrawerOpen ? "pr-header-btn pr-notes-btn is-active" : "pr-header-btn pr-notes-btn"
+          }
+          aria-pressed={notesDrawerOpen}
+          title={
+            notesDrawerOpen ? "Hide notes, highlights & tags" : "Show notes, highlights & tags"
+          }
+          onClick={onToggleNotes}
+        >
+          <PanelRight size={14.5} strokeWidth={1.75} />
+          <span>Notes</span>
+          {(hasNote || highlightCount > 0) && <span className="pr-notes-pip" />}
+        </button>
+
+        <TopbarQuickActions url={url} copied={copied} onCopy={onCopy} onRemove={onRemove} />
       </div>
     </header>
   );
@@ -499,17 +525,71 @@ function TagChip({ tag, onRemove }: TagChipProps) {
   );
 }
 
+interface HighlightCardProps {
+  highlight: PaperHighlight;
+  onJump: (highlight: PaperHighlight) => void;
+  onAsk: (highlight: PaperHighlight) => void;
+  onRemove: (id: string) => void;
+}
+
+function HighlightCard({ highlight, onJump, onAsk, onRemove }: HighlightCardProps) {
+  const handleJump = useCallback(() => onJump(highlight), [highlight, onJump]);
+  const handleAsk = useCallback(() => onAsk(highlight), [highlight, onAsk]);
+  const handleRemove = useCallback(() => onRemove(highlight.id), [highlight.id, onRemove]);
+  return (
+    <div className={`pr-hl-card pr-hl-card-${highlight.color}`}>
+      <button
+        type="button"
+        className="pr-hl-quote"
+        title={highlight.pageNumber ? `Jump to page ${highlight.pageNumber}` : "Jump to highlight"}
+        onClick={handleJump}
+      >
+        {highlight.quote}
+      </button>
+      <div className="pr-hl-meta">
+        <span className="pr-hl-page">
+          {highlight.pageNumber ? `p. ${highlight.pageNumber}` : "Highlight"}
+        </span>
+        <div className="pr-hl-actions">
+          <button
+            type="button"
+            className="pr-hl-action-btn pr-hl-ask"
+            title="Ask Pimi agent about this highlight"
+            onClick={handleAsk}
+          >
+            <Sparkles size={11.5} strokeWidth={1.9} />
+            <span>Ask</span>
+          </button>
+          <button
+            type="button"
+            className="pr-hl-action-btn"
+            aria-label="Delete highlight"
+            title="Delete highlight"
+            onClick={handleRemove}
+          >
+            <Trash2 size={11.5} strokeWidth={1.8} />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 interface NotesDrawerProps {
   open: boolean;
   tags: string[];
   tagDraft: string;
   autoTagging: boolean;
+  highlights: PaperHighlight[];
   noteDraft: string;
   noteSaveState: string;
   onAutoTag: () => void;
   onRemoveTag: (tag: string) => void;
   onTagChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
   onTagKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => void;
+  onJumpHighlight: (highlight: PaperHighlight) => void;
+  onAskHighlight: (highlight: PaperHighlight) => void;
+  onRemoveHighlight: (id: string) => void;
   onNoteChange: (e: React.ChangeEvent<HTMLTextAreaElement>) => void;
 }
 
@@ -518,12 +598,16 @@ export function NotesDrawer({
   tags,
   tagDraft,
   autoTagging,
+  highlights,
   noteDraft,
   noteSaveState,
   onAutoTag,
   onRemoveTag,
   onTagChange,
   onTagKeyDown,
+  onJumpHighlight,
+  onAskHighlight,
+  onRemoveHighlight,
   onNoteChange,
 }: NotesDrawerProps) {
   return (
@@ -576,6 +660,32 @@ export function NotesDrawer({
                 onChange={onTagChange}
                 onKeyDown={onTagKeyDown}
               />
+            </div>
+
+            <div className="pr-drawer-divider" />
+
+            <div className="pr-drawer-section">
+              <div className="pr-drawer-head">
+                <span className="pr-drawer-label">Highlights</span>
+                <span className="pr-save-state">{highlights.length || ""}</span>
+              </div>
+              {highlights.length ? (
+                <div className="pr-hl-list">
+                  {highlights.map((hl) => (
+                    <HighlightCard
+                      key={hl.id}
+                      highlight={hl}
+                      onJump={onJumpHighlight}
+                      onAsk={onAskHighlight}
+                      onRemove={onRemoveHighlight}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <p className="pr-hl-empty">
+                  Select any text in the paper to highlight it or ask the agent.
+                </p>
+              )}
             </div>
 
             <div className="pr-drawer-divider" />

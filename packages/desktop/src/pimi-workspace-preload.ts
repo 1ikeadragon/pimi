@@ -59,6 +59,7 @@ contextBridge.exposeInMainWorld("pimiWorkspace", {
   setSection: (section: PimiWorkspaceSection) =>
     ipcRenderer.send("pimi:workspace:section", section),
   setDialogOpen: (open: boolean) => ipcRenderer.send("pimi:workspace:dialog", open),
+  askAgent: (prompt: string) => ipcRenderer.send("pimi:workspace:ask-agent", prompt),
   ready: () => ipcRenderer.send("pimi:workspace:ready"),
   onCloseDialog: (listener: () => void) => {
     ipcRenderer.on("pimi:workspace:close-dialog", () => listener());

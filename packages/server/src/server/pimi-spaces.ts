@@ -34,11 +34,33 @@ export const SpaceTag = z
   .max(40)
   .transform((value) => value.toLowerCase());
 
+export const SpaceHighlightColor = z.enum(["yellow", "rose", "mint", "sky"]);
+export type SpaceHighlightColor = z.infer<typeof SpaceHighlightColor>;
+
+export const SpaceHighlightRect = z.strictObject({
+  x: z.number().finite().min(0).max(1),
+  y: z.number().finite().min(0).max(1),
+  w: z.number().finite().min(0).max(1),
+  h: z.number().finite().min(0).max(1),
+});
+
+export const SpaceHighlight = z.strictObject({
+  id: z.string().trim().min(1).max(64),
+  quote: z.string().trim().min(1).max(2000),
+  color: SpaceHighlightColor,
+  pageNumber: z.number().int().min(1).max(10000).optional(),
+  note: z.string().max(2000).optional(),
+  rects: z.array(SpaceHighlightRect).max(80).optional(),
+  createdAt: z.string().max(64).optional(),
+});
+export type SpaceHighlight = z.infer<typeof SpaceHighlight>;
+
 export const SpaceCardMeta = z.strictObject({
   title: z.string().max(300).optional(),
   tags: z.array(SpaceTag).max(20).optional(),
   readingStatus: SpaceReadingStatus.optional(),
   note: z.string().max(65536).optional(),
+  highlights: z.array(SpaceHighlight).max(200).optional(),
 });
 export type SpaceCardMeta = z.infer<typeof SpaceCardMeta>;
 
@@ -151,7 +173,13 @@ function normalizeTags(tags: readonly string[] | undefined): string[] | undefine
 }
 
 function isEmptyMeta(meta: SpaceCardMeta): boolean {
-  return !meta.title && !meta.note && !meta.readingStatus && (!meta.tags || meta.tags.length === 0);
+  return (
+    !meta.title &&
+    !meta.note &&
+    !meta.readingStatus &&
+    (!meta.tags || meta.tags.length === 0) &&
+    (!meta.highlights || meta.highlights.length === 0)
+  );
 }
 
 function cleanMeta(meta: SpaceCardMeta): SpaceCardMeta | undefined {
@@ -162,6 +190,9 @@ function cleanMeta(meta: SpaceCardMeta): SpaceCardMeta | undefined {
   if (tags && tags.length > 0) next.tags = tags;
   if (meta.readingStatus) next.readingStatus = meta.readingStatus;
   if (meta.note && meta.note.trim().length > 0) next.note = meta.note.slice(0, 65536);
+  if (meta.highlights && meta.highlights.length > 0) {
+    next.highlights = meta.highlights.slice(0, 200);
+  }
   return isEmptyMeta(next) ? undefined : next;
 }
 
@@ -717,6 +748,7 @@ export class PimiSpaces {
         ...(patch.title !== undefined ? { title: patch.title } : {}),
         ...(patch.tags !== undefined ? { tags: patch.tags } : {}),
         ...(patch.note !== undefined ? { note: patch.note } : {}),
+        ...(patch.highlights !== undefined ? { highlights: patch.highlights } : {}),
       };
       if (patch.readingStatus === null) {
         delete next.readingStatus;

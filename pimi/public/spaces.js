@@ -831,6 +831,7 @@ export function createSpacesView({ $, api, button, element, message }) {
       tags: item.meta?.tags ?? [],
       readingStatus: item.meta?.readingStatus ?? null,
       note: item.meta?.note ?? "",
+      highlights: item.meta?.highlights ?? [],
     };
   }
 
@@ -846,16 +847,13 @@ export function createSpacesView({ $, api, button, element, message }) {
         if (current && supportsScannable(current) && !paperTextCache.has(current.id)) {
           void ensureScannableLoaded(current);
         }
-        mountReactReader(current);
       },
       onToggleNotesDrawer: (open) => {
         notesDrawerOpen = open;
-        mountReactReader(current);
       },
       onUpdateScanPrefs: (patch) => {
         scanPrefs = { ...scanPrefs, ...patch };
         saveScanPrefs();
-        mountReactReader(current);
       },
       onSaveTitle: async (title) => {
         await saveCurrentMeta({ title });
@@ -891,6 +889,17 @@ export function createSpacesView({ $, api, button, element, message }) {
       },
       onSaveNote: async (note) => {
         await saveCurrentMeta({ note }, { silent: true });
+      },
+      onSaveHighlights: async (highlights) => {
+        await saveCurrentMeta({ highlights }, { silent: true });
+      },
+      onAskAgent: async (prompt) => {
+        if (window.pimiWorkspace?.askAgent) {
+          window.pimiWorkspace.askAgent(prompt);
+          return;
+        }
+        await navigator.clipboard.writeText(prompt);
+        message("spaces-status", "Copied passage for Agent.");
       },
       onCopyReference: async () => {
         if (!current) return;
@@ -4129,7 +4138,12 @@ export function createSpacesView({ $, api, button, element, message }) {
   }
 
   function endPan() {
-    if (!gesture.moved && gesture.clearSelectionOnClick) {
+    if (gesture.moved) {
+      justDragged = true;
+      setTimeout(() => {
+        justDragged = false;
+      });
+    } else if (gesture.clearSelectionOnClick) {
       selectCard(null);
       selectElement(null, null);
     }
@@ -4284,7 +4298,7 @@ export function createSpacesView({ $, api, button, element, message }) {
     const dx = event.clientX - gesture.x;
     const dy = event.clientY - gesture.y;
     if (!gesture.moved) {
-      if (Math.hypot(dx, dy) < 4) return;
+      if (Math.hypot(dx, dy) < 6) return;
       gesture.moved = true;
       viewport.setPointerCapture(event.pointerId);
       viewport.classList.add("spaces-dragging", "spaces-cursor-move");
@@ -4516,13 +4530,18 @@ export function createSpacesView({ $, api, button, element, message }) {
       return;
     }
     // Plain single-click + drag on empty canvas ALWAYS starts box-select (marquee).
-    // Two-finger trackpad scroll pans smoothly in any tool; Space+drag, middle-click, or Hand pans.
+    // On the second click of a double-click (event.detail >= 2), skip starting a marquee or card
+    // drag so double-clicking never flashes or sticks the drag/move cursor.
     if (!node) {
-      startMarquee(event);
+      if (event.detail < 2) startMarquee(event);
       return;
     }
     const frame = frames.get(node);
     if (frame) {
+      if (event.detail >= 2) {
+        clearHoverCursor();
+        return;
+      }
       if (startElementGesture(event, frame)) {
         selectCard(node);
         return;
@@ -4552,11 +4571,31 @@ export function createSpacesView({ $, api, button, element, message }) {
     }
     selectCard(node, event.shiftKey);
     selectElement(null, null);
-    startCardGesture(event, node);
+    if (event.detail < 2) startCardGesture(event, node);
   }
+
+  // Capture Space+left-click, Hand tool, and middle-click BEFORE child cards/buttons/stickies
+  // so holding Space + dragging works 100% reliably anywhere on the canvas.
+  viewport.addEventListener(
+    "pointerdown",
+    (event) => {
+      if (touches.size > 0) return;
+      const editingTextarea =
+        event.target.closest?.("textarea") &&
+        document.activeElement === event.target.closest("textarea");
+      if (editingTextarea) return;
+      if (event.button === 1 || (event.button === 0 && (tool === "hand" || spaceHeld))) {
+        event.stopPropagation();
+        viewport.focus({ preventScroll: true });
+        startPan(event);
+      }
+    },
+    true,
+  );
 
   viewport.addEventListener("pointerdown", (event) => {
     if (extraTouch(event)) return;
+    if (gesture?.kind === "pan") return;
     if (event.target.closest("textarea")) return;
     viewport.focus({ preventScroll: true });
     if (event.button === 1 || (event.button === 0 && (tool === "hand" || spaceHeld))) {
@@ -4633,7 +4672,15 @@ export function createSpacesView({ $, api, button, element, message }) {
   // Double-click writes: a sticky on the canvas, a label on a shape or connector, loose text
   // inside a drawing.
   viewport.addEventListener("dblclick", (event) => {
-    if (tool !== "select" || mutating || event.target.closest("textarea")) return;
+    if (gesture && !gesture.moved) gesture = null;
+    viewport.classList.remove(
+      "spaces-panning",
+      "spaces-dragging",
+      "spaces-resizing",
+      "spaces-marquee-active",
+      ...CURSOR_CLASSES,
+    );
+    if (tool !== "select" || spaceHeld || mutating || event.target.closest("textarea")) return;
     const node = event.target.closest(".spaces-card");
     if (!node) {
       newSticky(toWorld(event.clientX, event.clientY));
@@ -4856,6 +4903,35 @@ export function createSpacesView({ $, api, button, element, message }) {
     return false;
   }
 
+  const isSpaceKey = (event) => event.code === "Space" || event.key === " ";
+
+  // Handle Space-to-pan in capture phase on window so focused toolbar/card buttons never swallow
+  // Space or misfire click events instead of panning the canvas.
+  window.addEventListener(
+    "keydown",
+    (event) => {
+      if (!isSpaceKey(event) || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (!canvasKeys(event)) return;
+      event.preventDefault();
+      if (document.activeElement instanceof HTMLButtonElement) {
+        document.activeElement.blur();
+      }
+      if (!spaceHeld) {
+        spaceHeld = true;
+        viewport.classList.add("spaces-space-held");
+      }
+    },
+    true,
+  );
+  window.addEventListener(
+    "keyup",
+    (event) => {
+      if (!isSpaceKey(event)) return;
+      clearSpaceHeld();
+    },
+    true,
+  );
+
   document.addEventListener("keydown", (event) => {
     if (!canvasKeys(event) || gesture) return;
     const mod = event.metaKey || event.ctrlKey;
@@ -4864,24 +4940,17 @@ export function createSpacesView({ $, api, button, element, message }) {
       handleModifierKey(event, key);
       return;
     }
-    if (event.altKey) return;
-    if (event.key === " " && !event.target.closest?.("button")) {
-      event.preventDefault();
-      spaceHeld = true;
-      viewport.classList.add("spaces-space-held");
-      return;
-    }
+    if (event.altKey || isSpaceKey(event)) return;
     const action = keyActions[event.key] ?? shortcuts[key];
     const allowRepeat = event.key.startsWith("Arrow");
     if (!action || (event.repeat && !allowRepeat) || mutating) return;
     event.preventDefault();
     action(event);
   });
-  document.addEventListener("keyup", (event) => {
-    if (event.key !== " ") return;
-    clearSpaceHeld();
-  });
   window.addEventListener("blur", clearSpaceHeld);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) clearSpaceHeld();
+  });
   applyViewImmediate();
   updateColors();
   applyViewMode(viewMode);

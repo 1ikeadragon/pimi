@@ -30,6 +30,7 @@ import {
   WindowChromeSafeArea,
 } from "@/utils/desktop-window";
 import { isWeb } from "@/constants/platform";
+import { insertPromptIntoActiveComposer } from "@/composer/editing-session";
 import { useAppSettings } from "@/hooks/use-settings";
 import { getDesktopHost, usesPimiMacTitlebar } from "./host";
 import { PimiNavigationHistory, usePimiNavigationHistoryTracker } from "./pimi-navigation-history";
@@ -202,6 +203,14 @@ function useInlineChrome(pathname: string, covered: boolean) {
   };
 }
 
+function deliverAskAgentPrompt(prompt: string) {
+  requestAnimationFrame(() => {
+    if (!insertPromptIntoActiveComposer(prompt)) {
+      void navigator.clipboard?.writeText?.(prompt).catch(() => undefined);
+    }
+  });
+}
+
 export function PimiConsoleContent({
   children,
   sidebar,
@@ -232,6 +241,11 @@ export function PimiConsoleContent({
     previousPath.current = pathname;
     host?.dismissPimiWorkspace?.();
   }, [host, pathname]);
+
+  useEffect(() => {
+    if (!host?.onPimiWorkspaceAskAgent) return;
+    return host.onPimiWorkspaceAskAgent(deliverAskAgentPrompt);
+  }, [host]);
 
   useLayoutEffect(() => {
     if (!publishBounds) return;

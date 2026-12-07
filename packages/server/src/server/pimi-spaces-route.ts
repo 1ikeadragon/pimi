@@ -3,6 +3,7 @@ import type { RequestHandler } from "express";
 import { PIMI_SPACE_IMAGE_BYTES, PIMI_SPACE_PDF_BYTES } from "@pimi/protocol/pimi-task";
 import { z } from "zod";
 import {
+  SpaceHighlight,
   SpaceImageType,
   SpaceInputError,
   SpaceItemId,
@@ -95,6 +96,7 @@ const input = z.discriminatedUnion("action", [
     tags: z.array(SpaceTag).max(20).optional(),
     readingStatus: SpaceReadingStatus.nullable().optional(),
     note: z.string().max(65536).optional(),
+    highlights: z.array(SpaceHighlight).max(200).optional(),
   }),
   z.strictObject({
     action: z.literal("auto-tag"),
@@ -222,6 +224,7 @@ async function write(spaces: PimiSpaces, body: WriteInput): Promise<object> {
           tags: body.tags,
           readingStatus: body.readingStatus,
           note: body.note,
+          highlights: body.highlights,
         }),
       };
     case "auto-tag":
