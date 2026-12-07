@@ -145,11 +145,15 @@ export class SqlQueuedMessageStore implements QueuedMessageStore {
   enqueue(agentId: string, message: QueuedAgentMessage): QueuedAgentMessage {
     return this.database.transaction(() => {
       const existing = this.database.db
-        .prepare("SELECT id, json FROM agent_queued_messages WHERE id = ? AND agent_id = ?")
-        .get(message.id, agentId);
+        .prepare("SELECT id, agent_id, json FROM agent_queued_messages WHERE id = ?")
+        .get(message.id);
       if (existing) {
-        const parsed = this.parseRow(existing.json, existing.id);
-        if (parsed) return parsed;
+        if (existing.agent_id === agentId) {
+          const parsed = this.parseRow(existing.json, existing.id);
+          if (parsed) return parsed;
+        }
+        // Replace a corrupt or stale duplicate-id row rather than crashing on PRIMARY KEY.
+        this.database.db.prepare("DELETE FROM agent_queued_messages WHERE id = ?").run(message.id);
       }
       const maxRow = this.database.db
         .prepare(
@@ -194,28 +198,34 @@ export class SqlQueuedMessageStore implements QueuedMessageStore {
       const unchanged = next.every((entry, idx) => entry.id === current[idx]?.id);
       if (unchanged) return next;
       const stamp = new Date().toISOString();
+      const updated: QueuedAgentMessage[] = [];
       const updateStmt = this.database.db.prepare(
-        "UPDATE agent_queued_messages SET position = ?, updated_at = ? WHERE id = ? AND agent_id = ?",
+        "UPDATE agent_queued_messages SET position = ?, json = ?, updated_at = ? WHERE id = ? AND agent_id = ?",
       );
       for (let i = 0; i < next.length; i++) {
-        updateStmt.run(i + 1, stamp, next[i].id, agentId);
+        const entry = { ...next[i], updatedAt: stamp };
+        updated.push(entry);
+        updateStmt.run(i + 1, JSON.stringify(entry), stamp, entry.id, agentId);
       }
-      return next;
+      return updated;
     });
   }
 
   claimNext(agentId: string): QueuedAgentMessage | null {
     return this.database.transaction(() => {
-      const row = this.database.db
-        .prepare(
-          "SELECT id, json FROM agent_queued_messages WHERE agent_id = ? ORDER BY position ASC, rowid ASC LIMIT 1",
-        )
-        .get(agentId);
-      if (!row || typeof row.id !== "string") return null;
-      this.database.db
-        .prepare("DELETE FROM agent_queued_messages WHERE id = ? AND agent_id = ?")
-        .run(row.id, agentId);
-      return this.parseRow(row.json, row.id);
+      while (true) {
+        const row = this.database.db
+          .prepare(
+            "SELECT id, json FROM agent_queued_messages WHERE agent_id = ? ORDER BY position ASC, rowid ASC LIMIT 1",
+          )
+          .get(agentId);
+        if (!row || typeof row.id !== "string") return null;
+        this.database.db
+          .prepare("DELETE FROM agent_queued_messages WHERE id = ? AND agent_id = ?")
+          .run(row.id, agentId);
+        const parsed = this.parseRow(row.json, row.id);
+        if (parsed) return parsed;
+      }
     });
   }
 

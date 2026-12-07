@@ -169,10 +169,81 @@ const [
   import(pathToFileURL(resolve(zodAotRoot, "dist/cli/emitter.js")).href),
 ]);
 
+// zod-aot 0.20.4's extractUnion() only maps discriminatedUnion options whose Zod def type is
+// "object" and silently drops pipe/transform/other options. Fail codegen loudly if any outbound
+// schema introduces a discriminatedUnion branch that zod-aot would silently drop.
+const CHILD_DEF_KEYS = [
+  "element",
+  "innerType",
+  "in",
+  "out",
+  "schema",
+  "valueType",
+  "left",
+  "right",
+];
+
+function assertNoDroppedDiscriminatedUnionOptions(rootSchemas, tags) {
+  const visited = new Set();
+  const problems = [];
+
+  function checkDiscriminatedUnion(def, pathLabel) {
+    for (let i = 0; i < def.options.length; i += 1) {
+      const option = def.options[i];
+      const optDef = option?._zod?.def ?? option?._def;
+      if (optDef?.type !== "object" || !optDef.shape) {
+        problems.push(
+          `${pathLabel} (discriminator=${JSON.stringify(def.discriminator)}): option[${i}] has type ${JSON.stringify(optDef?.type)} which zod-aot silently drops`,
+        );
+      }
+      walk(option, `${pathLabel}[${i}]`);
+    }
+  }
+
+  function walkChildren(def, pathLabel) {
+    if (def.shape && typeof def.shape === "object") {
+      for (const [key, child] of Object.entries(def.shape)) {
+        walk(child, `${pathLabel}.${key}`);
+      }
+    }
+    if (Array.isArray(def.options)) {
+      def.options.forEach((opt, i) => walk(opt, `${pathLabel}|${i}`));
+    }
+    for (const key of CHILD_DEF_KEYS) {
+      if (def[key]) walk(def[key], `${pathLabel}.${key}`);
+    }
+    if (Array.isArray(def.items)) {
+      def.items.forEach((item, i) => walk(item, `${pathLabel}[${i}]`));
+    }
+  }
+
+  function walk(schema, pathLabel) {
+    if (!schema || typeof schema !== "object" || visited.has(schema)) return;
+    visited.add(schema);
+    const def = schema._zod?.def ?? schema._def;
+    if (!def || typeof def !== "object") return;
+    if (def.type === "union" && def.discriminator && Array.isArray(def.options)) {
+      checkDiscriminatedUnion(def, pathLabel);
+      return;
+    }
+    walkChildren(def, pathLabel);
+  }
+
+  for (let i = 0; i < rootSchemas.length; i += 1) {
+    walk(rootSchemas[i], tags[i] ?? `schema[${i}]`);
+  }
+  if (problems.length > 0) {
+    throw new Error(
+      `zod-aot would silently drop discriminatedUnion options:\n- ${problems.join("\n- ")}`,
+    );
+  }
+}
+
 // One compiled validator per session message plus a tag-only envelope. zod-aot emits one function
 // per compiled schema, so this keeps every generated function small enough for V8 to optimize cheaply.
 const { sessionOutboundMessageOptions } = await loadSourceFile(envelopeSource, { cacheBust: true });
 const sessionTags = sessionOutboundMessageOptions.map((option) => option.shape.type.value);
+assertNoDroppedDiscriminatedUnionOptions(sessionOutboundMessageOptions, sessionTags);
 function sessionExport(index) {
   return `SessionOutboundMessage${index}`;
 }

@@ -149,7 +149,7 @@ import {
   MemoryQueuedMessageStore,
   type QueuedMessageStore,
 } from "./queued-messages.js";
-import { sendPromptToAgent } from "./agent-prompt.js";
+import { AgentBusyError, sendPromptToAgent } from "./agent-prompt.js";
 import { SlashCommandsCache } from "./slash-commands-cache.js";
 import { SqliteTimelineStore, timelineSessionKey } from "./sqlite-timeline-store.js";
 import { prependInPlace } from "../../utils/array-in-place.js";
@@ -3907,6 +3907,19 @@ export class AgentManager {
     });
     const stored = this.queuedMessages.enqueue(agentId, record);
     this.notifyQueuedMessagesChanged(agentId);
+    // If the active turn finished while image blobs were being written to disk, schedule an
+    // immediate drain so the freshly queued message is never stranded on an idle agent.
+    const current = this.agents.get(agentId);
+    if (
+      current &&
+      current.lifecycle === "idle" &&
+      current.activeForegroundTurnId === null &&
+      !current.pendingReplacement &&
+      current.pendingPermissions.size === 0 &&
+      !this.hasInFlightRun(agentId)
+    ) {
+      this.scheduleQueuedMessageDrain(agentId);
+    }
     return stored;
   }
 
@@ -3969,14 +3982,25 @@ export class AgentManager {
     if (this.queuedMessages.list(agentId).length === 0) return;
     this.queuedDrainInFlight.add(agentId);
     queueMicrotask(() => {
-      void this.runQueuedMessageDrain(agentId).finally(() => {
-        this.queuedDrainInFlight.delete(agentId);
-      });
+      let drainNext = false;
+      void this.runQueuedMessageDrain(agentId)
+        .then((shouldContinue) => {
+          drainNext = shouldContinue;
+          return undefined;
+        })
+        .finally(() => {
+          this.queuedDrainInFlight.delete(agentId);
+          if (drainNext) {
+            this.scheduleQueuedMessageDrain(agentId);
+          }
+        });
     });
   }
 
-  private async runQueuedMessageDrain(agentId: string): Promise<void> {
-    if (!this.registry) return;
+  private async runQueuedMessageDrain(agentId: string): Promise<boolean> {
+    if (!this.registry) return false;
+    const storedRecord = await this.registry.get(agentId);
+    if (storedRecord?.archivedAt) return false;
     const current = this.agents.get(agentId);
     if (
       current &&
@@ -3985,30 +4009,42 @@ export class AgentManager {
         current.pendingReplacement ||
         current.pendingPermissions.size > 0)
     ) {
-      return;
+      return false;
     }
-    if (this.hasInFlightRun(agentId)) return;
+    if (this.hasInFlightRun(agentId)) return false;
     const claimed = this.claimNextQueuedMessage(agentId);
-    if (!claimed) return;
+    if (!claimed) return false;
     try {
       const images = await this.hydrateQueuedMessageImages(agentId, claimed.images);
       const prompt = buildAgentPrompt(claimed.text, images, claimed.attachments);
-      await sendPromptToAgent({
+      const result = await sendPromptToAgent({
         agentManager: this,
         agentStorage: this.registry,
         agentId,
         prompt,
         messageId: claimed.id,
-        activeTurnBehavior: "steer",
+        unarchive: false,
+        replaceRunning: false,
         clearPendingPermissions: false,
         logger: this.logger,
       });
+      // Out-of-band commands (e.g. `/goal pause`) do not start a turn or emit `turn_completed`,
+      // so continue draining any remaining queued messages immediately.
+      return result.disposition === "out_of_band" && this.queuedMessages.list(agentId).length > 0;
     } catch (error) {
-      this.logger.warn(
-        { err: error, agentId, queuedMessageId: claimed.id },
-        "Failed to auto-drain queued message; restoring to front of queue",
-      );
+      if (error instanceof AgentBusyError) {
+        this.logger.debug(
+          { agentId, queuedMessageId: claimed.id },
+          "Agent became busy during queued message drain; restoring to front of queue",
+        );
+      } else {
+        this.logger.warn(
+          { err: error, agentId, queuedMessageId: claimed.id },
+          "Failed to auto-drain queued message; restoring to front of queue",
+        );
+      }
       this.prependQueuedMessage(agentId, claimed);
+      return false;
     }
   }
 
@@ -4717,6 +4753,23 @@ export class AgentManager {
     return "closed_current";
   }
 
+  private recoverIdleAfterFailedReplace(agentId: string): void {
+    const latest = this.agents.get(agentId);
+    if (!latest) return;
+    latest.pendingReplacement = false;
+    if (
+      latest.lifecycle === "running" &&
+      !latest.activeForegroundTurnId &&
+      !latest.activeTurnId &&
+      !this.runs.hasRun(agentId)
+    ) {
+      const nextLifecycle: ManagedAgent["lifecycle"] = latest.lastError ? "error" : "idle";
+      (latest as { lifecycle: ManagedAgent["lifecycle"] }).lifecycle = nextLifecycle;
+      this.touchUpdatedAt(latest);
+      this.emitState(latest);
+    }
+  }
+
   async replaceAgentRun(
     agentId: string,
     prompt: AgentPromptInput,
@@ -4741,10 +4794,7 @@ export class AgentManager {
       await this.cancelAgentRunBefore(agentId, "replace");
       return this.streamAgent(agentId, prompt, options);
     } catch (error) {
-      const latest = this.agents.get(agentId);
-      if (latest) {
-        latest.pendingReplacement = false;
-      }
+      this.recoverIdleAfterFailedReplace(agentId);
       throw error;
     }
   }
@@ -4902,10 +4952,7 @@ export class AgentManager {
       await this.cancelAgentRunBefore(agent.id, "replace");
       return this.streamAgent(agent.id, prompt, options);
     } catch (error) {
-      const latest = this.agents.get(agent.id);
-      if (latest) {
-        latest.pendingReplacement = false;
-      }
+      this.recoverIdleAfterFailedReplace(agent.id);
       throw error;
     }
   }
@@ -5086,9 +5133,17 @@ export class AgentManager {
 
   private async cancelAgentRunNow(agentId: string): Promise<AgentRunCancellationResult> {
     const agent = this.requireSessionAgent(agentId);
+    const existingRun = this.runs.getRun(agentId);
+    // Do NOT synthesize a phantom autonomous run when `lifecycle === "running"` is only being held
+    // by `pendingReplacement` after the real turn already completed concurrently.
+    const canTrackAutonomous =
+      !existingRun &&
+      agent.lifecycle === "running" &&
+      (!agent.pendingReplacement ||
+        agent.activeForegroundTurnId !== null ||
+        agent.activeTurnId !== null);
     const run =
-      this.runs.getRun(agentId) ??
-      (agent.lifecycle === "running" ? this.runs.trackAutonomousRun(agentId, null) : null);
+      existingRun ?? (canTrackAutonomous ? this.runs.trackAutonomousRun(agentId, null) : null);
     if (!run) {
       return { status: "not_running" };
     }
@@ -7375,6 +7430,16 @@ export class AgentManager {
       return;
     }
     this.emitState(agent);
+    if (
+      !options?.fromHistory &&
+      agent.pendingPermissions.size === 0 &&
+      agent.lifecycle === "idle" &&
+      agent.activeForegroundTurnId === null &&
+      !agent.pendingReplacement &&
+      !this.hasInFlightRun(agent.id)
+    ) {
+      this.scheduleQueuedMessageDrain(agent.id);
+    }
   }
 
   private resolvePendingPermissionsForAgent(

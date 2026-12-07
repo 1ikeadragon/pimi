@@ -120,7 +120,7 @@ export class OpenCodeV2AgentClient implements AgentClient {
       const info = await connection.client.session.create({
         location: { directory: config.cwd },
         title: config.title,
-        agent: config.modeId ?? "build",
+        ...(config.modeId ? { agent: config.modeId } : {}),
         model: config.model ? modelRef(config.model, config.thinkingOptionId) : undefined,
         permissions: permissionRules(config),
       });

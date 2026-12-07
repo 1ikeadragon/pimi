@@ -45,8 +45,13 @@ function queuedMessageDisplayText(item: QueuedComposerMessage): string {
   const imageCount = item.sentImages?.length ?? 0;
   if (imageCount === 1) return "Image";
   if (imageCount > 1) return `${imageCount} images`;
-  const attachmentCount = item.attachments.length;
-  if (attachmentCount === 1) return "Attachment";
+  const attachmentCount = Math.max(item.attachments.length, item.sentAttachments?.length ?? 0);
+  if (attachmentCount === 1) {
+    const first = item.sentAttachments?.[0];
+    if (first?.type === "text" && first.title?.trim()) return first.title.trim();
+    if (first?.type === "uploaded_file" && first.fileName.trim()) return first.fileName.trim();
+    return "Attachment";
+  }
   if (attachmentCount > 1) return `${attachmentCount} attachments`;
   return "";
 }

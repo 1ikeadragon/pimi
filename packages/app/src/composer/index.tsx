@@ -1918,48 +1918,99 @@ function ComposerContentImpl({
     [agentId, queueWriter],
   );
 
+  // Serialize per-agent queue RPCs so slow image encoding never reorders queued items, and track
+  // locally removed/edited optimistic IDs so an in-flight enqueue never resurrects a deleted item.
+  const queueMutationTailRef = useRef<Map<string, Promise<void>>>(new Map());
+  const canceledOptimisticIdsRef = useRef<Set<string>>(new Set());
+  const selectedAttachmentsRef = useRef(selectedAttachments);
+  selectedAttachmentsRef.current = selectedAttachments;
+
+  const enqueueQueueMutation = useCallback(
+    <T,>(targetAgentId: string, operation: () => Promise<T>): Promise<T> => {
+      const previous = queueMutationTailRef.current.get(targetAgentId) ?? Promise.resolve();
+      const run = previous.catch(() => undefined).then(operation);
+      const tail = run.then(
+        () => undefined,
+        () => undefined,
+      );
+      queueMutationTailRef.current.set(targetAgentId, tail);
+      void tail.finally(() => {
+        if (queueMutationTailRef.current.get(targetAgentId) === tail) {
+          queueMutationTailRef.current.delete(targetAgentId);
+        }
+      });
+      return run;
+    },
+    [],
+  );
+
   const persistQueuedMessage = useCallback(
     async (queuedItem: QueuedComposerMessage) => {
       if (!client) return;
-      try {
-        const wirePayload = prepareComposerSubmission({
-          text: queuedItem.text,
-          attachments: queuedItem.attachments,
-        });
-        const imagesData = await encodeImages(wirePayload.images);
-        const response = await client.queueAgentMessage(agentId, wirePayload.text, {
-          messageId: queuedItem.id,
-          images: imagesData ?? [],
-          attachments: wirePayload.attachments,
-        });
-        if (response.dispatched) {
-          patchQueuedItem(queuedItem.id, null);
+      const targetAgentId = agentId;
+      await enqueueQueueMutation(targetAgentId, async () => {
+        if (canceledOptimisticIdsRef.current.delete(queuedItem.id)) {
           return;
         }
-        patchQueuedItem(queuedItem.id, {
-          ...(response.queuedMessage?.images?.length
-            ? { sentImages: response.queuedMessage.images }
-            : {}),
-          syncedFromServer: true,
-          optimistic: false,
-        });
-      } catch (error) {
-        patchQueuedItem(queuedItem.id, null);
-        if (!textSource.getSnapshot().trim() && selectedAttachments.length === 0) {
-          replaceUserInput(queuedItem.text);
-          setSelectedAttachments(
-            composerWorkspaceAttachment.userAttachmentsOnly(queuedItem.attachments),
-          );
+        try {
+          const wirePayload = prepareComposerSubmission({
+            text: queuedItem.text,
+            attachments: queuedItem.attachments,
+          });
+          const imagesData = await encodeImages(wirePayload.images);
+          if (canceledOptimisticIdsRef.current.delete(queuedItem.id)) {
+            return;
+          }
+          const response = await client.queueAgentMessage(targetAgentId, wirePayload.text, {
+            messageId: queuedItem.id,
+            images: imagesData ?? [],
+            attachments: wirePayload.attachments,
+          });
+          if (canceledOptimisticIdsRef.current.delete(queuedItem.id)) {
+            if (!response.dispatched) {
+              void client
+                .removeQueuedAgentMessage(targetAgentId, queuedItem.id)
+                .catch(() => undefined);
+            }
+            return;
+          }
+          if (response.dispatched) {
+            patchQueuedItem(queuedItem.id, null);
+            return;
+          }
+          patchQueuedItem(queuedItem.id, {
+            ...(response.queuedMessage?.attachments?.length
+              ? { sentAttachments: response.queuedMessage.attachments }
+              : {}),
+            ...(response.queuedMessage?.images?.length
+              ? { sentImages: response.queuedMessage.images }
+              : {}),
+            syncedFromServer: true,
+            optimistic: false,
+          });
+        } catch (error) {
+          canceledOptimisticIdsRef.current.delete(queuedItem.id);
+          patchQueuedItem(queuedItem.id, null);
+          if (
+            agentIdRef.current === targetAgentId &&
+            !textSource.getSnapshot().trim() &&
+            selectedAttachmentsRef.current.length === 0
+          ) {
+            replaceUserInput(queuedItem.text);
+            setSelectedAttachments(
+              composerWorkspaceAttachment.userAttachmentsOnly(queuedItem.attachments),
+            );
+          }
+          setSendError(error instanceof Error ? error.message : t("composer.errors.failedToSend"));
         }
-        setSendError(error instanceof Error ? error.message : t("composer.errors.failedToSend"));
-      }
+      });
     },
     [
       agentId,
       client,
+      enqueueQueueMutation,
       patchQueuedItem,
       replaceUserInput,
-      selectedAttachments.length,
       setSelectedAttachments,
       t,
       textSource,
@@ -2443,8 +2494,14 @@ function ComposerContentImpl({
         queue: queueWriter,
       });
       if (!result) return;
-      if (existing?.syncedFromServer && client) {
-        void client.removeQueuedAgentMessage(agentId, id).catch(() => undefined);
+      if (existing?.optimistic) {
+        canceledOptimisticIdsRef.current.add(id);
+      }
+      if ((existing?.syncedFromServer || existing?.optimistic) && client) {
+        const targetAgentId = agentId;
+        void enqueueQueueMutation(targetAgentId, () =>
+          client.removeQueuedAgentMessage(targetAgentId, id).catch(() => undefined),
+        );
       }
       replaceUserInput(result.text);
       setSelectedAttachments(result.attachments);
@@ -2452,6 +2509,7 @@ function ComposerContentImpl({
     [
       agentId,
       client,
+      enqueueQueueMutation,
       queueWriter,
       replaceUserInput,
       selectedAttachments.length,
@@ -2464,11 +2522,17 @@ function ComposerContentImpl({
   const handleRemoveQueuedMessage = useCallback(
     (id: string) => {
       const removed = removeQueuedComposerMessage({ agentId, messageId: id, queue: queueWriter });
-      if (removed?.syncedFromServer && client) {
-        void client.removeQueuedAgentMessage(agentId, id).catch(() => undefined);
+      if (removed?.optimistic) {
+        canceledOptimisticIdsRef.current.add(id);
+      }
+      if ((removed?.syncedFromServer || removed?.optimistic) && client) {
+        const targetAgentId = agentId;
+        void enqueueQueueMutation(targetAgentId, () =>
+          client.removeQueuedAgentMessage(targetAgentId, id).catch(() => undefined),
+        );
       }
     },
-    [agentId, client, queueWriter],
+    [agentId, client, enqueueQueueMutation, queueWriter],
   );
 
   const handleReorderQueuedMessages = useCallback(
@@ -2479,15 +2543,18 @@ function ComposerContentImpl({
         queue: queueWriter,
       });
       if (!result.changed || !client) return;
-      void client.reorderQueuedAgentMessages(agentId, result.nextIds).catch(() => {
-        reorderQueuedComposerMessages({
-          agentId,
-          orderedIds: result.previousIds,
-          queue: queueWriter,
-        });
-      });
+      const targetAgentId = agentId;
+      void enqueueQueueMutation(targetAgentId, () =>
+        client.reorderQueuedAgentMessages(targetAgentId, result.nextIds).catch(() => {
+          reorderQueuedComposerMessages({
+            agentId: targetAgentId,
+            orderedIds: result.previousIds,
+            queue: queueWriter,
+          });
+        }),
+      );
     },
-    [agentId, client, queueWriter],
+    [agentId, client, enqueueQueueMutation, queueWriter],
   );
 
   const handleMoveQueuedMessage = useCallback(
@@ -2510,26 +2577,38 @@ function ComposerContentImpl({
     async (id: string) => {
       if (!sendAgentMessageRef.current && !onSubmitMessageRef.current) return;
       const existing = queueWriter.read(agentId).find((entry) => entry.id === id);
-      if (existing?.syncedFromServer && client && !onSubmitMessageRef.current) {
-        removeQueuedComposerMessage({ agentId, messageId: id, queue: queueWriter });
+      if (
+        (existing?.syncedFromServer || existing?.optimistic) &&
+        client &&
+        !onSubmitMessageRef.current
+      ) {
+        const targetAgentId = agentId;
+        removeQueuedComposerMessage({ agentId: targetAgentId, messageId: id, queue: queueWriter });
         setSendError(null);
-        try {
-          const response = await client.sendQueuedAgentMessageNow(agentId, id, {
-            activeTurnBehavior: "steer",
+        const restoreExisting = () => {
+          queueWriter.write((prev) => {
+            const list = prev.get(targetAgentId) ?? [];
+            if (list.some((entry) => entry.id === existing.id)) return prev;
+            const next = new Map(prev);
+            next.set(targetAgentId, [existing, ...list]);
+            return next;
           });
+        };
+        try {
+          const response = await enqueueQueueMutation(targetAgentId, () =>
+            client.sendQueuedAgentMessageNow(targetAgentId, id, {
+              activeTurnBehavior: "steer",
+            }),
+          );
           if (response.status === "submitted") {
+            onMessageSent?.();
             onAttentionPromptSend?.();
           } else if (response.status === "failed") {
+            restoreExisting();
             setSendError(response.error ?? t("composer.errors.failedToSend"));
           }
         } catch (error) {
-          queueWriter.write((prev) => {
-            const list = prev.get(agentId) ?? [];
-            if (list.some((entry) => entry.id === existing.id)) return prev;
-            const next = new Map(prev);
-            next.set(agentId, [existing, ...list]);
-            return next;
-          });
+          restoreExisting();
           setSendError(error instanceof Error ? error.message : t("composer.errors.failedToSend"));
         }
         return;
@@ -2546,7 +2625,16 @@ function ComposerContentImpl({
         setSendError(result.errorMessage);
       }
     },
-    [agentId, client, onAttentionPromptSend, queueWriter, submitMessage, t],
+    [
+      agentId,
+      client,
+      enqueueQueueMutation,
+      onAttentionPromptSend,
+      onMessageSent,
+      queueWriter,
+      submitMessage,
+      t,
+    ],
   );
 
   const handleQueue = useCallback(

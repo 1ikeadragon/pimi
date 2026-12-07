@@ -1,3 +1,4 @@
+import { restoreSentChips } from "@/composer/chips/model";
 import type { SelectedFile } from "@/attachments/selected-file";
 import { FILE_UPLOAD_MAX_BYTES } from "@/attachments/upload-limit";
 import type {
@@ -26,6 +27,7 @@ export interface QueuedComposerMessage {
   id: string;
   text: string;
   attachments: ComposerAttachment[];
+  sentAttachments?: AgentAttachment[];
   sentImages?: AgentImageRef[];
   syncedFromServer?: boolean;
   optimistic?: boolean;
@@ -48,14 +50,31 @@ export function serverQueuedMessageToComposer(
   item: QueuedAgentMessage,
   existing?: QueuedComposerMessage,
 ): QueuedComposerMessage {
-  const attachments =
-    existing && existing.attachments.length > 0
-      ? existing.attachments
-      : agentAttachmentsToComposerAttachments(item.attachments);
+  // Keep local chip-encoded text and full composer attachments on the originating device so
+  // server sync doesn't overwrite inline PUA chips with `[annotation N]` and duplicate chips on Edit.
+  if (existing && existing.attachments.length > 0) {
+    return {
+      id: item.id,
+      text: existing.text,
+      attachments: existing.attachments,
+      ...(item.attachments?.length ? { sentAttachments: item.attachments } : {}),
+      ...(item.images?.length ? { sentImages: item.images } : {}),
+      syncedFromServer: true,
+      optimistic: false,
+    };
+  }
+  const files = agentAttachmentsToComposerAttachments(item.attachments);
+  const restored = restoreSentChips({
+    text: item.text,
+    attachments: item.attachments ?? [],
+    reserved: [],
+    newId: generateMessageId,
+  });
   return {
     id: item.id,
-    text: item.text,
-    attachments,
+    text: restored.text,
+    attachments: [...files, ...restored.annotations],
+    ...(item.attachments?.length ? { sentAttachments: item.attachments } : {}),
     ...(item.images?.length ? { sentImages: item.images } : {}),
     syncedFromServer: true,
     optimistic: false,

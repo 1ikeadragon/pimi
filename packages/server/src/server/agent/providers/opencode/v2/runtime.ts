@@ -77,6 +77,7 @@ export interface V2RuntimeAcquireOptions {
 // The runtime owns a credential for each subprocess; sessions only receive its authenticated client.
 export class V2Runtime {
   private current: Promise<Generation> | null = null;
+  private pendingAwaiters = new WeakMap<Promise<Generation>, number>();
   private generations = new Set<Generation>();
   private starts = new Set<Promise<Generation>>();
   private closed = false;
@@ -98,6 +99,33 @@ export class V2Runtime {
     });
   }
 
+  private handleAcquireFailure(
+    pending: Promise<Generation>,
+    signal: AbortSignal | undefined,
+  ): void {
+    const remaining = Math.max(0, (this.pendingAwaiters.get(pending) ?? 1) - 1);
+    this.pendingAwaiters.set(pending, remaining);
+    // Only clear/stop a shared startup when no other callers are awaiting it (or startup failed).
+    if (signal?.aborted && remaining > 0) return;
+    if (this.current === pending) this.current = null;
+    if (!signal?.aborted) return;
+    void pending
+      .then(async (started) => {
+        if (started.users !== 0 || (this.pendingAwaiters.get(pending) ?? 0) > 0) {
+          return undefined;
+        }
+        this.generations.delete(started);
+        await started.stop();
+        return undefined;
+      })
+      .catch((cleanupError: unknown) => {
+        this.options.logger.warn(
+          { error: String(cleanupError) },
+          "OpenCode canceled startup cleanup failed",
+        );
+      });
+  }
+
   async acquire(input: V2RuntimeAcquireOptions = {}): Promise<V2Connection> {
     if (this.closed) throw new Error("OpenCode runtime is closed");
     input.signal?.throwIfAborted();
@@ -115,28 +143,15 @@ export class V2Runtime {
       this.current ??= this.startTracked(selection);
       pending = this.current;
     }
+    this.pendingAwaiters.set(pending, (this.pendingAwaiters.get(pending) ?? 0) + 1);
     let generation: Generation;
     try {
       generation = await raceProviderRefreshAbort(input.signal, pending);
     } catch (error) {
-      if (this.current === pending) this.current = null;
-      if (input.signal?.aborted) {
-        void pending
-          .then(async (started) => {
-            if (started.users !== 0) return undefined;
-            this.generations.delete(started);
-            await started.stop();
-            return undefined;
-          })
-          .catch((cleanupError: unknown) => {
-            this.options.logger.warn(
-              { error: String(cleanupError) },
-              "OpenCode canceled startup cleanup failed",
-            );
-          });
-      }
+      this.handleAcquireFailure(pending, input.signal);
       throw error;
     }
+    this.pendingAwaiters.set(pending, Math.max(0, (this.pendingAwaiters.get(pending) ?? 1) - 1));
     if (!this.generations.has(generation)) {
       if (this.current === pending) this.current = null;
       throw new Error("OpenCode helper server exited");

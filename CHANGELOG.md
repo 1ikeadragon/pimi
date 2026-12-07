@@ -2,6 +2,22 @@
 
 [Upstream release history and contributor credits](https://github.com/1ikeadragon/pimi/blob/9eb9f9e9fe879845e4c398b066ef03a60ecc74d9/CHANGELOG.md#0153---2026-11-06)
 
+## 0.18.0 - 2026-12-07
+
+- Fix queued annotations and text attachments breaking `fetch_agents_response` and triggering a desktop reconnect loop (#7):
+  - Normalize `QueuedAgentMessageSchema.attachments` via `normalizeAgentAttachments` (matching `user_message`) so `zod-aot` no longer silently drops `"text"` attachments (annotations, workspace files, browser elements, plugin resources) and corrupt persisted attachments are dropped safely instead of poisoning agent list fetches.
+  - Add a build-time invariant check in `packages/protocol/scripts/generate-validation-aot.mjs` that fails codegen if any outbound `z.discriminatedUnion` contains an option `zod-aot` would silently drop.
+  - Serialize metadata objects and `Error` fields (`name`, `message`, `code`, `stack`) in `DaemonClient`'s console logger so Electron `main.log` records actionable error details instead of `[object Object]`, stop `DaemonProtocolError` from tearing down healthy WebSockets, and apply exponential backoff across repeated subscription bootstrap failures.
+- Fix `"Cannot replace agent … because its active run cancellation was not acknowledged"` and OpenCode provider reliability across v1 and v2:
+  - Overhaul OpenCode v2 `SessionTurns.interrupt()` to abort pre-dispatch `submit()` immediately via a per-turn `AbortController`, clear pending permissions best-effort, cap `session.interrupt()` at `1.5s` (treating 404/already-idle as acknowledged), fast-poll background recovery (`150ms`), clear `this.stopping` in `finally` so failed stops never poison `startTurn()` or `steerActiveTurn()`, and settle idle interrupted/shutdown turns without deadlocking.
+  - Fix OpenCode v2 `SessionPermissions.reconcile()` to prune resolved permissions and forms, forward child permission resolution events before root-session filtering, add a 30s timeout for non-SSE requests in `createGuardedFetch`, guard `steerActiveTurn()` on slash commands / pre-dispatch / inactive rejections, stop hardcoding `agent: "build"` on session creation, normalize `"default"` thinking variants, and guard shared `V2Runtime.acquire()` startup against single-caller aborts.
+  - Fix OpenCode v1 `interrupt()` 2s timer collision (lowered internal abort cap to `1.5s`), wire pre-dispatch abort checks in `startTurn()`, reset poisoned `abortSettlement`/`turnState` in `reconnect()`, guard against trailing `session.idle`/`session.status(idle)` pairs prematurely completing the next queued turn, guard `reconcileAfterGap()` before dispatch acceptance, fix `steerActiveTurn()` error leaks, and check SDK errors in `respondToPermission()`.
+  - Fix `AgentManager.cancelAgentRunNow()` synthesizing a phantom autonomous run when `lifecycle === "running"` is held only by `pendingReplacement`, and restore `idle`/`error` lifecycle when a replacement fails so agents never wedge in `"running"`.
+- Fix server and client message queueing & steering edge cases:
+  - Prevent auto-drain and idle-queue fallback from interrupting a newly started turn (`replaceRunning: false` / `AgentBusyError`), skip draining archived agents (`unarchive: false`), prevent double-send in `handleSendQueuedAgentMessageNowRequest` when a socket aborts or start-wait times out after dispatch, and drain stranded queues after concurrent turn completion, permission resolution, and out-of-band slash commands.
+  - Harden `SqlQueuedMessageStore` (`claimNext` skips malformed head rows, `enqueue` replaces corrupt duplicate IDs cleanly, `reorder` updates stored JSON `updatedAt`).
+  - Serialize per-agent client queue RPCs (`enqueue`, `remove`, `edit`, `reorder`, `sendNow`) with canceled-optimistic-ID tracking so image encoding never reorders items, deleted optimistic items never resurrect, and "Send now" never double-sends; preserve inline annotation chips across sync and cross-device Edit (`restoreSentChips`), and display attachment titles in the queue tray.
+
 ## 0.17.100 - 2026-12-07
 
 - Add **Paper Highlights & Ask Agent** inside the Spaces Paper Reader:

@@ -80,6 +80,15 @@ export class SessionPermissions {
       this.getClient().permission.list({ sessionID }),
       this.getClient().session.form.list({ sessionID }),
     ]);
+    const liveIds = new Set<string>([
+      ...permissions.map((request) => request.id),
+      ...forms.map((form) => form.id),
+    ]);
+    for (const requestId of Array.from(this.pending.keys())) {
+      if (this.isOwnedBy(requestId, sessionID) && !liveIds.has(requestId)) {
+        this.resolvePending(requestId, { behavior: "allow" });
+      }
+    }
     for (const request of permissions) {
       if (this.pending.has(request.id)) continue;
       const pending: AgentPermissionRequest = {
