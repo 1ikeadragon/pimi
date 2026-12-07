@@ -2,9 +2,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type * as pdfjsLib from "pdfjs-dist";
 import { Eye, IndentIncrease } from "lucide-react";
-import * as Tooltip from "@radix-ui/react-tooltip";
 import { REFERENCE_PATTERN } from "../public/spaces-scannable.js";
-import { InlinePdfFigure } from "./PdfCanvasViewer.js";
+import { InlinePdfFigure, type PaperHighlight } from "./PdfCanvasViewer.js";
 
 export interface ParsedLine {
   text: string;
@@ -42,8 +41,8 @@ interface IndentSheetProps {
   foldClauses: boolean;
   fontScale: number;
   paperTint: string;
+  highlights?: PaperHighlight[];
   jumpRequest: { sectionId?: string; page?: number; nonce: number } | null;
-  portalContainer?: HTMLElement;
   onToggleFocus: () => void;
   onToggleFold: () => void;
   onChangeScale: (delta: number) => void;
@@ -79,51 +78,96 @@ function renderEditorialText(text: string): React.ReactNode {
   return parts.length ? parts : text;
 }
 
+function renderHighlightedText(text: string, highlights?: PaperHighlight[]): React.ReactNode {
+  if (!highlights?.length || !text) return renderEditorialText(text);
+  const lower = text.toLowerCase();
+  const spans: Array<{ start: number; end: number; color: string; id: string }> = [];
+  for (const hl of highlights) {
+    const q = hl.quote.replace(/\s+/g, " ").trim();
+    if (q.length < 3) continue;
+    const qLower = q.toLowerCase();
+    let idx = lower.indexOf(qLower);
+    let len = qLower.length;
+    if (idx < 0 && qLower.length > 18 && lower.length > 14) {
+      // Partial overlap when a highlight spans multiple clause lines.
+      const trimmedLine = lower.trim();
+      if (trimmedLine.length >= 12 && qLower.includes(trimmedLine)) {
+        idx = lower.indexOf(trimmedLine);
+        len = trimmedLine.length;
+      }
+    }
+    if (idx < 0) continue;
+    const end = idx + len;
+    if (spans.some((s) => idx < s.end && end > s.start)) continue;
+    spans.push({ start: idx, end, color: hl.color, id: hl.id });
+  }
+  if (!spans.length) return renderEditorialText(text);
+  spans.sort((a, b) => a.start - b.start);
+  const out: React.ReactNode[] = [];
+  let pos = 0;
+  for (const span of spans) {
+    if (span.start > pos) {
+      out.push(
+        <React.Fragment key={`t-${pos}`}>
+          {renderEditorialText(text.slice(pos, span.start))}
+        </React.Fragment>,
+      );
+    }
+    out.push(
+      <mark key={`h-${span.id}-${span.start}`} className={`pr-hl-mark pr-hl-${span.color}`}>
+        {renderEditorialText(text.slice(span.start, span.end))}
+      </mark>,
+    );
+    pos = span.end;
+  }
+  if (pos < text.length) {
+    out.push(
+      <React.Fragment key={`t-${pos}`}>{renderEditorialText(text.slice(pos))}</React.Fragment>,
+    );
+  }
+  return out;
+}
+
 interface TintDotProps {
   id: string;
   label: string;
   active: boolean;
-  portalContainer?: HTMLElement;
   onSelect: (id: string) => void;
 }
 
-function TintDot({ id, label, active, portalContainer, onSelect }: TintDotProps) {
+function TintDot({ id, label, active, onSelect }: TintDotProps) {
   const handleClick = useCallback(() => onSelect(id), [id, onSelect]);
   return (
-    <Tooltip.Root>
-      <Tooltip.Trigger asChild>
-        <button
-          type="button"
-          className={`pr-tint-dot pr-tint-${id}`}
-          aria-label={label}
-          aria-pressed={active}
-          onClick={handleClick}
-        />
-      </Tooltip.Trigger>
-      <Tooltip.Portal container={portalContainer}>
-        <Tooltip.Content className="pr-tooltip" sideOffset={6}>
-          {label}
-        </Tooltip.Content>
-      </Tooltip.Portal>
-    </Tooltip.Root>
+    <button
+      type="button"
+      className={`pr-tint-dot pr-tint-${id}`}
+      aria-label={label}
+      aria-pressed={active}
+      title={label}
+      onClick={handleClick}
+    />
   );
 }
 
 interface EditorialParaProps {
   paraKey: string;
   lines: ParsedLine[];
+  pageNumber?: number | null;
   pageAnchor?: number;
   isCaption?: boolean;
   focused: boolean;
+  highlights?: PaperHighlight[];
   onFocusPara: (key: string) => void;
 }
 
 function EditorialPara({
   paraKey,
   lines,
+  pageNumber,
   pageAnchor,
   isCaption,
   focused,
+  highlights,
   onFocusPara,
 }: EditorialParaProps) {
   const handleClick = useCallback(() => onFocusPara(paraKey), [paraKey, onFocusPara]);
@@ -134,7 +178,13 @@ function EditorialPara({
   const paraClass =
     "indent-para" + (focused ? " is-focused" : "") + (isCaption ? " indent-para-caption" : "");
   return (
-    <div className={paraClass} data-page-anchor={pageAnchor} tabIndex={0} onClick={handleClick}>
+    <div
+      className={paraClass}
+      data-page-number={pageNumber ?? undefined}
+      data-page-anchor={pageAnchor}
+      tabIndex={0}
+      onClick={handleClick}
+    >
       {keyedLines.map(({ line, key }) => (
         <p
           key={key}
@@ -143,7 +193,7 @@ function EditorialPara({
             (line.continuation ? " indent-cont" : "")
           }
         >
-          {renderEditorialText(line.text)}
+          {renderHighlightedText(line.text, highlights)}
         </p>
       ))}
     </div>
@@ -159,8 +209,8 @@ export function IndentSheet({
   foldClauses,
   fontScale,
   paperTint,
+  highlights,
   jumpRequest,
-  portalContainer,
   onToggleFocus,
   onToggleFold,
   onChangeScale,
@@ -293,9 +343,11 @@ export function IndentSheet({
                   <EditorialPara
                     paraKey={paraKey}
                     lines={blk.lines}
+                    pageNumber={blk.pageNumber}
                     pageAnchor={!showPageBreak ? pageAnchor : undefined}
                     isCaption={Boolean(blk.figureLabel)}
                     focused={focusedParaKey === paraKey}
+                    highlights={highlights}
                     onFocusPara={setFocusedParaKey}
                   />
                 </React.Fragment>
@@ -329,7 +381,6 @@ export function IndentSheet({
               id={tint.id}
               label={tint.label}
               active={paperTint === tint.id}
-              portalContainer={portalContainer}
               onSelect={onChangeTint}
             />
           ))}
@@ -337,83 +388,51 @@ export function IndentSheet({
 
         <span className="pr-bar-divider" aria-hidden="true" />
 
-        <Tooltip.Root>
-          <Tooltip.Trigger asChild>
-            <button
-              type="button"
-              className="pr-chip-toggle"
-              data-action="fold"
-              aria-pressed={foldClauses}
-              onClick={onToggleFold}
-            >
-              <IndentIncrease size={13.5} strokeWidth={1.75} />
-              <span>Clauses</span>
-            </button>
-          </Tooltip.Trigger>
-          <Tooltip.Portal container={portalContainer}>
-            <Tooltip.Content className="pr-tooltip" sideOffset={8}>
-              Indent conditional &amp; contrast clauses (verbatim text)
-            </Tooltip.Content>
-          </Tooltip.Portal>
-        </Tooltip.Root>
+        <button
+          type="button"
+          className="pr-chip-toggle"
+          data-action="fold"
+          aria-pressed={foldClauses}
+          title="Indent conditional & contrast clauses (verbatim text)"
+          onClick={onToggleFold}
+        >
+          <IndentIncrease size={13.5} strokeWidth={1.75} />
+          <span>Clauses</span>
+        </button>
 
-        <Tooltip.Root>
-          <Tooltip.Trigger asChild>
-            <button
-              type="button"
-              className="pr-chip-toggle"
-              data-action="focus"
-              aria-pressed={focusMode}
-              onClick={onToggleFocus}
-            >
-              <Eye size={13.5} strokeWidth={1.75} />
-              <span>Focus</span>
-            </button>
-          </Tooltip.Trigger>
-          <Tooltip.Portal container={portalContainer}>
-            <Tooltip.Content className="pr-tooltip" sideOffset={8}>
-              Softly dim surrounding paragraphs while reading
-            </Tooltip.Content>
-          </Tooltip.Portal>
-        </Tooltip.Root>
+        <button
+          type="button"
+          className="pr-chip-toggle"
+          data-action="focus"
+          aria-pressed={focusMode}
+          title="Softly dim surrounding paragraphs while reading"
+          onClick={onToggleFocus}
+        >
+          <Eye size={13.5} strokeWidth={1.75} />
+          <span>Focus</span>
+        </button>
 
         <span className="pr-bar-divider" aria-hidden="true" />
 
-        <Tooltip.Root>
-          <Tooltip.Trigger asChild>
-            <button
-              type="button"
-              className="pr-size-btn"
-              aria-label="Smaller text"
-              onClick={handleSmaller}
-            >
-              A−
-            </button>
-          </Tooltip.Trigger>
-          <Tooltip.Portal container={portalContainer}>
-            <Tooltip.Content className="pr-tooltip" sideOffset={8}>
-              Smaller text
-            </Tooltip.Content>
-          </Tooltip.Portal>
-        </Tooltip.Root>
+        <button
+          type="button"
+          className="pr-size-btn"
+          aria-label="Smaller text"
+          title="Smaller text"
+          onClick={handleSmaller}
+        >
+          A−
+        </button>
 
-        <Tooltip.Root>
-          <Tooltip.Trigger asChild>
-            <button
-              type="button"
-              className="pr-size-btn"
-              aria-label="Larger text"
-              onClick={handleLarger}
-            >
-              A+
-            </button>
-          </Tooltip.Trigger>
-          <Tooltip.Portal container={portalContainer}>
-            <Tooltip.Content className="pr-tooltip" sideOffset={8}>
-              Larger text
-            </Tooltip.Content>
-          </Tooltip.Portal>
-        </Tooltip.Root>
+        <button
+          type="button"
+          className="pr-size-btn"
+          aria-label="Larger text"
+          title="Larger text"
+          onClick={handleLarger}
+        >
+          A+
+        </button>
       </div>
     </div>
   );

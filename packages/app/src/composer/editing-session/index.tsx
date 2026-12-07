@@ -22,6 +22,13 @@ export interface ComposerRetainedEditor {
   focused: boolean;
 }
 
+let activePromptInserter: ((prompt: string) => boolean) | null = null;
+
+/** Inserts a prompt (e.g. a quoted passage from Spaces Paper Reader) into the active chat composer. */
+export function insertPromptIntoActiveComposer(prompt: string): boolean {
+  return activePromptInserter ? activePromptInserter(prompt) : false;
+}
+
 /**
  * Editing state that outlives the editor's mount. Draft text belongs to its draft
  * owner; the editor keeps its own live buffer across layout modes. Switching between
@@ -41,8 +48,11 @@ export class ComposerEditingSession {
   getFullscreen = () => this.fullscreen;
   attachEditor(editor: NonNullable<ComposerEditingSession["editor"]>) {
     this.editor = editor;
+    const inserter = (prompt: string) => this.insertPrompt(prompt);
+    activePromptInserter = inserter;
     return () => {
       if (this.editor === editor) this.editor = null;
+      if (activePromptInserter === inserter && !this.editor) activePromptInserter = null;
     };
   }
   insertCommand(command: string) {
@@ -52,6 +62,16 @@ export class ComposerEditingSession {
     const nextText = `${text}${text && !/\s$/.test(text) ? " " : ""}${command} `;
     editor.replaceText(nextText, { start: nextText.length, end: nextText.length });
     editor.focus();
+  }
+  insertPrompt(prompt: string): boolean {
+    const editor = this.editor;
+    if (!editor) return false;
+    const text = editor.getText();
+    const sep = text && !text.endsWith("\n") ? "\n\n" : "";
+    const nextText = `${text}${sep}${prompt}`;
+    editor.replaceText(nextText, { start: nextText.length, end: nextText.length });
+    editor.focus();
+    return true;
   }
   /** Called by the unmounting editor; the next mount of this session takes it. */
   retainEditor(retained: ComposerRetainedEditor) {

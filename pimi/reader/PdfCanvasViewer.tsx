@@ -2,9 +2,27 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as pdfjsLib from "pdfjs-dist";
 import { Eye, Maximize2, Minimize2, ZoomIn, ZoomOut } from "lucide-react";
-import * as Tooltip from "@radix-ui/react-tooltip";
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
+
+export type PaperHighlightColor = "yellow" | "rose" | "mint" | "sky";
+
+export interface PaperHighlightRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface PaperHighlight {
+  id: string;
+  quote: string;
+  color: PaperHighlightColor;
+  pageNumber?: number;
+  note?: string;
+  rects?: PaperHighlightRect[];
+  createdAt?: string;
+}
 
 export interface TocEntry {
   id: string;
@@ -271,6 +289,25 @@ export function usePdfDocument(
   return { pdfDoc, numPages, defaultAspect, loading, error };
 }
 
+function PdfHighlightRectBox({
+  rect,
+  color,
+}: {
+  rect: PaperHighlightRect;
+  color: PaperHighlightColor;
+}) {
+  const style = useMemo<React.CSSProperties>(
+    () => ({
+      left: `${rect.x * 100}%`,
+      top: `${rect.y * 100}%`,
+      width: `${rect.w * 100}%`,
+      height: `${rect.h * 100}%`,
+    }),
+    [rect.x, rect.y, rect.w, rect.h],
+  );
+  return <span className={`pr-pdf-hl-rect pr-hl-${color}`} style={style} />;
+}
+
 interface PdfPageCanvasProps {
   pdfDoc: pdfjsLib.PDFDocumentProxy;
   pageNumber: number;
@@ -278,6 +315,7 @@ interface PdfPageCanvasProps {
   defaultAspect: number;
   isActivePage: boolean;
   focusMode: boolean;
+  highlights: PaperHighlight[];
   registerPageEl: (pageNumber: number, el: HTMLDivElement | null) => void;
 }
 
@@ -288,10 +326,12 @@ const PdfPageCanvas = React.memo(function PdfPageCanvas({
   defaultAspect,
   isActivePage,
   focusMode,
+  highlights,
   registerPageEl,
 }: PdfPageCanvasProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const textLayerRef = useRef<HTMLDivElement | null>(null);
   const [visible, setVisible] = useState(pageNumber <= 3);
   const [rendered, setRendered] = useState(false);
   const [aspect, setAspect] = useState(defaultAspect);
@@ -323,6 +363,7 @@ const PdfPageCanvas = React.memo(function PdfPageCanvas({
     if (!visible || targetWidth < 120) return;
     let cancelled = false;
     let renderTask: pdfjsLib.RenderTask | null = null;
+    let textLayerTask: { cancel(): void } | null = null;
 
     (async () => {
       try {
@@ -333,6 +374,7 @@ const PdfPageCanvas = React.memo(function PdfPageCanvas({
         if (Math.abs(nextAspect - aspect) > 0.01) setAspect(nextAspect);
 
         const scale = targetWidth / baseViewport.width;
+        const cssViewport = page.getViewport({ scale });
         const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
         const renderViewport = page.getViewport({ scale: scale * dpr });
         const canvas = canvasRef.current;
@@ -340,8 +382,8 @@ const PdfPageCanvas = React.memo(function PdfPageCanvas({
 
         canvas.width = Math.floor(renderViewport.width);
         canvas.height = Math.floor(renderViewport.height);
-        canvas.style.width = `${Math.floor(baseViewport.width * scale)}px`;
-        canvas.style.height = `${Math.floor(baseViewport.height * scale)}px`;
+        canvas.style.width = `${Math.floor(cssViewport.width)}px`;
+        canvas.style.height = `${Math.floor(cssViewport.height)}px`;
 
         const ctx = canvas.getContext("2d", { alpha: false });
         if (!ctx) return;
@@ -350,7 +392,25 @@ const PdfPageCanvas = React.memo(function PdfPageCanvas({
 
         renderTask = page.render({ canvasContext: ctx, viewport: renderViewport, canvas });
         await renderTask.promise;
-        if (!cancelled) setRendered(true);
+        if (cancelled) return;
+        setRendered(true);
+
+        const textHost = textLayerRef.current;
+        if (textHost && typeof pdfjsLib.TextLayer === "function") {
+          textHost.replaceChildren();
+          textHost.style.setProperty("--scale-factor", String(scale));
+          const textLayer = new pdfjsLib.TextLayer({
+            textContentSource: page.streamTextContent(),
+            container: textHost,
+            viewport: cssViewport,
+          });
+          textLayerTask = textLayer;
+          try {
+            await textLayer.render();
+          } catch {
+            // Ignore text layer cancellation errors.
+          }
+        }
       } catch (err: unknown) {
         if (
           err &&
@@ -367,6 +427,7 @@ const PdfPageCanvas = React.memo(function PdfPageCanvas({
       cancelled = true;
       try {
         renderTask?.cancel();
+        textLayerTask?.cancel();
       } catch {
         // Ignore cancellation errors.
       }
@@ -383,9 +444,28 @@ const PdfPageCanvas = React.memo(function PdfPageCanvas({
 
   const pageClass = "pr-pdf-page" + (focusMode && !isActivePage ? " is-dimmed" : "");
 
+  const pageHighlights = useMemo(
+    () => highlights.filter((h) => h.pageNumber === pageNumber && h.rects && h.rects.length > 0),
+    [highlights, pageNumber],
+  );
+
   return (
     <div ref={setRef} className={pageClass} data-page-number={pageNumber} style={pageStyle}>
       <canvas ref={canvasRef} className={rendered ? "pr-pdf-canvas is-ready" : "pr-pdf-canvas"} />
+      {pageHighlights.length > 0 ? (
+        <div className="pr-pdf-highlights" aria-hidden="true">
+          {pageHighlights.map((hl) =>
+            hl.rects?.map((r) => (
+              <PdfHighlightRectBox
+                key={`${hl.id}-${r.x}-${r.y}-${r.w}-${r.h}`}
+                rect={r}
+                color={hl.color}
+              />
+            )),
+          )}
+        </div>
+      ) : null}
+      <div ref={textLayerRef} className="pr-pdf-text-layer textLayer" />
       {!rendered && <div className="pr-pdf-page-skeleton">Page {pageNumber}</div>}
       <span className="pr-pdf-page-badge">{pageNumber}</span>
     </div>
@@ -514,8 +594,8 @@ interface PdfCanvasViewerProps {
   docState: PdfDocumentState;
   focusMode: boolean;
   isMaximized?: boolean;
+  highlights: PaperHighlight[];
   jumpRequest: { page: number; nonce: number } | null;
-  portalContainer?: HTMLElement;
   onToggleFocus: () => void;
   onToggleMaximize?: () => void;
   onActivePageChange?: (page: number) => void;
@@ -525,8 +605,8 @@ export function PdfCanvasViewer({
   docState,
   focusMode,
   isMaximized = false,
+  highlights,
   jumpRequest,
-  portalContainer,
   onToggleFocus,
   onToggleMaximize,
   onActivePageChange,
@@ -534,11 +614,11 @@ export function PdfCanvasViewer({
   const { pdfDoc, numPages, defaultAspect, loading, error } = docState;
   const scrollWrapRef = useRef<HTMLDivElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const lampRef = useRef<HTMLDivElement | null>(null);
   const pageElsRef = useRef<Map<number, HTMLDivElement>>(new Map());
   const [currentPage, setCurrentPage] = useState(1);
   const [containerWidth, setContainerWidth] = useState(640);
   const [zoom, setZoom] = useState(1);
-  const [focusBandPct, setFocusBandPct] = useState(38);
 
   const registerPageEl = useCallback((pageNumber: number, el: HTMLDivElement | null) => {
     if (el) pageElsRef.current.set(pageNumber, el);
@@ -601,11 +681,12 @@ export function PdfCanvasViewer({
     (e: React.PointerEvent<HTMLDivElement>) => {
       if (!focusMode) return;
       const wrap = scrollWrapRef.current;
-      if (!wrap) return;
+      const lamp = lampRef.current;
+      if (!wrap || !lamp) return;
       const rect = wrap.getBoundingClientRect();
       if (rect.height <= 0) return;
       const pct = Math.max(12, Math.min(88, ((e.clientY - rect.top) / rect.height) * 100));
-      setFocusBandPct(Math.round(pct * 10) / 10);
+      lamp.style.setProperty("--focus-y", `${Math.round(pct * 10) / 10}%`);
     },
     [focusMode],
   );
@@ -619,11 +700,6 @@ export function PdfCanvasViewer({
     [],
   );
   const handleZoomReset = useCallback(() => setZoom(1), []);
-
-  const spotlightStyle = useMemo<React.CSSProperties>(
-    () => ({ "--focus-y": `${focusBandPct}%` }) as React.CSSProperties,
-    [focusBandPct],
-  );
 
   const maxBaseWidth = isMaximized ? Math.max(980, containerWidth - 48) : 880;
   const baseWidth = Math.max(280, Math.min(maxBaseWidth, containerWidth - 48));
@@ -650,6 +726,7 @@ export function PdfCanvasViewer({
                   defaultAspect={defaultAspect}
                   isActivePage={pg === currentPage}
                   focusMode={focusMode}
+                  highlights={highlights}
                   registerPageEl={registerPageEl}
                 />
               ))}
@@ -657,9 +734,9 @@ export function PdfCanvasViewer({
           )}
         </div>
 
-        {/* Soft feathery reading spotlight — zero hard DevTools boxes */}
+        {/* Soft feathery reading spotlight — updates CSS var via ref (0 React re-renders) */}
         {focusMode && pdfDoc && (
-          <div className="pr-pdf-focus-lamp" style={spotlightStyle} aria-hidden="true" />
+          <div ref={lampRef} className="pr-pdf-focus-lamp" aria-hidden="true" />
         )}
 
         {/* Floating minimal bottom HUD pill */}
@@ -671,105 +748,65 @@ export function PdfCanvasViewer({
 
             <span className="pr-bar-divider" aria-hidden="true" />
 
-            <Tooltip.Root>
-              <Tooltip.Trigger asChild>
-                <button
-                  type="button"
-                  className="pr-icon-btn"
-                  aria-label="Zoom out"
-                  onClick={handleZoomOut}
-                >
-                  <ZoomOut size={14} strokeWidth={1.75} />
-                </button>
-              </Tooltip.Trigger>
-              <Tooltip.Portal container={portalContainer}>
-                <Tooltip.Content className="pr-tooltip" sideOffset={8}>
-                  Zoom out
-                </Tooltip.Content>
-              </Tooltip.Portal>
-            </Tooltip.Root>
+            <button
+              type="button"
+              className="pr-icon-btn"
+              aria-label="Zoom out"
+              title="Zoom out"
+              onClick={handleZoomOut}
+            >
+              <ZoomOut size={14} strokeWidth={1.75} />
+            </button>
 
-            <Tooltip.Root>
-              <Tooltip.Trigger asChild>
-                <button
-                  type="button"
-                  className="pr-zoom-readout-btn"
-                  aria-label="Reset zoom to 100%"
-                  onClick={handleZoomReset}
-                >
-                  {Math.round(zoom * 100)}%
-                </button>
-              </Tooltip.Trigger>
-              <Tooltip.Portal container={portalContainer}>
-                <Tooltip.Content className="pr-tooltip" sideOffset={8}>
-                  Reset zoom to 100%
-                </Tooltip.Content>
-              </Tooltip.Portal>
-            </Tooltip.Root>
+            <button
+              type="button"
+              className="pr-zoom-readout-btn"
+              aria-label="Reset zoom to 100%"
+              title="Reset zoom to 100%"
+              onClick={handleZoomReset}
+            >
+              {Math.round(zoom * 100)}%
+            </button>
 
-            <Tooltip.Root>
-              <Tooltip.Trigger asChild>
-                <button
-                  type="button"
-                  className="pr-icon-btn"
-                  aria-label="Zoom in"
-                  onClick={handleZoomIn}
-                >
-                  <ZoomIn size={14} strokeWidth={1.75} />
-                </button>
-              </Tooltip.Trigger>
-              <Tooltip.Portal container={portalContainer}>
-                <Tooltip.Content className="pr-tooltip" sideOffset={8}>
-                  Zoom in
-                </Tooltip.Content>
-              </Tooltip.Portal>
-            </Tooltip.Root>
+            <button
+              type="button"
+              className="pr-icon-btn"
+              aria-label="Zoom in"
+              title="Zoom in"
+              onClick={handleZoomIn}
+            >
+              <ZoomIn size={14} strokeWidth={1.75} />
+            </button>
 
             <span className="pr-bar-divider" aria-hidden="true" />
 
-            <Tooltip.Root>
-              <Tooltip.Trigger asChild>
-                <button
-                  type="button"
-                  className="pr-chip-toggle"
-                  data-action="pdf-focus"
-                  aria-pressed={focusMode}
-                  onClick={onToggleFocus}
-                >
-                  <Eye size={13.5} strokeWidth={1.75} />
-                  <span>Focus</span>
-                </button>
-              </Tooltip.Trigger>
-              <Tooltip.Portal container={portalContainer}>
-                <Tooltip.Content className="pr-tooltip" sideOffset={8}>
-                  Soft reading spotlight
-                </Tooltip.Content>
-              </Tooltip.Portal>
-            </Tooltip.Root>
+            <button
+              type="button"
+              className="pr-chip-toggle"
+              data-action="pdf-focus"
+              aria-pressed={focusMode}
+              title="Soft reading spotlight"
+              onClick={onToggleFocus}
+            >
+              <Eye size={13.5} strokeWidth={1.75} />
+              <span>Focus</span>
+            </button>
 
             {onToggleMaximize ? (
-              <Tooltip.Root>
-                <Tooltip.Trigger asChild>
-                  <button
-                    type="button"
-                    className={isMaximized ? "pr-icon-btn is-active" : "pr-icon-btn"}
-                    aria-label={isMaximized ? "Restore panels" : "Maximize PDF view"}
-                    aria-pressed={isMaximized}
-                    onClick={onToggleMaximize}
-                  >
-                    {isMaximized ? (
-                      <Minimize2 size={13.5} strokeWidth={1.75} />
-                    ) : (
-                      <Maximize2 size={13.5} strokeWidth={1.75} />
-                    )}
-                  </button>
-                </Tooltip.Trigger>
-                <Tooltip.Portal container={portalContainer}>
-                  <Tooltip.Content className="pr-tooltip" sideOffset={8}>
-                    {isMaximized ? "Restore panels" : "Full-width reading"}
-                  </Tooltip.Content>
-                </Tooltip.Portal>
-              </Tooltip.Root>
+              <button
+                type="button"
+                className={isMaximized ? "pr-icon-btn is-active" : "pr-icon-btn"}
+                aria-label={isMaximized ? "Restore panels" : "Maximize PDF view"}
+                aria-pressed={isMaximized}
+                title={isMaximized ? "Restore panels" : "Full-width reading"}
+                onClick={onToggleMaximize}
+              >
+                {isMaximized ? (
+                  <Minimize2 size={13.5} strokeWidth={1.75} />
+                ) : (
+                  <Maximize2 size={13.5} strokeWidth={1.75} />
+                )}
+              </button>
             ) : null}
           </div>
         )}

@@ -318,6 +318,7 @@ export interface DesktopHostBridge {
     subscribe: (listener: () => void) => () => void;
   };
   onPimiWorkspaceClick?: (listener: () => void) => () => void;
+  onPimiWorkspaceAskAgent?: (listener: (prompt: string) => void) => () => void;
   pimiVoice?: {
     runCommand: (input: PimiVoiceCommandInput) => Promise<PimiVoiceResult>;
     /** Progress lines from the command now running, such as "Searching Spaces". */

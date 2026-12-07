@@ -201,6 +201,15 @@ contextBridge.exposeInMainWorld("pimiDesktop", {
             ipcRenderer.removeListener("pimi:workspace:click", onClick);
           };
         },
+        onPimiWorkspaceAskAgent: (listener: (prompt: string) => void) => {
+          const onAsk = (_event: unknown, prompt: unknown) => {
+            if (typeof prompt === "string" && prompt.trim()) listener(prompt);
+          };
+          ipcRenderer.on("pimi:workspace:ask-agent", onAsk);
+          return () => {
+            ipcRenderer.removeListener("pimi:workspace:ask-agent", onAsk);
+          };
+        },
         pimiVoice: {
           runCommand: (input: PimiVoiceCommandInput): Promise<PimiVoiceResult> =>
             ipcRenderer.invoke("pimi:voice:command", input),

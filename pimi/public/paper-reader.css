@@ -261,6 +261,7 @@
   background: var(--canvas);
   box-shadow: var(--control-shadow);
   z-index: 0;
+  pointer-events: none;
 }
 
 .pr-mode-tab-content {
@@ -270,9 +271,19 @@
   align-items: center;
   gap: 5px;
   line-height: 1;
+  pointer-events: none;
 }
 
-/* Radix Select for Reading Status — dead-center Pimi control */
+/* Status Popover — dead-center Pimi control, zero body pointer-events lock */
+.pr-status-wrap {
+  position: relative;
+}
+
+.pr-status-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+}
 .pr-status-trigger {
   display: inline-flex;
   align-items: center;
@@ -360,18 +371,25 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  width: 100%;
   height: 30px;
   padding: 0 28px 0 9px;
+  border: 0;
   border-radius: 7px;
+  background: transparent;
+  font: inherit;
   font-size: 12.5px;
   font-weight: 500;
   color: var(--text);
+  text-align: left;
   cursor: pointer;
   outline: none;
   user-select: none;
   transition: background-color 100ms ease;
 }
 
+.pr-select-item:hover,
+.pr-select-item.is-selected,
 .pr-select-item[data-highlighted] {
   background: var(--raised);
 }
@@ -387,6 +405,7 @@
 /* Radix Tooltip */
 .pr-tooltip {
   z-index: 80;
+  pointer-events: none;
   padding: 5px 9px;
   border: 1px solid var(--control-line);
   border-radius: 7px;
@@ -1401,4 +1420,286 @@
   height: 31px;
   padding: 0 12px;
   font-size: 12.5px;
+}
+
+/* ---- PDF.js Selectable Text Layer, Paper Highlights & Floating Selection Bar ---- */
+.pr-pdf-text-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  line-height: 1;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  z-index: 2;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.pr-pdf-text-layer :is(span, br) {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+}
+
+.pr-pdf-text-layer ::selection {
+  background: color-mix(in srgb, var(--accent) 32%, transparent);
+}
+
+.pr-pdf-highlights {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.pr-pdf-hl-rect {
+  position: absolute;
+  border-radius: 2px;
+  mix-blend-mode: multiply;
+}
+
+.pr-hl-yellow {
+  background: rgb(253 224 71 / 0.45);
+}
+
+.pr-hl-rose {
+  background: rgb(251 113 133 / 0.34);
+}
+
+.pr-hl-mint {
+  background: rgb(74 222 128 / 0.34);
+}
+
+.pr-hl-sky {
+  background: rgb(56 189 248 / 0.34);
+}
+
+.pr-hl-mark {
+  color: inherit;
+  border-radius: 3px;
+  padding: 0 2px;
+}
+
+.pr-hl-mark.pr-hl-yellow {
+  background: light-dark(rgb(253 224 71 / 0.45), rgb(250 204 21 / 0.28));
+}
+
+.pr-hl-mark.pr-hl-rose {
+  background: light-dark(rgb(251 113 133 / 0.3), rgb(251 113 133 / 0.28));
+}
+
+.pr-hl-mark.pr-hl-mint {
+  background: light-dark(rgb(74 222 128 / 0.3), rgb(74 222 128 / 0.24));
+}
+
+.pr-hl-mark.pr-hl-sky {
+  background: light-dark(rgb(56 189 248 / 0.3), rgb(56 189 248 / 0.26));
+}
+
+/* Floating Selection Action Bar */
+.pr-selection-bar {
+  position: fixed;
+  transform: translate(-50%, -100%);
+  z-index: 70;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 34px;
+  padding: 0 8px;
+  border: 1px solid var(--control-line);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--canvas) 94%, transparent);
+  backdrop-filter: blur(14px);
+  box-shadow: var(--shadow);
+  animation: prPopIn 120ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pr-sel-colors {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 2px;
+}
+
+.pr-sel-dot {
+  width: 15px;
+  height: 15px;
+  padding: 0;
+  border: 1px solid rgb(0 0 0 / 0.16);
+  border-radius: 50%;
+  cursor: pointer;
+  transition: transform 110ms ease;
+}
+
+.pr-sel-dot:hover {
+  transform: scale(1.18);
+}
+
+.pr-sel-dot-yellow {
+  background: #fde047;
+}
+
+.pr-sel-dot-rose {
+  background: #fb7185;
+}
+
+.pr-sel-dot-mint {
+  background: #4ade80;
+}
+
+.pr-sel-dot-sky {
+  background: #38bdf8;
+}
+
+.pr-sel-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 110ms ease;
+}
+
+.pr-sel-btn:hover {
+  background: var(--hover);
+}
+
+.pr-sel-btn-accent {
+  color: var(--accent);
+}
+
+.pr-sel-icon-btn {
+  width: 24px;
+  padding: 0;
+  justify-content: center;
+}
+
+.pr-ask-btn {
+  color: var(--text);
+}
+
+/* Highlights list inside Notes drawer */
+.pr-hl-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.pr-hl-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-left-width: 3px;
+  border-radius: 8px;
+  background: var(--canvas);
+}
+
+.pr-hl-card-yellow {
+  border-left-color: #eab308;
+}
+
+.pr-hl-card-rose {
+  border-left-color: #f43f5e;
+}
+
+.pr-hl-card-mint {
+  border-left-color: #22c55e;
+}
+
+.pr-hl-card-sky {
+  border-left-color: #0ea5e9;
+}
+
+.pr-hl-quote {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.48;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pr-hl-quote:hover {
+  color: var(--text);
+  opacity: 0.88;
+}
+
+.pr-hl-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.pr-hl-page {
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--raised);
+  color: var(--muted);
+  font: inherit;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pr-hl-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pr-hl-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.pr-hl-action-btn:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.pr-hl-ask {
+  color: var(--accent);
+}
+
+.pr-hl-empty {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
 }

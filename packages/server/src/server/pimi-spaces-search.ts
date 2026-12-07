@@ -25,6 +25,7 @@ function cardText(card: SpaceCard, extraText?: string): string {
     card.meta?.tags?.join(" "),
     card.meta?.readingStatus,
     card.meta?.note,
+    card.meta?.highlights?.map((h) => `${h.quote} ${h.note ?? ""}`).join(" "),
   ].filter(Boolean);
 
   if (card.kind === "note") return [...metaParts, card.text].filter(Boolean).join("\n");

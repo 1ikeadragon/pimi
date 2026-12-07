@@ -1,11 +1,17 @@
 // Pimi. PolyForm-Noncommercial-1.0.0.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import * as Tooltip from "@radix-ui/react-tooltip";
 import { MotionConfig, motion } from "motion/react";
 import { parseScannablePaper } from "../public/spaces-scannable.js";
-import { PdfCanvasViewer, usePdfDocument, type TocEntry } from "./PdfCanvasViewer.js";
+import {
+  PdfCanvasViewer,
+  usePdfDocument,
+  type PaperHighlight,
+  type PaperHighlightColor,
+  type TocEntry,
+} from "./PdfCanvasViewer.js";
 import { IndentSheet, type ParsedPaper } from "./IndentSheet.js";
 import { NonPdfOriginal, NotesDrawer, ReaderTopbar, TocSidebar } from "./ReaderPanels.js";
+import { SelectionPopover, type SelectionDraft } from "./SelectionPopover.js";
 
 export type ReaderMode = "original" | "split" | "scannable";
 
@@ -23,6 +29,7 @@ export interface SpaceCardItem {
   tags?: string[];
   readingStatus?: string | null;
   note?: string;
+  highlights?: PaperHighlight[];
 }
 
 export interface PaperContent {
@@ -62,6 +69,8 @@ export interface PaperReaderProps {
   onRemoveTag: (tag: string) => Promise<void> | void;
   onAutoTag: () => Promise<void> | void;
   onSaveNote: (note: string) => Promise<void> | void;
+  onSaveHighlights: (highlights: PaperHighlight[]) => Promise<void> | void;
+  onAskAgent: (prompt: string) => Promise<void> | void;
   onCopyReference: () => Promise<void> | void;
   onRemove: () => void;
   onClose: () => void;
@@ -144,10 +153,9 @@ export function PaperReaderApp(props: PaperReaderProps) {
     initialMode,
     paper,
     paperLoading,
-    scanPrefs,
-    notesDrawerOpen,
+    scanPrefs: initialScanPrefs,
+    notesDrawerOpen: initialNotesDrawerOpen,
     errorText,
-    portalContainer,
     onModeChange,
     onToggleNotesDrawer,
     onUpdateScanPrefs,
@@ -157,14 +165,19 @@ export function PaperReaderApp(props: PaperReaderProps) {
     onRemoveTag,
     onAutoTag,
     onSaveNote,
+    onSaveHighlights,
+    onAskAgent,
     onCopyReference,
     onRemove,
     onClose,
   } = props;
 
   const [mode, setMode] = useState<ReaderMode>(initialMode);
+  const [scanPrefs, setScanPrefs] = useState(initialScanPrefs);
+  const [notesDrawerOpen, setNotesDrawerOpen] = useState(initialNotesDrawerOpen);
   const [titleDraft, setTitleDraft] = useState(displayTitle);
   const [noteDraft, setNoteDraft] = useState(item.note ?? "");
+  const [highlights, setHighlights] = useState<PaperHighlight[]>(item.highlights ?? []);
   const [noteSaveState, setNoteSaveState] = useState<"" | "Saving…" | "Saved">("");
   const [tagDraft, setTagDraft] = useState("");
   const [autoTagging, setAutoTagging] = useState(false);
@@ -214,8 +227,16 @@ export function PaperReaderApp(props: PaperReaderProps) {
   }, [item.id, item.note]);
 
   useEffect(() => {
+    setHighlights(item.highlights ?? []);
+  }, [item.id, item.highlights]);
+
+  useEffect(() => {
     setMode(initialMode);
-  }, [initialMode, item.id]);
+    setScanPrefs(initialScanPrefs);
+    setNotesDrawerOpen(initialNotesDrawerOpen);
+    // Only reset per-paper view state when switching to a different item.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [item.id]);
 
   useEffect(() => {
     setPdfOutline([]);
@@ -282,7 +303,10 @@ export function PaperReaderApp(props: PaperReaderProps) {
       preMaxLayoutRef.current = { tocOpen, notesOpen: notesDrawerOpen, mode };
       setPdfMaximized(true);
       setTocOpen(false);
-      if (notesDrawerOpen) onToggleNotesDrawer(false);
+      if (notesDrawerOpen) {
+        setNotesDrawerOpen(false);
+        onToggleNotesDrawer(false);
+      }
       if (mode !== "original") {
         setMode("original");
         onModeChange("original");
@@ -294,7 +318,10 @@ export function PaperReaderApp(props: PaperReaderProps) {
     setPdfMaximized(false);
     if (prev) {
       setTocOpen(prev.tocOpen);
-      if (prev.notesOpen !== notesDrawerOpen) onToggleNotesDrawer(prev.notesOpen);
+      if (prev.notesOpen !== notesDrawerOpen) {
+        setNotesDrawerOpen(prev.notesOpen);
+        onToggleNotesDrawer(prev.notesOpen);
+      }
       if (prev.mode !== mode) {
         setMode(prev.mode);
         onModeChange(prev.mode);
@@ -308,11 +335,14 @@ export function PaperReaderApp(props: PaperReaderProps) {
   }, []);
   const handleToggleNotes = useCallback(() => {
     setPdfMaximized(false);
-    onToggleNotesDrawer(!notesDrawerOpen);
-  }, [notesDrawerOpen, onToggleNotesDrawer]);
+    setNotesDrawerOpen((prev) => {
+      const next = !prev;
+      onToggleNotesDrawer(next);
+      return next;
+    });
+  }, [onToggleNotesDrawer]);
   const handleModeSwitch = useCallback(
-    (next: string) => {
-      const m = next as ReaderMode;
+    (m: ReaderMode) => {
       setPdfMaximized(false);
       setMode(m);
       onModeChange(m);
@@ -353,25 +383,34 @@ export function PaperReaderApp(props: PaperReaderProps) {
     },
     [onRemoveTag],
   );
+  const updateLocalScanPrefs = useCallback(
+    (updater: (prev: PaperReaderProps["scanPrefs"]) => Partial<PaperReaderProps["scanPrefs"]>) => {
+      setScanPrefs((prev) => {
+        const patch = updater(prev);
+        onUpdateScanPrefs(patch);
+        return { ...prev, ...patch };
+      });
+    },
+    [onUpdateScanPrefs],
+  );
   const handleToggleFocus = useCallback(
-    () => onUpdateScanPrefs({ focusMode: !scanPrefs.focusMode }),
-    [scanPrefs.focusMode, onUpdateScanPrefs],
+    () => updateLocalScanPrefs((prev) => ({ focusMode: !prev.focusMode })),
+    [updateLocalScanPrefs],
   );
   const handleToggleFold = useCallback(
-    () => onUpdateScanPrefs({ foldClauses: !scanPrefs.foldClauses }),
-    [scanPrefs.foldClauses, onUpdateScanPrefs],
+    () => updateLocalScanPrefs((prev) => ({ foldClauses: !prev.foldClauses })),
+    [updateLocalScanPrefs],
   );
   const handleChangeScale = useCallback(
-    (delta: number) => {
-      const nextScale =
-        Math.round(Math.min(1.38, Math.max(0.84, scanPrefs.fontScale + delta)) * 100) / 100;
-      onUpdateScanPrefs({ fontScale: nextScale });
-    },
-    [scanPrefs.fontScale, onUpdateScanPrefs],
+    (delta: number) =>
+      updateLocalScanPrefs((prev) => ({
+        fontScale: Math.round(Math.min(1.38, Math.max(0.84, prev.fontScale + delta)) * 100) / 100,
+      })),
+    [updateLocalScanPrefs],
   );
   const handleChangeTint = useCallback(
-    (tint: string) => onUpdateScanPrefs({ paperTint: tint }),
-    [onUpdateScanPrefs],
+    (tint: string) => updateLocalScanPrefs(() => ({ paperTint: tint })),
+    [updateLocalScanPrefs],
   );
   const handleActiveSectionChange = useCallback((secId: string, pg?: number | null) => {
     setActiveSectionId(secId);
@@ -449,6 +488,90 @@ export function PaperReaderApp(props: PaperReaderProps) {
     [onSaveNote],
   );
 
+  const formatAgentPrompt = useCallback(
+    (quote?: string, pageNumber?: number) => {
+      const pageLabel = pageNumber ? `, p. ${pageNumber}` : "";
+      if (quote) {
+        return `Regarding "${displayTitle}" (space:${item.id}${pageLabel}):\n> ${quote}\n\n`;
+      }
+      return `Regarding "${displayTitle}" (space:${item.id}${activePage ? `, p. ${activePage}` : ""}): `;
+    },
+    [activePage, displayTitle, item.id],
+  );
+
+  const handleAddHighlight = useCallback(
+    (draft: SelectionDraft, color: PaperHighlightColor) => {
+      const entry: PaperHighlight = {
+        id: `hl-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        quote: draft.quote,
+        color,
+        ...(draft.pageNumber ? { pageNumber: draft.pageNumber } : {}),
+        ...(draft.rects && draft.rects.length > 0 ? { rects: draft.rects } : {}),
+        createdAt: new Date().toISOString(),
+      };
+      setHighlights((prev) => {
+        const next = [entry, ...prev].slice(0, 200);
+        void onSaveHighlights(next);
+        return next;
+      });
+    },
+    [onSaveHighlights],
+  );
+
+  const handleRemoveHighlight = useCallback(
+    (id: string) => {
+      setHighlights((prev) => {
+        const next = prev.filter((h) => h.id !== id);
+        void onSaveHighlights(next);
+        return next;
+      });
+    },
+    [onSaveHighlights],
+  );
+
+  const handleJumpHighlight = useCallback((hl: PaperHighlight) => {
+    if (!hl.pageNumber) return;
+    const nonce = Date.now();
+    setActivePage(hl.pageNumber);
+    setPdfJump({ page: hl.pageNumber, nonce });
+    setIndentJump({ page: hl.pageNumber, nonce });
+  }, []);
+
+  const handleAskSelection = useCallback(
+    (draft: SelectionDraft) => {
+      void onAskAgent(formatAgentPrompt(draft.quote, draft.pageNumber));
+    },
+    [formatAgentPrompt, onAskAgent],
+  );
+
+  const handleAskHighlight = useCallback(
+    (hl: PaperHighlight) => {
+      void onAskAgent(formatAgentPrompt(hl.quote, hl.pageNumber));
+    },
+    [formatAgentPrompt, onAskAgent],
+  );
+
+  const handleAskPaper = useCallback(() => {
+    void onAskAgent(formatAgentPrompt());
+  }, [formatAgentPrompt, onAskAgent]);
+
+  const handleAddSelectionToNotes = useCallback(
+    (draft: SelectionDraft) => {
+      const pageSuffix = draft.pageNumber ? ` (p. ${draft.pageNumber})` : "";
+      const snippet = `> ${draft.quote}${pageSuffix}`;
+      setNoteDraft((prev) => {
+        const next = prev.trim() ? `${prev.trimEnd()}\n\n${snippet}\n` : `${snippet}\n`;
+        void Promise.resolve(onSaveNote(next)).then(() => setNoteSaveState("Saved"));
+        return next;
+      });
+      if (!notesDrawerOpen) {
+        setNotesDrawerOpen(true);
+        onToggleNotesDrawer(true);
+      }
+    },
+    [notesDrawerOpen, onSaveNote, onToggleNotesDrawer],
+  );
+
   const handleCopyClick = useCallback(() => {
     void (async () => {
       await onCopyReference();
@@ -479,138 +602,147 @@ export function PaperReaderApp(props: PaperReaderProps) {
   const tags = item.tags ?? EMPTY_TAGS;
   const statusValue = item.readingStatus || "__none__";
   const hasNote = Boolean(noteDraft.trim());
-  const portalTarget = portalContainer ?? undefined;
 
   return (
     <MotionConfig reducedMotion="user">
-      <Tooltip.Provider delayDuration={240}>
-        <motion.div
-          className="pr-root"
-          initial={ROOT_INITIAL}
-          animate={ROOT_ANIMATE}
-          transition={ROOT_TRANSITION}
-        >
-          {isReadablePaper && (
-            <div className="pr-progress-track" aria-hidden="true">
-              <motion.div
-                className="pr-progress-fill"
-                animate={progressAnimate}
-                transition={PROGRESS_TRANSITION}
-              />
-            </div>
-          )}
-
-          <ReaderTopbar
-            titleDraft={titleDraft}
-            metaText={metaText}
-            url={item.url}
-            copied={copied}
-            showTocToggle={showTocToggle}
-            tocOpen={tocOpen}
-            supportsScannable={supportsScannable}
-            showSplitTab={showSplitTab}
-            mode={mode}
-            statusValue={statusValue}
-            notesDrawerOpen={notesDrawerOpen}
-            hasNote={hasNote}
-            portalTarget={portalTarget}
-            onToggleToc={handleToggleToc}
-            onTitleChange={handleTitleChange}
-            onTitleBlur={handleTitleBlur}
-            onTitleKeyDown={handleTitleKeyDown}
-            onModeSwitch={handleModeSwitch}
-            onStatusChange={handleStatusChange}
-            onToggleNotes={handleToggleNotes}
-            onCopy={handleCopyClick}
-            onRemove={onRemove}
-            onClose={onClose}
-          />
-
-          {errorText ? <p className="warning pr-error-banner">{errorText}</p> : null}
-
-          <div className="pr-workspace">
-            <TocSidebar
-              open={tocOpen && showTocToggle}
-              totalCount={tocEntries.length}
-              entries={filteredToc}
-              activeTocId={activeTocId}
-              tocQuery={tocQuery}
-              paperLoading={paperLoading}
-              onQueryChange={handleTocQueryChange}
-              onSelect={handleJumpToc}
-            />
-
-            <div ref={splitStageRef} className="pr-stage" data-reader-mode={mode}>
-              {showOriginal && (
-                <div className="pr-pane pr-pane-original" style={originalPaneStyle}>
-                  {pdfUrl ? (
-                    <PdfCanvasViewer
-                      docState={pdfDocState}
-                      focusMode={scanPrefs.focusMode}
-                      isMaximized={pdfMaximized}
-                      jumpRequest={pdfJump}
-                      portalContainer={portalTarget}
-                      onToggleFocus={handleToggleFocus}
-                      onToggleMaximize={handleTogglePdfMaximize}
-                      onActivePageChange={setActivePage}
-                    />
-                  ) : (
-                    <NonPdfOriginal item={item} displayTitle={displayTitle} arxivUrl={arxivUrl} />
-                  )}
-                </div>
-              )}
-
-              {showSplitHandle && (
-                <div
-                  className="pr-split-handle"
-                  role="separator"
-                  aria-orientation="vertical"
-                  aria-label="Resize split panes"
-                  onPointerDown={startSplitResize}
-                />
-              )}
-
-              {showIndent && (
-                <div className="pr-pane pr-pane-indent">
-                  <IndentSheet
-                    parsed={parsedPaper}
-                    loading={paperLoading}
-                    truncated={paper?.truncated}
-                    pdfDoc={pdfDocState.pdfDoc}
-                    focusMode={scanPrefs.focusMode}
-                    foldClauses={scanPrefs.foldClauses}
-                    fontScale={scanPrefs.fontScale}
-                    paperTint={scanPrefs.paperTint}
-                    jumpRequest={indentJump}
-                    portalContainer={portalTarget}
-                    onToggleFocus={handleToggleFocus}
-                    onToggleFold={handleToggleFold}
-                    onChangeScale={handleChangeScale}
-                    onChangeTint={handleChangeTint}
-                    onInspectOriginalPage={pdfUrl ? handleInspectOriginalPage : undefined}
-                    onActiveSectionChange={handleActiveSectionChange}
-                    onScrollProgress={setScrollProgress}
-                  />
-                </div>
-              )}
-            </div>
-
-            <NotesDrawer
-              open={notesDrawerOpen}
-              tags={tags}
-              tagDraft={tagDraft}
-              autoTagging={autoTagging}
-              noteDraft={noteDraft}
-              noteSaveState={noteSaveState}
-              onAutoTag={handleAutoTagClick}
-              onRemoveTag={handleRemoveTag}
-              onTagChange={handleTagChange}
-              onTagKeyDown={handleTagKeyDown}
-              onNoteChange={handleNoteChange}
+      <motion.div
+        className="pr-root"
+        initial={ROOT_INITIAL}
+        animate={ROOT_ANIMATE}
+        transition={ROOT_TRANSITION}
+      >
+        {isReadablePaper && (
+          <div className="pr-progress-track" aria-hidden="true">
+            <motion.div
+              className="pr-progress-fill"
+              animate={progressAnimate}
+              transition={PROGRESS_TRANSITION}
             />
           </div>
-        </motion.div>
-      </Tooltip.Provider>
+        )}
+
+        <ReaderTopbar
+          titleDraft={titleDraft}
+          metaText={metaText}
+          url={item.url}
+          copied={copied}
+          showTocToggle={showTocToggle}
+          tocOpen={tocOpen}
+          supportsScannable={supportsScannable}
+          showSplitTab={showSplitTab}
+          mode={mode}
+          statusValue={statusValue}
+          notesDrawerOpen={notesDrawerOpen}
+          hasNote={hasNote}
+          highlightCount={highlights.length}
+          onToggleToc={handleToggleToc}
+          onTitleChange={handleTitleChange}
+          onTitleBlur={handleTitleBlur}
+          onTitleKeyDown={handleTitleKeyDown}
+          onModeSwitch={handleModeSwitch}
+          onStatusChange={handleStatusChange}
+          onToggleNotes={handleToggleNotes}
+          onAskPaper={handleAskPaper}
+          onCopy={handleCopyClick}
+          onRemove={onRemove}
+          onClose={onClose}
+        />
+
+        {errorText ? <p className="warning pr-error-banner">{errorText}</p> : null}
+
+        <div className="pr-workspace">
+          <TocSidebar
+            open={tocOpen && showTocToggle}
+            totalCount={tocEntries.length}
+            entries={filteredToc}
+            activeTocId={activeTocId}
+            tocQuery={tocQuery}
+            paperLoading={paperLoading}
+            onQueryChange={handleTocQueryChange}
+            onSelect={handleJumpToc}
+          />
+
+          <div ref={splitStageRef} className="pr-stage" data-reader-mode={mode}>
+            {showOriginal && (
+              <div className="pr-pane pr-pane-original" style={originalPaneStyle}>
+                {pdfUrl ? (
+                  <PdfCanvasViewer
+                    docState={pdfDocState}
+                    focusMode={scanPrefs.focusMode}
+                    isMaximized={pdfMaximized}
+                    highlights={highlights}
+                    jumpRequest={pdfJump}
+                    onToggleFocus={handleToggleFocus}
+                    onToggleMaximize={handleTogglePdfMaximize}
+                    onActivePageChange={setActivePage}
+                  />
+                ) : (
+                  <NonPdfOriginal item={item} displayTitle={displayTitle} arxivUrl={arxivUrl} />
+                )}
+              </div>
+            )}
+
+            {showSplitHandle && (
+              <div
+                className="pr-split-handle"
+                role="separator"
+                aria-orientation="vertical"
+                aria-label="Resize split panes"
+                onPointerDown={startSplitResize}
+              />
+            )}
+
+            {showIndent && (
+              <div className="pr-pane pr-pane-indent">
+                <IndentSheet
+                  parsed={parsedPaper}
+                  loading={paperLoading}
+                  truncated={paper?.truncated}
+                  pdfDoc={pdfDocState.pdfDoc}
+                  focusMode={scanPrefs.focusMode}
+                  foldClauses={scanPrefs.foldClauses}
+                  fontScale={scanPrefs.fontScale}
+                  paperTint={scanPrefs.paperTint}
+                  highlights={highlights}
+                  jumpRequest={indentJump}
+                  onToggleFocus={handleToggleFocus}
+                  onToggleFold={handleToggleFold}
+                  onChangeScale={handleChangeScale}
+                  onChangeTint={handleChangeTint}
+                  onInspectOriginalPage={pdfUrl ? handleInspectOriginalPage : undefined}
+                  onActiveSectionChange={handleActiveSectionChange}
+                  onScrollProgress={setScrollProgress}
+                />
+              </div>
+            )}
+          </div>
+
+          <NotesDrawer
+            open={notesDrawerOpen}
+            tags={tags}
+            tagDraft={tagDraft}
+            autoTagging={autoTagging}
+            highlights={highlights}
+            noteDraft={noteDraft}
+            noteSaveState={noteSaveState}
+            onAutoTag={handleAutoTagClick}
+            onRemoveTag={handleRemoveTag}
+            onTagChange={handleTagChange}
+            onTagKeyDown={handleTagKeyDown}
+            onJumpHighlight={handleJumpHighlight}
+            onAskHighlight={handleAskHighlight}
+            onRemoveHighlight={handleRemoveHighlight}
+            onNoteChange={handleNoteChange}
+          />
+        </div>
+
+        <SelectionPopover
+          stageRef={splitStageRef}
+          onHighlight={handleAddHighlight}
+          onAskAgent={handleAskSelection}
+          onAddToNotes={handleAddSelectionToNotes}
+        />
+      </motion.div>
     </MotionConfig>
   );
 }

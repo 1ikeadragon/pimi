@@ -723,6 +723,25 @@ async function createWorkspaceSurface(options: PimiWindowOptions): Promise<Works
         if (!contents.isDestroyed()) contents.send("pimi:workspace:space-link-error");
       });
   });
+  contents.ipc.on("pimi:workspace:ask-agent", (event, value: unknown) => {
+    if (
+      event.senderFrame !== contents.mainFrame ||
+      URL.parse(event.senderFrame.url)?.origin !== runtime.origin ||
+      typeof value !== "string"
+    )
+      return;
+    const prompt = value.trim().slice(0, 8000);
+    if (!prompt) return;
+    hidePimiWorkspace(surface.host);
+    void options
+      .resolveConsoleWindow(surface.owner)
+      .then((win) => {
+        reveal(win);
+        if (!win.isDestroyed()) win.webContents.send("pimi:workspace:ask-agent", prompt);
+        return undefined;
+      })
+      .catch(console.error);
+  });
   contents.on("will-frame-navigate", (event) => {
     if (event.isMainFrame) return;
     const url = URL.parse(event.url);
