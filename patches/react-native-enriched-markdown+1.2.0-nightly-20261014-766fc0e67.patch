@@ -4075,3 +4075,16 @@ diff --git a/node_modules/react-native-enriched-markdown/vendor-grammars.mjs b/n
          for (const id of ids) {
            const spec = requireSpec(manifest, id);
            const key = `${spec.package}@${spec.version}`;
+diff --git a/node_modules/react-native-enriched-markdown/android/src/math/java/com/swmansion/enriched/markdown/renderer/MathInlineRenderer.kt b/node_modules/react-native-enriched-markdown/android/src/math/java/com/swmansion/enriched/markdown/renderer/MathInlineRenderer.kt
+index 0000000..1111111 100644
+--- a/node_modules/react-native-enriched-markdown/android/src/math/java/com/swmansion/enriched/markdown/renderer/MathInlineRenderer.kt
++++ b/node_modules/react-native-enriched-markdown/android/src/math/java/com/swmansion/enriched/markdown/renderer/MathInlineRenderer.kt
+@@ -14,7 +14,7 @@ class MathInlineRenderer(
+   override fun render(
+     node: MarkdownASTNode,
+     builder: SpannableStringBuilder,
+-    onLinkPress: ((String) -> Unit)?,
++    onLinkPress: ((String, String) -> Unit)?,
+     onLinkLongPress: ((String) -> Unit)?,
+     factory: RendererFactory,
+   ) {
