@@ -11,8 +11,21 @@ import { OpenCodeHttpError } from "../http-error.js";
  * timeout.
  */
 export const EVENT_STREAM_IDLE_TIMEOUT_MS = 45_000;
+export const REQUEST_TIMEOUT_MS = 30_000;
 
 const EVENT_STREAM_CONTENT_TYPE = "text/event-stream";
+
+function isStreamingRequest(request: RequestInfo | URL): boolean {
+  const raw = request instanceof Request ? request.url : String(request);
+  try {
+    const parsed = new URL(raw);
+    if (parsed.pathname === "/event" || parsed.pathname.endsWith("/event")) return true;
+    if (parsed.searchParams.get("follow") === "true") return true;
+  } catch {
+    // Non-URL string; treat as normal request.
+  }
+  return false;
+}
 
 export class OpenCodeEventStreamStalledError extends Error {
   constructor(readonly idleMs: number) {
@@ -35,6 +48,9 @@ export function createGuardedFetch(lifetime: AbortSignal, logger: Logger): typeo
     const stall = new AbortController();
     const signals = [lifetime, stall.signal];
     if (init?.signal) signals.push(init.signal);
+    if (!isStreamingRequest(request)) {
+      signals.push(AbortSignal.timeout(REQUEST_TIMEOUT_MS));
+    }
     const signal = AbortSignal.any(signals);
     const response = await fetch(request, { ...init, signal });
     const html = response.headers.get("content-type")?.includes("text/html") ?? false;

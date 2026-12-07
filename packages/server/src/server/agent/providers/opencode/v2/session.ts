@@ -145,12 +145,23 @@ export class OpenCodeV2Session implements AgentSession {
           "OpenCode turn reconciliation failed; retrying",
         ),
       clearPermissions: async () => {
-        for (const request of this.permissions.list())
-          await this.permissions.respondToPermission(request.id, {
-            behavior: "deny",
-            message:
-              "The user answered with a message instead of approving. Their message follows.",
-          });
+        for (const request of this.permissions.list()) {
+          try {
+            await this.permissions.respondToPermission(request.id, {
+              behavior: "deny",
+              message:
+                "The user answered with a message instead of approving. Their message follows.",
+            });
+          } catch (error) {
+            // If the permission was already resolved or expired on OpenCode, clear it locally so
+            // stale entries never block steering, cancellation, or queued message draining.
+            this.logger.debug(
+              { requestId: request.id, error: toDiagnosticErrorMessage(error) },
+              "OpenCode permission clear failed; clearing stale local entry",
+            );
+            this.permissions.resolvePending(request.id, { behavior: "deny" });
+          }
+        }
       },
     });
     this.toolOutput = new ToolCallOutputStream((update) =>
@@ -453,13 +464,22 @@ export class OpenCodeV2Session implements AgentSession {
     await this.reconnectIfExited();
     const model = this.info.model;
     if (!model) throw new Error("Select an OpenCode model before changing its variant");
+    const normalizedVariant = variant && variant !== "default" ? variant : null;
     await this.client.session.switchModel({
       sessionID: this.id,
-      model: { id: model.id, providerID: model.providerID, ...(variant ? { variant } : {}) },
+      model: {
+        id: model.id,
+        providerID: model.providerID,
+        ...(normalizedVariant ? { variant: normalizedVariant } : {}),
+      },
     });
-    this.config.thinkingOptionId = variant ?? undefined;
+    this.config.thinkingOptionId = normalizedVariant ?? undefined;
     this.info = await this.client.session.get({ sessionID: this.id });
-    this.emit({ type: "thinking_option_changed", provider: "opencode", thinkingOptionId: variant });
+    this.emit({
+      type: "thinking_option_changed",
+      provider: "opencode",
+      thinkingOptionId: normalizedVariant,
+    });
   }
   async setFeature(id: string, value: unknown) {
     if (id !== "auto_accept" || typeof value !== "boolean")
@@ -521,11 +541,12 @@ export class OpenCodeV2Session implements AgentSession {
     return this.background.readOutput(id, cursor);
   }
   interrupt() {
+    if (this.closed || this.exited) return Promise.resolve();
     return this.turns.interrupt();
   }
   async revertBoth(input: { messageId: string }) {
-    await this.interrupt();
     await this.reconnectIfExited();
+    await this.interrupt();
     await this.client.session.revert.stage({
       sessionID: this.id,
       messageID: input.messageId,
@@ -598,6 +619,15 @@ export class OpenCodeV2Session implements AgentSession {
     }, 25);
   }
   private observeOwnEvent(event: import("@opencode/client").OpenCodeEvent) {
+    // Child session permissions are tracked in `this.permissions`, so observe resolution events
+    // before filtering out non-root `sessionID`s.
+    if (
+      event.type === "permission.replied" ||
+      event.type === "form.replied" ||
+      event.type === "form.cancelled"
+    ) {
+      this.permissions.observe(event);
+    }
     if (event.type === "form.created" && event.data.form.sessionID === this.id) {
       this.scheduleReconcile();
       return;

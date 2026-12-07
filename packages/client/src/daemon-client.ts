@@ -251,11 +251,46 @@ export interface Logger {
   error(obj: object, msg?: string): void;
 }
 
+function serializeConsoleLogObject(obj: object): string {
+  const seen = new WeakSet<object>();
+  try {
+    const json = JSON.stringify(obj, (_key, value: unknown) => {
+      if (value instanceof Error) {
+        const extra: Record<string, unknown> = {
+          name: value.name,
+          message: value.message,
+        };
+        if ("code" in value && (value as { code?: unknown }).code !== undefined) {
+          extra.code = (value as { code?: unknown }).code;
+        }
+        if (value.stack) {
+          extra.stack = value.stack;
+        }
+        return extra;
+      }
+      if (typeof value === "object" && value !== null) {
+        if (seen.has(value)) return "[Circular]";
+        seen.add(value);
+      }
+      return value;
+    });
+    if (!json) return String(obj);
+    return json.length > 4000 ? `${json.slice(0, 4000)}…` : json;
+  } catch {
+    return String(obj);
+  }
+}
+
+function formatConsoleLogMessage(obj: object, msg?: string): string {
+  const details = serializeConsoleLogObject(obj);
+  return msg ? `${msg} ${details}` : details;
+}
+
 const consoleLogger: Logger = {
   debug: () => {},
-  info: (obj, msg) => console.log(msg, obj),
-  warn: (obj, msg) => console.warn(msg, obj),
-  error: (obj, msg) => console.error(msg, obj),
+  info: (obj, msg) => console.log(formatConsoleLogMessage(obj, msg)),
+  warn: (obj, msg) => console.warn(formatConsoleLogMessage(obj, msg)),
+  error: (obj, msg) => console.error(formatConsoleLogMessage(obj, msg)),
 };
 
 const perfNow: () => number =
@@ -1733,6 +1768,7 @@ export class DaemonClient {
   private livenessHeartbeatTimer: ReturnType<typeof setTimeout> | null = null;
   private lastLivenessRttMs: number | null = null;
   private consecutiveLivenessFailures = 0;
+  private consecutiveSubscriptionFailures = 0;
 
   constructor(private config: DaemonClientConfig) {
     this.logger = config.logger ?? consoleLogger;
@@ -3009,11 +3045,22 @@ export class DaemonClient {
                       : undefined,
                 });
               accept(payload);
+              this.consecutiveSubscriptionFailures = 0;
+              this.reconnectAttempt = 0;
               return payload;
             },
           });
         } catch (error) {
-          resetSource = !(error instanceof DaemonRpcError) && this.isConnected;
+          // A DaemonProtocolError means the transport is alive but a response failed schema
+          // validation; tearing down the WebSocket and immediately reconnecting cannot fix it
+          // and would trap the client in a reconnect storm.
+          resetSource =
+            !(error instanceof DaemonRpcError) &&
+            !(error instanceof DaemonProtocolError) &&
+            this.isConnected;
+          if (resetSource) {
+            this.consecutiveSubscriptionFailures += 1;
+          }
           throw error;
         }
       },
@@ -9369,7 +9416,9 @@ export class DaemonClient {
         this.connectionFailure = undefined;
         if (this.connectionState.status === "connecting") {
           this.resetConnectTimeout();
-          this.reconnectAttempt = 0;
+          if (this.consecutiveSubscriptionFailures === 0) {
+            this.reconnectAttempt = 0;
+          }
           this.updateConnectionState({ status: "connected" }, { event: "HELLO_SERVER_INFO" });
           this.startLivenessHeartbeat();
           this.owned.restore();

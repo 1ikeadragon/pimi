@@ -61,9 +61,19 @@ export async function applyResumeOverrides(
     info.agent = overrides.modeId;
   }
   if (overrides?.model || overrides?.thinkingOptionId !== undefined) {
+    let requestedVariant: string | undefined;
+    if (overrides.thinkingOptionId === undefined) {
+      requestedVariant = info.model?.variant;
+    } else if (overrides.thinkingOptionId && overrides.thinkingOptionId !== "default") {
+      requestedVariant = overrides.thinkingOptionId;
+    }
     const model = overrides.model
-      ? modelRef(overrides.model, overrides.thinkingOptionId ?? info.model?.variant)
-      : info.model && { ...info.model, variant: overrides.thinkingOptionId };
+      ? modelRef(overrides.model, requestedVariant)
+      : info.model && {
+          id: info.model.id,
+          providerID: info.model.providerID,
+          ...(requestedVariant ? { variant: requestedVariant } : {}),
+        };
     if (!model) throw new Error("Select an OpenCode model before changing its variant");
     await client.session.switchModel({ sessionID: info.id, model });
     info.model = model;

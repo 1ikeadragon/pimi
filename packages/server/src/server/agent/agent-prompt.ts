@@ -64,6 +64,13 @@ async function steerOrReplaceActiveRun(
   return null;
 }
 
+export class AgentBusyError extends Error {
+  constructor(agentId: string) {
+    super(`Agent ${agentId} already has an active run`);
+    this.name = "AgentBusyError";
+  }
+}
+
 async function startOrReplaceRun(
   agentManager: AgentRunController,
   agentId: string,
@@ -73,6 +80,9 @@ async function startOrReplaceRun(
   iterator: AsyncGenerator<import("./agent-sdk-types.js").AgentStreamEvent>;
   replaced: boolean;
 }> {
+  if (options?.replaceRunning === false && agentManager.hasInFlightRun(agentId)) {
+    throw new AgentBusyError(agentId);
+  }
   const replaced = Boolean(options?.replaceRunning && agentManager.hasInFlightRun(agentId));
   const iterator = replaced
     ? await agentManager.replaceAgentRun(agentId, prompt, options?.runOptions)
@@ -228,6 +238,8 @@ export interface SendPromptToAgentParams {
    * schedule fires, notify-on-finish).
    */
   unarchive?: boolean;
+  /** Default true. When false, throws AgentBusyError if a run is already active instead of replacing it. */
+  replaceRunning?: boolean;
   /** See {@link StartAgentRunOptions.clearPendingPermissions}. */
   clearPendingPermissions?: boolean;
   logger: Logger;
@@ -358,7 +370,7 @@ export async function sendPreparedPromptToAgent(
   }
 
   return await startAgentRun(params.agentManager, params.agentId, params.prompt, params.logger, {
-    replaceRunning: true,
+    replaceRunning: params.replaceRunning ?? true,
     onDispatch: params.onDispatch,
     activeTurnBehavior: params.activeTurnBehavior,
     clearPendingPermissions: params.clearPendingPermissions,

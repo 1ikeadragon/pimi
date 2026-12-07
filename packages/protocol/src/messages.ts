@@ -1531,7 +1531,9 @@ const AgentActiveTurnPayloadSchema = z.object({
 export const QueuedAgentMessageSchema = z.object({
   id: z.string().min(1),
   text: z.string(),
-  attachments: z.array(AgentAttachmentSchema).optional(),
+  // Normalized rather than parsed in the union: zod-aot cannot compile the text attachment's
+  // transform here, and dropping malformed persisted attachments prevents poisoning agent lists.
+  attachments: z.unknown().transform(normalizeAgentAttachments).optional(),
   images: z.array(AgentImageRefSchema).optional(),
   createdAt: z.string(),
   updatedAt: z.string(),

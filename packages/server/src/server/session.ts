@@ -94,6 +94,7 @@ import {
   resolveAgentProviderSwitchTarget,
 } from "./agent/provider-switch.js";
 import {
+  AgentBusyError,
   sendPromptToAgent,
   waitForAgentRunStartWithTimeout,
   unarchiveAgentState,
@@ -9323,21 +9324,21 @@ export class Session {
     const agentId = resolved.agentId;
     try {
       const stored = await this.agentStorage.get(agentId);
-      if (stored?.workspaceId) {
-        const chat = await this.workspaceRegistry.get(stored.workspaceId);
-        if (chat?.archivedAt) {
-          this.emit({
-            type: "queue_agent_message_response",
-            payload: {
-              requestId: msg.requestId,
-              agentId,
-              accepted: false,
-              queuedMessage: null,
-              error: "Chat is archived",
-            },
-          });
-          return;
-        }
+      const workspaceArchived = stored?.workspaceId
+        ? Boolean((await this.workspaceRegistry.get(stored.workspaceId))?.archivedAt)
+        : false;
+      if (stored?.archivedAt || workspaceArchived) {
+        this.emit({
+          type: "queue_agent_message_response",
+          payload: {
+            requestId: msg.requestId,
+            agentId,
+            accepted: false,
+            queuedMessage: null,
+            error: "Chat is archived",
+          },
+        });
+        return;
       }
 
       const live = this.agentManager.getAgent(agentId);
@@ -9348,38 +9349,45 @@ export class Session {
         this.agentManager.listQueuedMessages(agentId).length > 0;
 
       if (!shouldQueue) {
-        // The agent went idle right before the queue request arrived: dispatch immediately so the
-        // message is never stranded in a queue for an idle chat.
-        const prompt = buildAgentPrompt(msg.text, msg.images, msg.attachments);
-        const result = await sendPromptToAgent({
-          agentManager: this.agentManager,
-          agentStorage: this.agentStorage,
-          agentId,
-          prompt,
-          messageId: msg.messageId,
-          activeTurnBehavior: "steer",
-          clearPendingPermissions: false,
-          logger: this.sessionLogger,
-        });
-        if (result.disposition === "turn_started") {
-          await waitForAgentRunStartWithTimeout(
-            this.agentManager,
+        // The agent went idle right before the queue request arrived: attempt immediate non-replacing
+        // dispatch so the message isn't stranded, falling through to enqueue if a run starts first.
+        try {
+          const prompt = buildAgentPrompt(msg.text, msg.images, msg.attachments);
+          const result = await sendPromptToAgent({
+            agentManager: this.agentManager,
+            agentStorage: this.agentStorage,
             agentId,
-            this.delivery.requestSignal,
-          );
+            prompt,
+            messageId: msg.messageId,
+            replaceRunning: false,
+            clearPendingPermissions: false,
+            logger: this.sessionLogger,
+          });
+          if (result.disposition === "turn_started") {
+            await waitForAgentRunStartWithTimeout(
+              this.agentManager,
+              agentId,
+              this.delivery.requestSignal,
+            );
+          }
+          this.emit({
+            type: "queue_agent_message_response",
+            payload: {
+              requestId: msg.requestId,
+              agentId,
+              accepted: true,
+              queuedMessage: null,
+              dispatched: true,
+              error: null,
+            },
+          });
+          return;
+        } catch (dispatchError) {
+          if (!(dispatchError instanceof AgentBusyError)) {
+            throw dispatchError;
+          }
+          // Another turn started concurrently — enqueue cleanly instead of interrupting it.
         }
-        this.emit({
-          type: "queue_agent_message_response",
-          payload: {
-            requestId: msg.requestId,
-            agentId,
-            accepted: true,
-            queuedMessage: null,
-            dispatched: true,
-            error: null,
-          },
-        });
-        return;
       }
 
       const queuedMessage = await this.agentManager.enqueueQueuedMessage(agentId, {
@@ -9507,6 +9515,7 @@ export class Session {
       return;
     }
 
+    let dispatched = false;
     try {
       const images = await this.agentManager.hydrateQueuedMessageImages(agentId, claimed.images);
       const prompt = buildAgentPrompt(claimed.text, images, claimed.attachments);
@@ -9520,6 +9529,7 @@ export class Session {
         clearPendingPermissions: true,
         logger: this.sessionLogger,
       });
+      dispatched = true;
       if (result.disposition === "turn_started") {
         await waitForAgentRunStartWithTimeout(
           this.agentManager,
@@ -9537,7 +9547,11 @@ export class Session {
         },
       });
     } catch (error) {
-      this.agentManager.prependQueuedMessage(agentId, claimed);
+      // Never re-enqueue a message after `sendPromptToAgent` has already dispatched it (e.g. if
+      // the caller's socket aborted or start-wait timed out) — doing so causes guaranteed double-sends.
+      if (!dispatched && !this.delivery.requestSignal.aborted) {
+        this.agentManager.prependQueuedMessage(agentId, claimed);
+      }
       if (this.delivery.requestSignal.aborted) return;
       this.handleAgentRunError(agentId, error, "Failed to send queued agent message");
       this.emit({

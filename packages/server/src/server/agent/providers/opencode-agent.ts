@@ -3435,6 +3435,8 @@ class OpenCodeAgentSession implements AgentSession {
     { messageId: string; emittedText: string; closed: boolean }
   >();
   private activeDispatchMessageId: string | null = null;
+  private activeDispatchAccepted = false;
+  private sawActiveTurnActivity = false;
   private emittedStructuredMessageIds = new Set<string>();
   private compactionSummaryMessageIds = new Set<string>();
   private emittedCompactionPartIds = new Set<string>();
@@ -3590,6 +3592,14 @@ class OpenCodeAgentSession implements AgentSession {
     this.serverExited = false;
     this.recoveryAbortController = new AbortController();
     this.mcpSetup = null;
+    // Clear any fail-closed abort state left behind by the exited server so the replacement
+    // server starts clean instead of rejecting `awaitRunnerQuiescence()` forever.
+    this.abortSettlement = Promise.resolve();
+    if (this.turnState.status === "stopping") {
+      this.finishStoppingTurn(this.turnState.stop);
+    } else if (this.turnState.status === "running") {
+      this.turnState = { status: "idle" };
+    }
     this.subscribeServerEvents();
     this.logger.info(
       { sessionId: this.sessionId, previousUrl: exited.url, url: next.url },
@@ -3665,22 +3675,25 @@ class OpenCodeAgentSession implements AgentSession {
   }
 
   async interrupt(): Promise<void> {
-    const turnId = this.activeForegroundTurnId;
     this.abortController?.abort();
+    if (this.closed || this.serverExited || this.turnState.status === "idle") {
+      return;
+    }
+    const turnId = this.activeForegroundTurnId;
     const abort = this.issueStop(turnId);
     // COMPAT(opencodeSlowAbort): OpenCode 1.14.42+ blocks session.abort until
     // the running tool actually stops, which can be tens of seconds for
-    // long-running tools. Cap the wait so the user-visible cancel lands
-    // quickly while still giving OpenCode a chance to confirm the abort
-    // cleanly. Drop the timeout once upstream returns abort acknowledgement
-    // before tool teardown.
+    // long-running tools. Cap the wait strictly below AgentManager's 2s
+    // interrupt budget so the two timers never race and trigger
+    // AgentRunCancellationError while still giving OpenCode a chance to
+    // confirm the abort cleanly.
     const settledAbort = abort.then(
       () => undefined,
       (error: unknown) => error,
     );
     // Only the cap is tolerated. A settled failure means the runner may still be
     // going, and the caller must hear about it.
-    const abortFailure = await withTimeout(settledAbort, 2_000, "OpenCode session.abort").catch(
+    const abortFailure = await withTimeout(settledAbort, 1_500, "OpenCode session.abort").catch(
       (error) => {
         this.logger.warn(
           { err: error, sessionId: this.sessionId, turnId },
@@ -3754,13 +3767,13 @@ class OpenCodeAgentSession implements AgentSession {
         ...(effectiveVariant ? { variant: effectiveVariant } : {}),
       });
       if (response.error) {
+        this.removePendingSteerSubmission(promptId);
         if (
           isOpenCodeDefinitiveSteerRejection(
             response.error,
             (response as unknown as { response?: { status?: number } }).response?.status,
           )
         ) {
-          this.removePendingSteerSubmission(promptId);
           return { status: "unavailable" };
         }
         throw new Error(
@@ -3770,10 +3783,10 @@ class OpenCodeAgentSession implements AgentSession {
       if (options.clearPendingPermissions) {
         await this.clearPendingPermissionsForSteer();
       }
-      return { status: "accepted" };
+      return { status: "accepted", providerMessageId: promptId };
     } catch (error) {
+      this.removePendingSteerSubmission(promptId);
       if (isOpenCodeDefinitiveSteerRejection(error)) {
-        this.removePendingSteerSubmission(promptId);
         return { status: "unavailable" };
       }
       throw error;
@@ -3916,6 +3929,35 @@ class OpenCodeAgentSession implements AgentSession {
     return statusType;
   }
 
+  private assertTurnNotAbortedBeforeDispatch(controller: AbortController): void {
+    if (controller.signal.aborted || this.closed) {
+      throw new DOMException("OpenCode turn was canceled before dispatch", "AbortError");
+    }
+  }
+
+  private markActiveDispatchAccepted(turnId: string): void {
+    if (this.activeForegroundTurnId === turnId) {
+      this.activeDispatchAccepted = true;
+    }
+  }
+
+  private isTurnAbortedOrSuperseded(controller: AbortController, turnId: string): boolean {
+    return controller.signal.aborted || this.closed || this.activeForegroundTurnId !== turnId;
+  }
+
+  private isStaleTrailingIdle(
+    terminalEvent: Extract<
+      AgentStreamEvent,
+      { type: "turn_completed" | "turn_failed" | "turn_canceled" }
+    >,
+  ): boolean {
+    return (
+      terminalEvent.type === "turn_completed" &&
+      !this.activeDispatchAccepted &&
+      !this.sawActiveTurnActivity
+    );
+  }
+
   async startTurn(
     prompt: AgentPromptInput,
     options?: AgentRunOptions,
@@ -3945,6 +3987,7 @@ class OpenCodeAgentSession implements AgentSession {
     const turnAbortController = new AbortController();
     this.abortController = turnAbortController;
     await this.ensureMcpServersConfigured();
+    this.assertTurnNotAbortedBeforeDispatch(turnAbortController);
     const contextWindowMaxTokens = this.resolveSelectedModelContextWindowMaxTokens();
     this.accumulatedUsage = contextWindowMaxTokens !== undefined ? { contextWindowMaxTokens } : {};
 
@@ -3958,9 +4001,12 @@ class OpenCodeAgentSession implements AgentSession {
     const effectiveMode = resolveOpenCodeRuntimeAgentId(this.currentMode);
 
     await this.awaitEventStreamReady(turnAbortController);
+    this.assertTurnNotAbortedBeforeDispatch(turnAbortController);
 
     const turnId = this.createTurnId();
     this.materializedParts.clear();
+    this.activeDispatchAccepted = false;
+    this.sawActiveTurnActivity = false;
     this.turnState = { status: "running", turnId };
     this.armQuietTurnWatchdog();
     this.notifySubscribers({ type: "turn_started", provider: "opencode" }, turnId);
@@ -3969,6 +4015,13 @@ class OpenCodeAgentSession implements AgentSession {
     this.setModelWait(true);
 
     const slashCommand = await this.resolveSlashCommandInvocation(prompt);
+    if (this.isTurnAbortedOrSuperseded(turnAbortController, turnId)) {
+      this.finishForegroundTurn(
+        { type: "turn_canceled", provider: "opencode", reason: "interrupted" },
+        turnId,
+      );
+      return { turnId };
+    }
     if (slashCommand) {
       if (slashCommand.commandName === "compact" || slashCommand.commandName === "summarize") {
         this.activeDispatchMessageId = null;
@@ -3991,7 +4044,9 @@ class OpenCodeAgentSession implements AgentSession {
                 },
                 turnId,
               );
+              return;
             }
+            this.markActiveDispatchAccepted(turnId);
             return;
           })
           .catch((error) => {
@@ -4025,6 +4080,9 @@ class OpenCodeAgentSession implements AgentSession {
         .then((response) => {
           if (response.error) {
             if (isOpenCodeHeadersTimeoutFailure(response.error)) {
+              if (this.activeForegroundTurnId === turnId) {
+                this.activeDispatchAccepted = true;
+              }
               this.logger.warn(
                 {
                   err: response.error,
@@ -4040,11 +4098,16 @@ class OpenCodeAgentSession implements AgentSession {
               { type: "turn_failed", provider: "opencode", error: errorMsg },
               turnId,
             );
+            return;
+          }
+          if (this.activeForegroundTurnId === turnId) {
+            this.activeDispatchAccepted = true;
           }
           return;
         })
         .catch((err) => {
           if (isOpenCodeHeadersTimeoutFailure(err)) {
+            this.markActiveDispatchAccepted(turnId);
             this.logger.warn(
               {
                 err,
@@ -4114,6 +4177,8 @@ class OpenCodeAgentSession implements AgentSession {
               },
               turnId,
             );
+          } else {
+            this.markActiveDispatchAccepted(turnId);
           }
         } catch (error) {
           this.traceOpenCode("provider.opencode.prompt_async.throw", {
@@ -4516,6 +4581,59 @@ class OpenCodeAgentSession implements AgentSession {
     this.quietTurnTimer.unref();
   }
 
+  private handleMissingDispatchInGap(runnerStatus: OpenCodeRunnerStatus, turnId: string): void {
+    if (runnerStatus === "idle" && this.activeDispatchAccepted) {
+      this.finishForegroundTurn(
+        { type: "turn_failed", provider: "opencode", error: "Active dispatch not found" },
+        turnId,
+      );
+    }
+  }
+
+  private dispatchForegroundEvents(
+    foregroundEvents: readonly AgentStreamEvent[],
+    event: OpenCodeEvent,
+    turnId: string,
+  ): void {
+    const runnerStatus = getOpenCodeRunnerStatusFromEvent(event, this.sessionId);
+    if (runnerStatus !== null && isOpenCodeRunnerActive(runnerStatus)) {
+      this.sawActiveTurnActivity = true;
+    }
+
+    for (const e of foregroundEvents) {
+      if (this.activeForegroundTurnId !== turnId) {
+        this.traceOpenCode("provider.opencode.parsed_event.skip_active", { turnId, type: e.type });
+        return;
+      }
+      if (e.type === "timeline" && e.item.type === "tool_call") {
+        this.trackToolCall(e.item);
+      }
+      this.observeModelWait(e);
+      const terminalEvent = toTerminalTurnEvent(e);
+      if (terminalEvent) {
+        // OpenCode v1 emits both `session.status(idle)` and `session.idle` at the end of a turn.
+        // When the first triggers queued-message drain, the second trailing idle from the previous
+        // turn can arrive before the new turn's `promptAsync` even settles — ignore it!
+        if (this.isStaleTrailingIdle(terminalEvent)) {
+          this.traceOpenCode("provider.opencode.event.skip", {
+            reason: "stale_idle",
+            turnId,
+            rawType: event.type,
+          });
+          continue;
+        }
+        this.traceOpenCode("provider.opencode.event.terminal", {
+          turnId,
+          type: terminalEvent.type,
+        });
+        this.finishForegroundTurn(terminalEvent, turnId);
+        return;
+      }
+      this.sawActiveTurnActivity = true;
+      this.notifySubscribers(e, turnId);
+    }
+  }
+
   private async reconcileAfterGap(revision: number, refresh = true, delay = 100): Promise<void> {
     if (revision !== this.gapRepairRevision) return;
     const turnId = this.activeForegroundTurnId;
@@ -4547,12 +4665,7 @@ class OpenCodeAgentSession implements AgentSession {
     }
     const boundary = messages.findIndex((message) => message.info.id === dispatchMessageId);
     if (boundary < 0) {
-      if (runnerStatus === "idle") {
-        this.finishForegroundTurn(
-          { type: "turn_failed", provider: "opencode", error: "Active dispatch not found" },
-          turnId,
-        );
-      }
+      this.handleMissingDispatchInGap(runnerStatus, turnId);
       return;
     }
     for (const message of messages.slice(boundary)) {
@@ -4739,26 +4852,7 @@ class OpenCodeAgentSession implements AgentSession {
       events: foregroundEvents,
     });
 
-    for (const e of foregroundEvents) {
-      if (this.activeForegroundTurnId !== turnId) {
-        this.traceOpenCode("provider.opencode.parsed_event.skip_active", { turnId, type: e.type });
-        return;
-      }
-      if (e.type === "timeline" && e.item.type === "tool_call") {
-        this.trackToolCall(e.item);
-      }
-      this.observeModelWait(e);
-      const terminalEvent = toTerminalTurnEvent(e);
-      if (terminalEvent) {
-        this.traceOpenCode("provider.opencode.event.terminal", {
-          turnId,
-          type: terminalEvent.type,
-        });
-        this.finishForegroundTurn(terminalEvent, turnId);
-        return;
-      }
-      this.notifySubscribers(e, turnId);
-    }
+    this.dispatchForegroundEvents(foregroundEvents, event, turnId);
   }
 
   private discardEventWhileStopping(event: OpenCodeEvent, eventCount: number): boolean {
@@ -4818,6 +4912,8 @@ class OpenCodeAgentSession implements AgentSession {
     this.pendingUserMessageText = null;
     this.pendingClientMessageId = null;
     this.activeDispatchMessageId = null;
+    this.activeDispatchAccepted = true;
+    this.sawActiveTurnActivity = true;
     this.abortController = null;
     this.notifySubscribers({ type: "turn_started", provider: "opencode" }, turnId);
     return turnId;
@@ -5128,6 +5224,7 @@ class OpenCodeAgentSession implements AgentSession {
   }
 
   async respondToPermission(requestId: string, response: AgentPermissionResponse): Promise<void> {
+    await this.reconnectIfServerExited();
     const pending = this.pendingPermissions.get(requestId);
     if (!pending) {
       throw new Error(`No pending permission request with id '${requestId}'`);
@@ -5136,10 +5233,15 @@ class OpenCodeAgentSession implements AgentSession {
     const directory = this.pendingPermissionDirectories.get(requestId) ?? this.config.cwd;
     if (pending.kind === "question") {
       if (response.behavior === "deny") {
-        await this.client.question.reject({
+        const res = await this.client.question.reject({
           requestID: requestId,
           directory,
         });
+        if (res.error) {
+          throw new Error(
+            `OpenCode question reject failed: ${toDiagnosticErrorMessage(res.error)}`,
+          );
+        }
       } else {
         const answersRecord = readOpenCodeRecord(response.updatedInput?.answers);
         const questions = Array.isArray(pending.input?.questions) ? pending.input.questions : [];
@@ -5155,11 +5257,14 @@ class OpenCodeAgentSession implements AgentSession {
             .filter((entry) => entry.length > 0);
         });
 
-        await this.client.question.reply({
+        const res = await this.client.question.reply({
           requestID: requestId,
           directory,
           answers,
         });
+        if (res.error) {
+          throw new Error(`OpenCode question reply failed: ${toDiagnosticErrorMessage(res.error)}`);
+        }
       }
 
       this.pendingPermissions.delete(requestId);
@@ -5168,12 +5273,15 @@ class OpenCodeAgentSession implements AgentSession {
     }
 
     const reply = resolveOpenCodePermissionReply(response);
-    await this.client.permission.reply({
+    const res = await this.client.permission.reply({
       requestID: requestId,
       directory,
       reply,
       message: response.behavior === "deny" ? response.message : undefined,
     });
+    if (res.error) {
+      throw new Error(`OpenCode permission reply failed: ${toDiagnosticErrorMessage(res.error)}`);
+    }
 
     this.pendingPermissions.delete(requestId);
     this.pendingPermissionDirectories.delete(requestId);
