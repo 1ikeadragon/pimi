@@ -2,6 +2,7 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmTable } from "micromark-extension-gfm-table";
 import { gfmTableFromMarkdown } from "mdast-util-gfm-table";
 import type { Nodes } from "mdast";
+import { hasUnclosedDisplayMath } from "./latex";
 
 // A later definition can resolve even a currently plain-text shortcut reference.
 // Keep its entire containing block, and all definitions, in the shared tail.
@@ -22,13 +23,17 @@ export function splitStreamingMarkdown(text: string, streaming: boolean) {
     mdastExtensions: [gfmTableFromMarkdown()],
   });
   let boundary = 0;
+  let openDisplayMath = false;
   const blocks: string[] = [];
   for (let index = 0; index < tree.children.length - 1; index++) {
     if (needsDocumentContext(tree.children[index])) break;
     // mdast starts some nodes after their indentation; the next parser needs it too.
     const nextStart = tree.children[index + 1].position!.start.offset!;
     const nextBoundary = text.lastIndexOf("\n", nextStart - 1) + 1;
-    blocks.push(text.slice(boundary, nextBoundary));
+    const slice = text.slice(boundary, nextBoundary);
+    if (hasUnclosedDisplayMath(slice)) openDisplayMath = !openDisplayMath;
+    if (openDisplayMath) continue;
+    blocks.push(slice);
     boundary = nextBoundary;
   }
   return { head: text.slice(0, boundary), tail: text.slice(boundary), blocks };

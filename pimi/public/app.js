@@ -131,9 +131,46 @@ if (window.pimiWorkspace) {
     document.documentElement.dataset.workspaceLayout = mode;
     window.dispatchEvent(new Event("pimi-layout-change"));
   });
+  const CUSTOM_THEME_VARS = [
+    ["background", "--background"],
+    ["canvas", "--canvas"],
+    ["surface", "--surface"],
+    ["sidebar", "--sidebar"],
+    ["toolbar", "--toolbar"],
+    ["raised", "--raised"],
+    ["hover", "--hover"],
+    ["selected", "--selected"],
+    ["line", "--line"],
+    ["controlLine", "--control-line"],
+    ["text", "--text"],
+    ["muted", "--muted"],
+    ["accent", "--accent"],
+    ["accentHover", "--accent-hover"],
+    ["accentText", "--accent-text"],
+    ["focus", "--focus"],
+  ];
+  const applyCustomTheme = (palette) => {
+    const root = document.documentElement;
+    if (!palette) {
+      delete root.dataset.customTheme;
+      delete root.dataset.customBackdrop;
+      root.style.removeProperty("color-scheme");
+      for (const [, cssVar] of CUSTOM_THEME_VARS) root.style.removeProperty(cssVar);
+      return;
+    }
+    root.dataset.customTheme = "true";
+    if (palette.hasBackdrop) root.dataset.customBackdrop = "true";
+    else delete root.dataset.customBackdrop;
+    root.style.setProperty("color-scheme", palette.colorScheme);
+    for (const [key, cssVar] of CUSTOM_THEME_VARS) {
+      if (typeof palette[key] === "string") root.style.setProperty(cssVar, palette[key]);
+    }
+  };
   window.pimiWorkspace.onAppearanceChange((mode) => {
     document.documentElement.dataset.appearance = mode;
+    if (appearance) appearance.value = mode;
   });
+  window.pimiWorkspace.onCustomThemeChange?.(applyCustomTheme);
 } else {
   $("show-memory").hidden = false;
   $("show-spaces").hidden = false;

@@ -258,6 +258,26 @@ export interface DesktopInvokeBridge {
 }
 
 export type PimiAppearance = "system" | keyof typeof PIMI_APPEARANCE_THEMES;
+export interface PimiWorkspaceCustomTheme {
+  colorScheme: "light" | "dark";
+  background: string;
+  canvas: string;
+  surface: string;
+  sidebar: string;
+  toolbar: string;
+  raised: string;
+  hover: string;
+  selected: string;
+  line: string;
+  controlLine: string;
+  text: string;
+  muted: string;
+  accent: string;
+  accentHover: string;
+  accentText: string;
+  focus: string;
+  hasBackdrop?: boolean;
+}
 export type PimiGitProvider = "github" | "gitlab";
 export type PimiGitAuthStatus = "connected" | "cli-missing" | "unverified";
 
@@ -311,6 +331,7 @@ export interface DesktopHostBridge {
   pimiAppearance?: {
     get: () => PimiAppearance;
     set: (mode: PimiAppearance) => Promise<void>;
+    setCustomTheme?: (palette: PimiWorkspaceCustomTheme | null) => void;
     subscribe: (handler: (mode: PimiAppearance) => void) => () => void;
   };
   getPendingOpenProject?: () => Promise<string | null>;

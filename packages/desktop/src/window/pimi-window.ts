@@ -80,6 +80,27 @@ const PIMI_APPEARANCES = [
 ] as const;
 export type PimiAppearance = (typeof PIMI_APPEARANCES)[number];
 
+export interface PimiWorkspaceCustomTheme {
+  colorScheme: "light" | "dark";
+  background: string;
+  canvas: string;
+  surface: string;
+  sidebar: string;
+  toolbar: string;
+  raised: string;
+  hover: string;
+  selected: string;
+  line: string;
+  controlLine: string;
+  text: string;
+  muted: string;
+  accent: string;
+  accentHover: string;
+  accentText: string;
+  focus: string;
+  hasBackdrop?: boolean;
+}
+
 const PIMI_APPEARANCE_BACKGROUNDS: Record<Exclude<PimiAppearance, "system">, string> = {
   light: "#ffffff",
   dark: "#0e0e10",
@@ -165,6 +186,7 @@ const WINDOW_BACKDROP_APPEARANCES: ReadonlySet<PimiAppearance> = new Set([
 ]);
 
 function workspaceViewBackground(appearance: PimiAppearance): string {
+  if (customTheme) return customTheme.hasBackdrop ? "#00000000" : customTheme.background;
   if (WINDOW_BACKDROP_APPEARANCES.has(appearance)) return "#00000000";
   const systemMode = nativeTheme.shouldUseDarkColors ? "dark" : "light";
   return PIMI_APPEARANCE_BACKGROUNDS[appearance === "system" ? systemMode : appearance];
@@ -194,6 +216,7 @@ let opening: Promise<WorkspaceSurface> | undefined;
 let requestedOwner: BrowserWindow | undefined;
 let navigationRequest = 0;
 let appearanceWrites: Promise<void> = Promise.resolve();
+let customTheme: PimiWorkspaceCustomTheme | null = null;
 const consoleBounds = new WeakMap<BrowserWindow, PimiContentBounds>();
 const voiceBubbleStates = new WeakMap<BrowserWindow, PimiVoiceBubbleState>();
 const VOICE_OFF: PimiVoiceBubbleState = { visible: false, active: false, status: "", level: 0 };
@@ -247,6 +270,67 @@ export async function setPimiAppearance(mode: unknown): Promise<void> {
   });
   appearanceWrites = save.catch(() => undefined);
   await save;
+}
+
+function isCssColorString(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0 && value.length <= 64;
+}
+
+function sanitizeCustomTheme(value: unknown): PimiWorkspaceCustomTheme | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value !== "object") return null;
+  const raw = value as Record<string, unknown>;
+  if (raw.colorScheme !== "light" && raw.colorScheme !== "dark") return null;
+  const requiredKeys = [
+    "background",
+    "canvas",
+    "surface",
+    "sidebar",
+    "toolbar",
+    "raised",
+    "hover",
+    "selected",
+    "line",
+    "controlLine",
+    "text",
+    "muted",
+    "accent",
+    "accentHover",
+    "accentText",
+    "focus",
+  ] as const;
+  for (const key of requiredKeys) {
+    if (!isCssColorString(raw[key])) return null;
+  }
+  return {
+    colorScheme: raw.colorScheme,
+    background: raw.background as string,
+    canvas: raw.canvas as string,
+    surface: raw.surface as string,
+    sidebar: raw.sidebar as string,
+    toolbar: raw.toolbar as string,
+    raised: raw.raised as string,
+    hover: raw.hover as string,
+    selected: raw.selected as string,
+    line: raw.line as string,
+    controlLine: raw.controlLine as string,
+    text: raw.text as string,
+    muted: raw.muted as string,
+    accent: raw.accent as string,
+    accentHover: raw.accentHover as string,
+    accentText: raw.accentText as string,
+    focus: raw.focus as string,
+    hasBackdrop: raw.hasBackdrop === true,
+  };
+}
+
+export function setPimiCustomTheme(value: unknown): void {
+  customTheme = sanitizeCustomTheme(value);
+  const contents = workspace?.view.webContents;
+  if (workspace && contents && !contents.isDestroyed()) {
+    workspace.view.setBackgroundColor(workspaceViewBackground(getPimiAppearance()));
+    contents.send("pimi:appearance:custom", customTheme);
+  }
 }
 
 interface PimiRuntimeResult {
@@ -575,9 +659,16 @@ async function createWorkspaceSurface(options: PimiWindowOptions): Promise<Works
   const cleanupUnhosted = () => {
     closeIfUnhosted(surface);
   };
+  const syncSystemTheme = () => {
+    if (customTheme || getPimiAppearance() !== "system" || contents.isDestroyed()) return;
+    surface.view.setBackgroundColor(workspaceViewBackground("system"));
+    contents.send("pimi:appearance:change", "system");
+  };
   app.on("window-all-closed", cleanupUnhosted);
+  nativeTheme.on("updated", syncSystemTheme);
   contents.once("destroyed", () => {
     app.removeListener("window-all-closed", cleanupUnhosted);
+    nativeTheme.removeListener("updated", syncSystemTheme);
     surface.releaseHost?.();
     if (workspace === surface) workspace = undefined;
   });
@@ -617,6 +708,7 @@ async function createWorkspaceSurface(options: PimiWindowOptions): Promise<Works
       contents.send("pimi:voice:state", voiceBubbleStates.get(surface.host) ?? VOICE_OFF);
     }
     contents.send("pimi:appearance:change", getPimiAppearance());
+    if (customTheme) contents.send("pimi:appearance:custom", customTheme);
   });
   contents.ipc.on("pimi:workspace:space-link", (event, value: unknown) => {
     if (

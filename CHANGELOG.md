@@ -2,6 +2,17 @@
 
 [Upstream release history and contributor credits](https://github.com/1ikeadragon/pimi/blob/9eb9f9e9fe879845e4c398b066ef03a60ecc74d9/CHANGELOG.md#0153---2026-11-06)
 
+## 0.17.99 - 2026-12-07
+
+- Add native **LaTeX & KaTeX math rendering** across chat messages, Markdown file previews (`FileMarkdownPreview`), plans, review threads, and all Markdown surfaces:
+  - Enable MD4C `latexMath` parsing with KaTeX on Desktop/Web (`katex`) and native RaTeX rendering on iOS & Android (`enableMath: true` + `vendor-ratex.mjs` asset restoration in `scripts/prepare-native-markdown.mjs`).
+  - Support `$...$`, `$$...$$`, `\(...\)`, `\[...\]`, and fenced ` ```math ` / ` ```katex ` blocks while preserving code fences, inline code spans, currency amounts (`$10`), and math angle brackets (`<x>`), and keeping multi-line display equations intact across streaming boundaries.
+  - Add theme-adaptive `math` and `inlineMath` typography styles so equations render cleanly across all light, dark, and backdrop themes.
+- Fix blank Paper Reader **Table of Contents** in the macOS/Desktop Electron app:
+  - Scope topbar navigation rules (`nav`, `[data-workspace-chrome] nav :is(button, a)`, `[data-workspace-chrome] nav span { display: none }`) in `pimi/public/style.css` strictly to `.topbar nav` so desktop chrome CSS no longer hides TOC labels or crushes `.pr-toc-item` buttons to 33×30px.
+- Fix **Spaces theme switching** getting stuck across built-in, backdrop, system, and plugin themes:
+  - Add complete CSS palettes for all 48 built-in Pimi appearances in `pimi/public/style.css` and `pimi/server.mjs` (including `sky-cirrus`..`sky-storm`, `pixel-8bit`, `game-boy`, `terminal-green`, `terminal-amber`, and all 20 `ascii-*` themes), clear default `blush`/`paper` textures and enable transparent canvas backdrops across all 30 window-backdrop appearances, sync OS `nativeTheme` updates in `system` mode, and sync custom plugin theme palettes live over desktop IPC.
+
 ## 0.17.98 - 2026-12-06
 
 - Upgrade the Spaces Paper Reader to a first-class full-viewport (`100vw × 100dvh`) view:

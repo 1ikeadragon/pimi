@@ -1,6 +1,7 @@
 import { classifyAssistantFileLink } from "@/assistant-file-links";
 import { ASSISTANT_FILE_EXTENSIONS } from "@/assistant-file-links/extensions";
 import { normalizeMarkdownHtml } from "./html";
+import { normalizeLatexDelimiters } from "./latex";
 import { gfmTable } from "micromark-extension-gfm-table";
 import { gfmTableFromMarkdown } from "mdast-util-gfm-table";
 import type { AssistantFileLinkSource } from "@/assistant-file-links";
@@ -146,7 +147,7 @@ export function prepareMarkdownSource(
     forgeReferencePattern?: string;
   } = {},
 ) {
-  source = normalizeMarkdownHtml(source.replace(BIDI_CONTROLS, ""));
+  source = normalizeMarkdownHtml(normalizeLatexDelimiters(source.replace(BIDI_CONTROLS, "")));
   const images: MarkdownImage[] = [];
   let tree: Root | undefined;
   const getTree = () =>
