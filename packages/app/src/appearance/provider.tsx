@@ -127,8 +127,34 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
             REGISTERED_THEMES[theme].colors.ring,
           );
         }
+        pimiBridge?.setCustomTheme?.(null);
       } else {
         applyTheme({ preference: settings.theme, contributedTheme: selected });
+        if (selected) {
+          const c = selected.theme.colors;
+          pimiBridge?.setCustomTheme?.({
+            colorScheme: selected.theme.colorScheme,
+            background: c.surface0,
+            canvas: c.surface0,
+            surface: c.surface1,
+            sidebar: c.surfaceSidebar,
+            toolbar: c.surface1,
+            raised: c.surface2,
+            hover: c.surface3,
+            selected: c.surface4,
+            line: c.border,
+            controlLine: c.borderAccent,
+            text: c.foreground,
+            muted: c.foregroundMuted,
+            accent: c.accent,
+            accentHover: c.accentBright,
+            accentText: c.accentForeground,
+            focus: c.ring,
+            hasBackdrop: Boolean(selected.backdrop),
+          });
+        } else {
+          pimiBridge?.setCustomTheme?.(null);
+        }
       }
       applyAppearance({
         uiFontFamily: settings.uiFontFamily,
@@ -155,6 +181,7 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
   }, [
     isLoading,
     pimiAppearance,
+    pimiBridge,
     systemDark,
     selected,
     settings.theme,

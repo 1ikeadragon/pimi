@@ -30,6 +30,7 @@ import {
   initializePimiWorkspace,
   getPimiAppearance,
   setPimiAppearance,
+  setPimiCustomTheme,
   showPimiWindow,
   updatePimiContentBounds,
   updatePimiVoiceBubble,
@@ -875,6 +876,10 @@ function registerPimiWorkspaceNavigation(): void {
   ipcMain.handle("pimi:appearance:set", async (event, mode: unknown) => {
     if (!isConsoleFrame(event)) throw new Error("Open Pimi Settings to change appearance.");
     await setPimiAppearance(mode);
+  });
+  ipcMain.on("pimi:appearance:custom", (event, palette: unknown) => {
+    if (!isConsoleFrame(event)) return;
+    setPimiCustomTheme(palette);
   });
   ipcMain.handle("pimi:network-activity:list", (event, value: unknown) => {
     if (!isConsoleFrame(event)) throw new Error("Open Pimi Settings to view network activity.");

@@ -38,3 +38,22 @@ const result = spawnSync(
 );
 if (result.error) throw result.error;
 if (result.status !== 0) throw new Error("Native Markdown source verification failed.");
+
+const ratexVendor = new URL("vendor-ratex.mjs", packageDir);
+const ratexManifest = new URL("ratex-version.json", packageDir);
+if (existsSync(ratexVendor) && existsSync(ratexManifest)) {
+  const ratexResult = spawnSync(
+    process.execPath,
+    [
+      fileURLToPath(ratexVendor),
+      "--manifest",
+      fileURLToPath(ratexManifest),
+      "--output",
+      fileURLToPath(new URL("ios/vendor", packageDir)),
+      ...(process.argv.includes("--force") ? ["--force"] : []),
+    ],
+    { env, stdio: "inherit" },
+  );
+  if (ratexResult.error) throw ratexResult.error;
+  if (ratexResult.status !== 0) throw new Error("Native Markdown RaTeX math asset restore failed.");
+}

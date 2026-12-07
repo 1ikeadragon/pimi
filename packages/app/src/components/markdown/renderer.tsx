@@ -27,7 +27,7 @@ import { ChatArtifactCard, ChatHtmlCard } from "./fence/artifact";
 import { VegaFence } from "./fence/vega";
 
 const ThemedMarkdown = withUnistyles(EnrichedMarkdownText);
-const MD4C_FLAGS = { latexMath: false, hardSoftBreaks: true, admonitions: true };
+const MD4C_FLAGS = { latexMath: true, hardSoftBreaks: true, admonitions: true };
 
 // Reading the breakpoint here makes Unistyles restyle the text when the layout crosses it.
 const markdownStyle =

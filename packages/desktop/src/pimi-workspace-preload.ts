@@ -1,10 +1,17 @@
 // Pimi. PolyForm-Noncommercial-1.0.0.
 import { contextBridge, ipcRenderer } from "electron";
-import type { PimiAppearance, PimiDestination, WorkspaceLayout } from "./window/pimi-window.js";
+import type {
+  PimiAppearance,
+  PimiDestination,
+  PimiWorkspaceCustomTheme,
+  WorkspaceLayout,
+} from "./window/pimi-window.js";
 import type { PimiVoiceBubbleState, PimiWorkspaceSection } from "@pimi/protocol/pimi-task";
 
 let appearance: PimiAppearance | undefined;
 let onAppearanceChange: ((mode: PimiAppearance) => void) | undefined;
+let customTheme: PimiWorkspaceCustomTheme | null | undefined;
+let onCustomThemeChange: ((palette: PimiWorkspaceCustomTheme | null) => void) | undefined;
 let layout: WorkspaceLayout = "hidden";
 let onLayoutChange: ((mode: WorkspaceLayout) => void) | undefined;
 let voiceState: PimiVoiceBubbleState = { visible: false, active: false, status: "", level: 0 };
@@ -16,6 +23,10 @@ ipcRenderer.on("pimi:voice:state", (_event, state: PimiVoiceBubbleState) => {
 ipcRenderer.on("pimi:appearance:change", (_event, mode: PimiAppearance) => {
   appearance = mode;
   onAppearanceChange?.(mode);
+});
+ipcRenderer.on("pimi:appearance:custom", (_event, palette: PimiWorkspaceCustomTheme | null) => {
+  customTheme = palette;
+  onCustomThemeChange?.(palette);
 });
 ipcRenderer.on("pimi:workspace:layout", (_event, mode: WorkspaceLayout) => {
   layout = mode;
@@ -59,6 +70,10 @@ contextBridge.exposeInMainWorld("pimiWorkspace", {
   onAppearanceChange: (apply: (mode: PimiAppearance) => void) => {
     onAppearanceChange = apply;
     if (appearance) apply(appearance);
+  },
+  onCustomThemeChange: (apply: (palette: PimiWorkspaceCustomTheme | null) => void) => {
+    onCustomThemeChange = apply;
+    if (customTheme !== undefined) apply(customTheme);
   },
   onSpaceLinkError: (listener: () => void) => {
     ipcRenderer.on("pimi:workspace:space-link-error", () => listener());

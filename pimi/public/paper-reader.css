@@ -499,16 +499,19 @@
   min-height: 0;
   overflow-y: auto;
   padding: 2px 2px 16px;
+  border-radius: 0;
   background: transparent;
 }
 
-.pr-toc-item {
+.pr-toc-list .pr-toc-item {
   position: relative;
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 8px;
   width: 100%;
+  height: auto;
+  min-height: 28px;
   padding: 6px 8px 6px 10px;
   border: 0;
   border-radius: 7px;
@@ -524,33 +527,34 @@
     color 120ms ease;
 }
 
-.pr-toc-item:hover {
+.pr-toc-list .pr-toc-item:hover {
   background: var(--hover);
   color: var(--text);
 }
 
-.pr-toc-item.is-active {
+.pr-toc-list .pr-toc-item.is-active {
   background: var(--selected);
   color: var(--text);
   font-weight: 600;
 }
 
-.pr-toc-lvl-0 {
+.pr-toc-list .pr-toc-lvl-0 {
   font-weight: 550;
   color: var(--text);
 }
 
-.pr-toc-lvl-1 {
+.pr-toc-list .pr-toc-lvl-1 {
   padding-left: 20px;
   font-size: 11.75px;
 }
 
-.pr-toc-lvl-2 {
+.pr-toc-list .pr-toc-lvl-2 {
   padding-left: 30px;
   font-size: 11.5px;
 }
 
-.pr-toc-active-bar {
+.pr-toc-list .pr-toc-active-bar {
+  display: block;
   position: absolute;
   left: 2px;
   top: 5px;
@@ -560,7 +564,7 @@
   background: var(--accent);
 }
 
-.pr-toc-title {
+.pr-toc-list .pr-toc-title {
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -570,7 +574,8 @@
   -webkit-box-orient: vertical;
 }
 
-.pr-toc-page {
+.pr-toc-list .pr-toc-page {
+  display: inline;
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   color: var(--muted);

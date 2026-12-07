@@ -66,6 +66,9 @@ function createPimiAppearanceBridge() {
   return {
     get: () => current,
     set: (mode: PimiAppearance): Promise<void> => ipcRenderer.invoke("pimi:appearance:set", mode),
+    setCustomTheme: (palette: unknown): void => {
+      ipcRenderer.send("pimi:appearance:custom", palette);
+    },
     subscribe: (subscriber: (mode: PimiAppearance) => void) => {
       subscribers.add(subscriber);
       subscriber(current);
