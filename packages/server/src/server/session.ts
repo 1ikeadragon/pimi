@@ -9191,8 +9191,10 @@ export class Session {
         queued = acceptAdmission;
       });
       let deliveryStatus: "queued" | undefined;
+      let providerDispatched = false;
       const send = async () => {
         if (msg.sourceAgentId) {
+          providerDispatched = true;
           const receipt = this.agentMessages.enqueue({
             recipientId: agentId,
             messageId: msg.messageId,
@@ -9223,8 +9225,12 @@ export class Session {
           activeTurnBehavior: msg.activeTurnBehavior ?? "interrupt",
           sessionMode: msg.sessionMode,
           clearPendingPermissions: true,
+          onDispatch: () => {
+            providerDispatched = true;
+          },
           logger: this.sessionLogger,
         });
+        providerDispatched = true;
         if (result.disposition === "turn_started") {
           await waitForAgentRunStartWithTimeout(
             this.agentManager,
@@ -9253,6 +9259,7 @@ export class Session {
                 logger: this.sessionLogger,
               });
             },
+            wasDispatched: () => providerDispatched,
             send,
           })
         : send();

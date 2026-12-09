@@ -9,15 +9,20 @@ const OUTLINE_CHARS = 16_000;
 const Coordinate = z.number().min(-1_000_000).max(1_000_000);
 const Size = z.number().min(0).max(100_000);
 const ElementId = z.string().regex(/^[A-Za-z0-9_-]{1,40}$/);
+const IconId = z
+  .string()
+  .regex(/^[a-z0-9]+:[a-z0-9-]+$/)
+  .max(60);
 
 /**
  * One mark in a Spaces drawing, in the drawing's own coordinates. Shapes and text use the box
  * `x, y, w, h`; pen strokes, lines and arrows are `points` relative to `x, y`. An arrow or line
- * may name the shapes its ends attach to.
+ * may name the shapes its ends attach to. Architecture vector tiles use `type: "icon"` with an
+ * `icon` id from `@pimi/protocol/spaces-icons`.
  */
 export const DrawingElement = z.strictObject({
   id: ElementId,
-  type: z.enum(["pen", "rect", "ellipse", "diamond", "arrow", "line", "text"]),
+  type: z.enum(["pen", "rect", "ellipse", "diamond", "arrow", "line", "text", "icon"]),
   x: Coordinate,
   y: Coordinate,
   w: Size,
@@ -31,13 +36,14 @@ export const DrawingElement = z.strictObject({
   color: z.enum(["ink", "red", "blue", "green", "amber", "pink"]),
   start: ElementId.optional(),
   end: ElementId.optional(),
+  icon: IconId.optional(),
 });
 export type DrawingElement = z.infer<typeof DrawingElement>;
 const Drawing = z.strictObject({ elements: z.array(DrawingElement).min(1).max(2_000) });
 
 const STROKES = new Set(["pen", "arrow", "line"]);
-const SHAPES = new Set(["rect", "ellipse", "diamond"]);
-const CONNECTABLE = new Set(["rect", "ellipse", "diamond", "text"]);
+const SHAPES = new Set(["rect", "ellipse", "diamond", "icon"]);
+const CONNECTABLE = new Set(["rect", "ellipse", "diamond", "icon", "text"]);
 
 type ParsedDrawing = { elements: DrawingElement[] } | { error: string };
 
@@ -53,6 +59,9 @@ export function parseDrawing(text: string): ParsedDrawing {
   if (!drawing.success) return { error: "This drawing could not be read." };
   const { elements } = drawing.data;
   if (elements.some((element) => STROKES.has(element.type) !== Boolean(element.points))) {
+    return { error: "This drawing could not be read." };
+  }
+  if (elements.some((element) => (element.type === "icon") !== Boolean(element.icon))) {
     return { error: "This drawing could not be read." };
   }
   const targets = new Set(
@@ -84,11 +93,12 @@ function shapeNames(elements: DrawingElement[]): {
   for (const element of elements) {
     if (!CONNECTABLE.has(element.type)) continue;
     let label: string;
-    if (element.text?.trim()) label = `${element.type} ${quote(element.text)}`;
+    const kind = element.type === "icon" && element.icon ? `icon[${element.icon}]` : element.type;
+    if (element.text?.trim()) label = `${kind} ${quote(element.text)}`;
     else {
-      const count = (counters.get(element.type) ?? 0) + 1;
-      counters.set(element.type, count);
-      label = `${element.type} #${count}`;
+      const count = (counters.get(kind) ?? 0) + 1;
+      counters.set(kind, count);
+      label = `${kind} #${count}`;
     }
     names.set(element.id, label);
     if (SHAPES.has(element.type)) shapeList.push(label);

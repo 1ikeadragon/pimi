@@ -68,8 +68,9 @@ export async function submitAgentInput<TAttachment>(
   } catch (error) {
     input.onSubmitError?.(error);
     if (shouldClearOnSubmit) {
-      input.setUserInput(trimmedMessage);
+      // Restore attachments before text so native chip reconciliation keeps inline annotation chips.
       input.setAttachments(attachments);
+      input.setUserInput(trimmedMessage);
     }
     input.setSendError(
       error instanceof Error

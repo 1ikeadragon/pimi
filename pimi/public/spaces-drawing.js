@@ -4,9 +4,11 @@
 // saved PNG for agents is painted from the same path data with Canvas 2D, so the page needs no
 // blob: or data: images.
 
+import { SPACES_ICON_BY_ID } from "./spaces-icons.js";
+
 export const PAD = 28;
-export const SHAPES = new Set(["rect", "ellipse", "diamond"]);
-export const CONNECTABLE = new Set(["rect", "ellipse", "diamond", "text"]);
+export const SHAPES = new Set(["rect", "ellipse", "diamond", "icon"]);
+export const CONNECTABLE = new Set(["rect", "ellipse", "diamond", "icon", "text"]);
 export const STROKES = new Set(["pen", "arrow", "line"]);
 export const FONT_SIZE = 16;
 export const LINE_HEIGHT = 22;
@@ -251,8 +253,8 @@ export function contentBounds(elements) {
 /** SVG path data for an element's outline or stroke; Path2D reads the same string. */
 export function pathData(element, byId) {
   const { x, y, w, h } = element;
-  if (element.type === "rect") {
-    const r = Math.min(10, w / 2, h / 2);
+  if (element.type === "rect" || element.type === "icon") {
+    const r = Math.min(element.type === "icon" ? 12 : 10, w / 2, h / 2);
     return `M${round(x + r)} ${round(y)}H${round(x + w - r)}Q${round(x + w)} ${round(y)} ${round(x + w)} ${round(y + r)}V${round(y + h - r)}Q${round(x + w)} ${round(y + h)} ${round(x + w - r)} ${round(y + h)}H${round(x + r)}Q${round(x)} ${round(y + h)} ${round(x)} ${round(y + h - r)}V${round(y + r)}Q${round(x)} ${round(y)} ${round(x + r)} ${round(y)}Z`;
   }
   if (element.type === "ellipse") {
@@ -308,6 +310,19 @@ function textLayout(element, byId) {
       align: "middle",
     };
   }
+  if (element.type === "icon") {
+    const lines = wrap(element.text, Math.max(element.w - LABEL_INSET * 2, 24));
+    const lineH = 19;
+    const totalH = lines.length * lineH;
+    const top = Math.max(element.y + element.h * 0.56, element.y + element.h - 10 - totalH);
+    return {
+      lines,
+      x: element.x + element.w / 2,
+      y: top,
+      align: "middle",
+      lineHeight: lineH,
+    };
+  }
   const lines = wrap(element.text, Math.max(element.w - LABEL_INSET * 2, 20));
   return {
     lines,
@@ -323,10 +338,119 @@ function svgNode(name, attributes) {
   return node;
 }
 
+function primitiveClass(prim) {
+  if (prim.fill === "current") return "draw-icon-solid";
+  if (prim.fill === "tint") return "draw-stroke draw-icon-tint";
+  return "draw-stroke";
+}
+
+function appendIconPrimitives(container, iconDef) {
+  for (const prim of iconDef.paths) {
+    const cls = primitiveClass(prim);
+    const sw = prim.strokeWidth ?? 1.75;
+    if (prim.kind === "path") {
+      container.append(svgNode("path", { d: prim.d, class: cls, "stroke-width": sw }));
+    } else if (prim.kind === "rect") {
+      container.append(
+        svgNode("rect", {
+          x: prim.x,
+          y: prim.y,
+          width: prim.w,
+          height: prim.h,
+          rx: prim.rx ?? 0,
+          class: cls,
+          "stroke-width": sw,
+        }),
+      );
+    } else if (prim.kind === "circle") {
+      container.append(
+        svgNode("circle", { cx: prim.cx, cy: prim.cy, r: prim.r, class: cls, "stroke-width": sw }),
+      );
+    } else if (prim.kind === "ellipse") {
+      container.append(
+        svgNode("ellipse", {
+          cx: prim.cx,
+          cy: prim.cy,
+          rx: prim.rx,
+          ry: prim.ry,
+          class: cls,
+          "stroke-width": sw,
+        }),
+      );
+    } else if (prim.kind === "line") {
+      container.append(
+        svgNode("line", {
+          x1: prim.x1,
+          y1: prim.y1,
+          x2: prim.x2,
+          y2: prim.y2,
+          class: "draw-stroke",
+          "stroke-width": sw,
+        }),
+      );
+    } else if (prim.kind === "polyline") {
+      container.append(
+        svgNode(prim.closed ? "polygon" : "polyline", {
+          points: prim.points.map(([px, py]) => `${px},${py}`).join(" "),
+          class: cls,
+          "stroke-width": sw,
+        }),
+      );
+    }
+  }
+}
+
+/** Standalone crisp SVG preview for the Architecture Icon Picker drawer. */
+export function createIconPreviewSvg(iconDef, size = 28) {
+  const svg = svgNode("svg", {
+    viewBox: "0 0 24 24",
+    width: size,
+    height: size,
+    class: "spaces-icon-preview-svg draw-" + iconDef.defaultColor,
+    "aria-hidden": "true",
+  });
+  appendIconPrimitives(svg, iconDef);
+  return svg;
+}
+
 /** One element as an SVG group. */
 export function elementNode(element, byId) {
   const group = svgNode("g", { class: "draw-" + element.color });
-  if (element.type !== "text") {
+  if (element.type === "icon") {
+    group.append(
+      svgNode("path", {
+        d: pathData(element, byId),
+        class: "draw-stroke draw-icon-card",
+      }),
+    );
+    const iconDef = element.icon ? SPACES_ICON_BY_ID.get(element.icon) : null;
+    if (iconDef) {
+      const hasLabel = Boolean(element.text?.trim());
+      const glyphSize = Math.max(
+        22,
+        Math.min(element.w * 0.44, hasLabel ? element.h * 0.44 : element.h * 0.6),
+      );
+      const gx = element.x + (element.w - glyphSize) / 2;
+      const gy = hasLabel
+        ? element.y + Math.max(10, element.h * 0.13)
+        : element.y + (element.h - glyphSize) / 2;
+      const inner = svgNode("g", {
+        transform: `translate(${round(gx)} ${round(gy)}) scale(${round(glyphSize / 24)})`,
+      });
+      appendIconPrimitives(inner, iconDef);
+      group.append(inner);
+      if (iconDef.badge && element.w >= 96 && element.h >= 72) {
+        const badge = svgNode("text", {
+          x: round(element.x + element.w - 8),
+          y: round(element.y + 7),
+          "text-anchor": "end",
+          class: "draw-icon-badge",
+        });
+        badge.textContent = iconDef.badge;
+        group.append(badge);
+      }
+    }
+  } else if (element.type !== "text") {
     group.append(
       svgNode("path", {
         d: pathData(element, byId),
@@ -336,14 +460,18 @@ export function elementNode(element, byId) {
   }
   if (element.text?.trim()) {
     const layout = textLayout(element, byId);
+    const lh = layout.lineHeight ?? LINE_HEIGHT;
+    let textClass = "draw-text";
+    if (element.type === "icon") textClass = "draw-text draw-icon-label";
+    else if (STROKES.has(element.type)) textClass = "draw-text draw-halo";
     const text = svgNode("text", {
       x: round(layout.x),
-      y: round(layout.y + (LINE_HEIGHT - FONT_SIZE) / 2),
+      y: round(layout.y + (lh - (element.type === "icon" ? 13.5 : FONT_SIZE)) / 2),
       "text-anchor": layout.align,
-      class: STROKES.has(element.type) ? "draw-text draw-halo" : "draw-text",
+      class: textClass,
     });
     layout.lines.forEach((line, index) => {
-      const span = svgNode("tspan", { x: round(layout.x), dy: index ? LINE_HEIGHT : 0 });
+      const span = svgNode("tspan", { x: round(layout.x), dy: index ? lh : 0 });
       span.textContent = line || " ";
       text.append(span);
     });
@@ -749,6 +877,80 @@ export function shapeAt(elements, point, margin = 0, excludeId = null) {
   return null;
 }
 
+function primitiveToPath2D(prim) {
+  if (prim.kind === "path") return new Path2D(prim.d);
+  const p2d = new Path2D();
+  if (prim.kind === "rect") {
+    if (prim.rx) p2d.roundRect(prim.x, prim.y, prim.w, prim.h, prim.rx);
+    else p2d.rect(prim.x, prim.y, prim.w, prim.h);
+    return p2d;
+  }
+  if (prim.kind === "circle") {
+    p2d.arc(prim.cx, prim.cy, prim.r, 0, Math.PI * 2);
+    return p2d;
+  }
+  if (prim.kind === "ellipse") {
+    p2d.ellipse(prim.cx, prim.cy, prim.rx, prim.ry, 0, 0, Math.PI * 2);
+    return p2d;
+  }
+  if (prim.kind === "line") {
+    p2d.moveTo(prim.x1, prim.y1);
+    p2d.lineTo(prim.x2, prim.y2);
+    return p2d;
+  }
+  if (prim.kind === "polyline" && prim.points.length) {
+    p2d.moveTo(prim.points[0][0], prim.points[0][1]);
+    for (let i = 1; i < prim.points.length; i++) p2d.lineTo(prim.points[i][0], prim.points[i][1]);
+    if (prim.closed) p2d.closePath();
+    return p2d;
+  }
+  return null;
+}
+
+function paintIconOnCanvas(context, element, color) {
+  const cardPath = new Path2D(pathData(element, new Map()));
+  context.save();
+  context.globalAlpha = 0.08;
+  context.fillStyle = color;
+  context.fill(cardPath);
+  context.restore();
+  context.lineWidth = 1.75;
+  context.stroke(cardPath);
+
+  const iconDef = element.icon ? SPACES_ICON_BY_ID.get(element.icon) : null;
+  if (!iconDef) return;
+  const hasLabel = Boolean(element.text?.trim());
+  const glyphSize = Math.max(
+    22,
+    Math.min(element.w * 0.44, hasLabel ? element.h * 0.44 : element.h * 0.6),
+  );
+  const gx = element.x + (element.w - glyphSize) / 2;
+  const gy = hasLabel
+    ? element.y + Math.max(10, element.h * 0.13)
+    : element.y + (element.h - glyphSize) / 2;
+  context.save();
+  context.translate(gx, gy);
+  context.scale(glyphSize / 24, glyphSize / 24);
+  for (const prim of iconDef.paths) {
+    const p2d = primitiveToPath2D(prim);
+    if (!p2d) continue;
+    context.lineWidth = prim.strokeWidth ?? 1.75;
+    if (prim.fill === "tint") {
+      context.save();
+      context.globalAlpha = 0.14;
+      context.fillStyle = color;
+      context.fill(p2d);
+      context.restore();
+    } else if (prim.fill === "current") {
+      context.fillStyle = color;
+      context.fill(p2d);
+      continue;
+    }
+    context.stroke(p2d);
+  }
+  context.restore();
+}
+
 /** A base64 PNG of the drawing, `width` by `height` drawing units, dark on white. */
 export function rasterize(elements, width, height) {
   const scale = Math.min(2, MAX_IMAGE_SIDE / Math.max(width, height));
@@ -768,15 +970,23 @@ export function rasterize(elements, width, height) {
     const color = PRINT[element.color];
     context.strokeStyle = color;
     context.fillStyle = color;
-    if (element.type !== "text") {
+    if (element.type === "icon") {
+      paintIconOnCanvas(context, element, color);
+    } else if (element.type !== "text") {
       context.lineWidth = element.type === "pen" ? 2.5 : 2;
       context.stroke(new Path2D(pathData(element, byId)));
     }
     if (!element.text?.trim()) continue;
     const layout = textLayout(element, byId);
+    const lh = layout.lineHeight ?? LINE_HEIGHT;
+    const fontSize = element.type === "icon" ? 13.5 : FONT_SIZE;
+    context.font =
+      element.type === "icon"
+        ? `550 ${fontSize}px ${getComputedStyle(document.body).fontFamily}`
+        : font();
     context.textAlign = layout.align === "middle" ? "center" : "left";
     layout.lines.forEach((line, index) => {
-      const y = layout.y + index * LINE_HEIGHT + (LINE_HEIGHT - FONT_SIZE) / 2;
+      const y = layout.y + index * lh + (lh - fontSize) / 2;
       if (STROKES.has(element.type)) {
         context.lineWidth = 6;
         context.strokeStyle = "#ffffff";

@@ -515,10 +515,26 @@ export class OpenCodeV2Session implements AgentSession {
   }
   async startTurn(prompt: AgentPromptInput, options?: AgentRunOptions) {
     await this.reconnectIfExited();
-    await this.connection.bindSession(this.id, this.config.cwd);
+    try {
+      await this.connection.bindSession(this.id, this.config.cwd);
+    } catch (error) {
+      // Retry once after a brief pause in case the OpenCode bridge plugin was mid-reload or
+      // clearing a stale session binding during an active-turn replace / queue drain.
+      this.logger.warn(
+        { sessionId: this.id, error: toDiagnosticErrorMessage(error) },
+        "OpenCode session bind failed before startTurn; retrying once",
+      );
+      await this.reconnectIfExited();
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      await this.connection.bindSession(this.id, this.config.cwd);
+    }
     return this.turns.startTurn(prompt, options);
   }
-  steerActiveTurn(prompt: AgentPromptInput, options: SteerActiveTurnOptions): Promise<SteerResult> {
+  async steerActiveTurn(
+    prompt: AgentPromptInput,
+    options: SteerActiveTurnOptions,
+  ): Promise<SteerResult> {
+    if (this.closed || this.exited) return { status: "unavailable" };
     return this.turns.steerActiveTurn(prompt, options);
   }
   /** A child session is an ordinary OpenCode session; a running one takes the text as a steer. */

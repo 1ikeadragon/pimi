@@ -56,6 +56,7 @@ const GROUP_BY_TOOL: Readonly<Record<string, string>> = {
   list_pimi_spaces: "spaces",
   search_pimi_spaces: "spaces",
   read_pimi_space_item: "spaces",
+  list_pimi_space_icons: "spaces",
   create_pimi_space_diagram: "spaces",
   edit_pimi_space_diagram: "spaces",
   create_pimi_space_note: "spaces",

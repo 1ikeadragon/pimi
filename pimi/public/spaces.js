@@ -7,6 +7,7 @@ import {
   connectorEnds,
   connectorHandles,
   contentBounds,
+  createIconPreviewSvg,
   createSvg,
   distanceToShapeEdge,
   edge,
@@ -22,6 +23,7 @@ import {
   textBox,
 } from "./spaces-drawing.js";
 import { renderScannablePaper } from "./spaces-scannable.js";
+import { SPACES_ICON_BY_ID, SPACES_ICON_CATEGORIES, SPACES_ICONS } from "./spaces-icons.js";
 
 const imageTypes = new Set(["image/png", "image/jpeg", "image/webp"]);
 const MAX_PDF_BYTES = 24 * 1024 * 1024;
@@ -157,7 +159,7 @@ function githubRepository(url) {
 }
 
 const tenth = (value) => Math.round(value * 10) / 10;
-const DRAW_TOOLS = new Set(["pen", "rect", "ellipse", "diamond", "arrow", "line", "text"]);
+const DRAW_TOOLS = new Set(["pen", "rect", "ellipse", "diamond", "icon", "arrow", "line", "text"]);
 const MAX_ELEMENTS = 2000;
 const MAX_POINTS = 5000;
 // A stroke started close to a drawing joins it, so nearby marks stay one diagram without
@@ -263,11 +265,19 @@ export function createSpacesView({ $, api, button, element, message }) {
   const marqueeNode = $("spaces-marquee");
   const zoomResetButton = $("spaces-zoom-reset");
   const contextDivider = $("spaces-context-divider");
+  const swapIconBtn = $("spaces-action-swap-icon");
   const connectBtn = $("spaces-action-connect");
   const mergeBtn = $("spaces-action-merge");
   const unlinkBtn = $("spaces-action-unlink");
   const detachBtn = $("spaces-action-detach");
   const duplicateBtn = $("spaces-action-duplicate");
+  const iconPicker = $("spaces-icon-picker");
+  const iconPickerTitle = $("spaces-icon-picker-title");
+  const iconPickerClose = $("spaces-icon-picker-close");
+  const iconSearchInput = $("spaces-icon-search");
+  const iconCatsEl = $("spaces-icon-cats");
+  const iconGridEl = $("spaces-icon-grid");
+  const iconPickerHint = $("spaces-icon-picker-hint");
   const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
   let current;
   let pendingRemovalIds = null;
@@ -360,6 +370,10 @@ export function createSpacesView({ $, api, button, element, message }) {
   const selectedCards = new Set();
   let selectedFrame = null;
   let currentColor = "ink";
+  let activeIconId = "aws:lambda";
+  let iconCategory = "all";
+  let iconQuery = "";
+  let iconSwapMode = false;
   let snapHighlightFrame = null;
   const pendingRenders = new Set();
   let renderRaf = 0;
@@ -595,6 +609,186 @@ export function createSpacesView({ $, api, button, element, message }) {
     if (!view.saved) fit();
   }
 
+  function closeIconPicker() {
+    iconSwapMode = false;
+    iconPicker.hidden = true;
+  }
+
+  function renderIconPickerGrid() {
+    const q = iconQuery.trim().toLowerCase();
+    const terms = q ? q.split(/\s+/).filter(Boolean) : [];
+    const list = SPACES_ICONS.filter((icon) => {
+      if (iconCategory !== "all" && icon.category !== iconCategory) return false;
+      if (!terms.length) return true;
+      const hay = [icon.id, icon.name, icon.shortLabel, icon.category, ...icon.keywords]
+        .join(" ")
+        .toLowerCase();
+      return terms.every((t) => hay.includes(t));
+    });
+    iconGridEl.replaceChildren();
+    if (!list.length) {
+      const empty = element("p", "spaces-icon-empty", "No matching icons.");
+      iconGridEl.append(empty);
+      return;
+    }
+    const chosen = iconSwapMode ? selectedElement() : null;
+    for (const def of list) {
+      const tile = element("button", "spaces-icon-tile");
+      tile.type = "button";
+      tile.dataset.iconId = def.id;
+      tile.title = `${def.name} (${def.id})`;
+      const isSelected = iconSwapMode ? chosen?.icon === def.id : activeIconId === def.id;
+      tile.setAttribute("aria-pressed", String(isSelected));
+      if (def.badge) {
+        tile.append(element("span", "spaces-icon-tile-badge", def.badge));
+      }
+      tile.append(createIconPreviewSvg(def, 28));
+      tile.append(element("span", "spaces-icon-tile-label", def.shortLabel));
+      tile.addEventListener("pointerdown", (event) => {
+        if (event.button !== 0 || iconSwapMode) return;
+        startIconDragFromPicker(event, def);
+      });
+      tile.addEventListener("click", () => handleIconTileClick(def));
+      iconGridEl.append(tile);
+    }
+  }
+
+  function renderIconPickerCategories() {
+    iconCatsEl.replaceChildren();
+    const cats = [
+      { id: "all", shortLabel: "All", label: "All categories" },
+      ...SPACES_ICON_CATEGORIES,
+    ];
+    for (const cat of cats) {
+      const tab = element("button", "spaces-icon-cat", cat.shortLabel);
+      tab.type = "button";
+      tab.role = "tab";
+      tab.title = cat.label;
+      tab.setAttribute("aria-selected", String(iconCategory === cat.id));
+      tab.addEventListener("click", () => {
+        iconCategory = cat.id;
+        renderIconPickerCategories();
+        renderIconPickerGrid();
+      });
+      iconCatsEl.append(tab);
+    }
+  }
+
+  function openIconPicker({ swap = false } = {}) {
+    iconSwapMode = swap;
+    iconPickerTitle.textContent = swap ? "Swap Architecture Icon" : "Architecture Icons";
+    iconPickerHint.textContent = swap
+      ? "Click an icon to update the selected shape"
+      : "Click to stamp or drag onto canvas · K";
+    iconPicker.hidden = false;
+    renderIconPickerCategories();
+    renderIconPickerGrid();
+    iconSearchInput.focus({ preventScroll: true });
+    iconSearchInput.select();
+  }
+
+  function stampIconAtWorldPoint(def, point) {
+    if (!ready || mutating) return;
+    const state = nearbyFrame(point) || newFrame(point);
+    if (state.elements.length >= MAX_ELEMENTS) {
+      message("spaces-error", "This drawing is full. Start a new one on an empty spot.");
+      syncFrame(state);
+      return;
+    }
+    const before = snapshot(state);
+    const w = 128;
+    const h = 104;
+    const local = {
+      x: tenth(point.x - state.at.x - w / 2),
+      y: tenth(point.y - state.at.y - h / 2),
+    };
+    const shape = {
+      id: crypto.randomUUID(),
+      type: "icon",
+      icon: def.id,
+      x: local.x,
+      y: local.y,
+      w,
+      h,
+      text: def.shortLabel,
+      color: def.defaultColor,
+    };
+    state.elements.push(shape);
+    selectCard(state.node);
+    selectElement(state, shape.id);
+    finish(state, before);
+  }
+
+  function handleIconTileClick(def) {
+    if (iconSwapMode) {
+      const chosen = selectedElement();
+      if (chosen && selectedFrame && SHAPES.has(chosen.type)) {
+        const before = snapshot(selectedFrame);
+        const prevDef = chosen.icon ? SPACES_ICON_BY_ID.get(chosen.icon) : null;
+        chosen.type = "icon";
+        chosen.icon = def.id;
+        if (!chosen.text?.trim() || (prevDef && chosen.text.trim() === prevDef.shortLabel)) {
+          chosen.text = def.shortLabel;
+        }
+        if (!prevDef || chosen.color === prevDef.defaultColor) {
+          chosen.color = def.defaultColor;
+        }
+        finish(selectedFrame, before);
+      }
+      closeIconPicker();
+      return;
+    }
+    activeIconId = def.id;
+    currentColor = def.defaultColor;
+    setTool("icon");
+    renderIconPickerGrid();
+  }
+
+  function startIconDragFromPicker(startEvent, def) {
+    const startX = startEvent.clientX;
+    const startY = startEvent.clientY;
+    let dragging = false;
+    let ghost = null;
+    const onMove = (event) => {
+      if (!dragging && Math.hypot(event.clientX - startX, event.clientY - startY) < 6) return;
+      if (!dragging) {
+        dragging = true;
+        ghost = element("div", "spaces-icon-drag-ghost");
+        ghost.append(createIconPreviewSvg(def, 32), element("span", "", def.shortLabel));
+        document.body.append(ghost);
+      }
+      ghost.style.left = event.clientX + "px";
+      ghost.style.top = event.clientY + "px";
+    };
+    const cleanup = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
+      ghost?.remove();
+    };
+    const onUp = (event) => {
+      cleanup();
+      if (!dragging) return;
+      const rect = viewport.getBoundingClientRect();
+      const insideViewport =
+        event.clientX >= rect.left &&
+        event.clientX <= rect.right &&
+        event.clientY >= rect.top &&
+        event.clientY <= rect.bottom;
+      const overPicker = event.target?.closest?.("#spaces-icon-picker");
+      if (insideViewport && !overPicker) {
+        activeIconId = def.id;
+        currentColor = def.defaultColor;
+        stampIconAtWorldPoint(def, toWorld(event.clientX, event.clientY));
+        setTool("select");
+      }
+    };
+    const onCancel = () => cleanup();
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
+  }
+
   function setTool(name) {
     tool = name;
     viewport.dataset.tool = name;
@@ -602,6 +796,11 @@ export function createSpacesView({ $, api, button, element, message }) {
     clearHoverCursor();
     for (const control of section.querySelectorAll(".spaces-tool[data-tool]"))
       control.setAttribute("aria-pressed", String(control.dataset.tool === name));
+    if (name === "icon") {
+      if (iconPicker.hidden || iconSwapMode) openIconPicker({ swap: false });
+    } else if (!iconSwapMode) {
+      closeIconPicker();
+    }
     updateColors();
   }
 
@@ -711,8 +910,11 @@ export function createSpacesView({ $, api, button, element, message }) {
     } catch {
       // Ignore storage errors.
     }
-    if (viewMode === "library") renderLibrary();
-    else {
+    if (viewMode === "library") {
+      if (tool === "icon") setTool("select");
+      else closeIconPicker();
+      renderLibrary();
+    } else {
       layoutUnplaced();
       updateEmbedVisibility();
     }
@@ -2070,6 +2272,7 @@ export function createSpacesView({ $, api, button, element, message }) {
     const chosenList = selectedElements();
     const chosen = chosenList.at(-1) ?? null;
     const multiFrames = selectedDrawingFrames();
+    const canSwapIcon = Boolean(chosenList.length === 1 && chosen && SHAPES.has(chosen.type));
     const canConnect = canConnectSelection();
     const canMerge = multiFrames.length >= 2;
     const canUnlink = hasCoupledSelection();
@@ -2077,11 +2280,13 @@ export function createSpacesView({ $, api, button, element, message }) {
       selectedFrame && chosenList.length > 0 && chosenList.length < selectedFrame.elements.length,
     );
     const canDuplicate = chosenList.length > 0;
-    const hasActions = canConnect || canMerge || canUnlink || canDetach || canDuplicate;
+    const hasActions =
+      canSwapIcon || canConnect || canMerge || canUnlink || canDetach || canDuplicate;
     colors.hidden = !chosen && !DRAW_TOOLS.has(tool) && !hasActions;
     const color = chosen?.color ?? currentColor;
     for (const swatch of colors.querySelectorAll("[data-color]"))
       swatch.setAttribute("aria-pressed", String(swatch.dataset.color === color));
+    swapIconBtn.hidden = !canSwapIcon;
     connectBtn.hidden = !canConnect;
     mergeBtn.hidden = !canMerge;
     unlinkBtn.hidden = !canUnlink;
@@ -2325,6 +2530,29 @@ export function createSpacesView({ $, api, button, element, message }) {
     return [Math.cos(angle) * dist, Math.sin(angle) * dist];
   }
 
+  function createDraftElement(local, startHit, state) {
+    const iconDef = tool === "icon" ? SPACES_ICON_BY_ID.get(activeIconId) : null;
+    const shape = {
+      id: crypto.randomUUID(),
+      type: tool,
+      x: local.x,
+      y: local.y,
+      w: 0,
+      h: 0,
+      color: currentColor || iconDef?.defaultColor || "ink",
+      ...(iconDef ? { icon: iconDef.id, text: iconDef.shortLabel } : {}),
+    };
+    if (tool === "pen") shape.points = [[0, 0]];
+    if (tool === "arrow" || tool === "line") {
+      shape.points = [
+        [0, 0],
+        [0, 0],
+      ];
+      if (startHit && startHit.state === state) shape.start = startHit.shape.id;
+    }
+    return shape;
+  }
+
   function startDraw(event, node) {
     event.preventDefault();
     cancelViewAnimation();
@@ -2346,15 +2574,7 @@ export function createSpacesView({ $, api, button, element, message }) {
     }
     const before = snapshot(state);
     const local = { x: tenth(point.x - state.at.x), y: tenth(point.y - state.at.y) };
-    const shape = {
-      id: crypto.randomUUID(),
-      type: tool,
-      x: local.x,
-      y: local.y,
-      w: 0,
-      h: 0,
-      color: currentColor,
-    };
+    const shape = createDraftElement(local, startHit, state);
     selectCard(state.node);
     if (tool === "text") {
       shape.y = tenth(local.y - 11);
@@ -2364,14 +2584,6 @@ export function createSpacesView({ $, api, button, element, message }) {
       selectElement(state, shape.id);
       editLabel(state, shape, before);
       return;
-    }
-    if (tool === "pen") shape.points = [[0, 0]];
-    if (tool === "arrow" || tool === "line") {
-      shape.points = [
-        [0, 0],
-        [0, 0],
-      ];
-      if (startHit && startHit.state === state) shape.start = startHit.shape.id;
     }
     state.elements.push(shape);
     selectElement(null, null);
@@ -2483,7 +2695,11 @@ export function createSpacesView({ $, api, button, element, message }) {
     }
     if (SHAPES.has(shape.type)) {
       if (shape.w < 4 && shape.h < 4) {
-        Object.assign(shape, { x: shape.x - 60, y: shape.y - 32, w: 120, h: 64 });
+        if (shape.type === "icon") {
+          Object.assign(shape, { x: shape.x - 64, y: shape.y - 52, w: 128, h: 104 });
+        } else {
+          Object.assign(shape, { x: shape.x - 60, y: shape.y - 32, w: 120, h: 64 });
+        }
       }
       return true;
     }
@@ -3041,6 +3257,12 @@ export function createSpacesView({ $, api, button, element, message }) {
     let box;
     if (shape.type === "text") {
       box = { x: shape.x, y: shape.y, w: textBox(input.value || " ").w + 24 };
+    } else if (shape.type === "icon") {
+      box = {
+        x: shape.x + 4,
+        y: Math.max(shape.y + shape.h * 0.56, shape.y + shape.h - 10 - height),
+        w: Math.max(40, shape.w - 8),
+      };
     } else if (SHAPES.has(shape.type)) {
       box = { x: shape.x, y: shape.y + shape.h / 2 - height / 2, w: shape.w };
     } else {
@@ -3905,9 +4127,37 @@ export function createSpacesView({ $, api, button, element, message }) {
     addFiles(files, at);
   });
   for (const control of section.querySelectorAll(".spaces-tool[data-tool]"))
-    control.addEventListener("click", () => setTool(control.dataset.tool));
+    control.addEventListener("click", () => {
+      if (
+        control.dataset.tool === "icon" &&
+        tool === "icon" &&
+        !iconPicker.hidden &&
+        !iconSwapMode
+      ) {
+        setTool("select");
+        return;
+      }
+      setTool(control.dataset.tool);
+    });
   for (const swatch of colors.querySelectorAll("[data-color]"))
     swatch.addEventListener("click", () => setColor(swatch.dataset.color));
+  swapIconBtn.addEventListener("click", () => openIconPicker({ swap: true }));
+  iconPickerClose.addEventListener("click", () => {
+    closeIconPicker();
+    if (tool === "icon") setTool("select");
+  });
+  iconSearchInput.addEventListener("input", () => {
+    iconQuery = iconSearchInput.value;
+    renderIconPickerGrid();
+  });
+  iconSearchInput.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      closeIconPicker();
+      if (tool === "icon") setTool("select");
+      viewport.focus({ preventScroll: true });
+    }
+  });
   connectBtn.addEventListener("click", connectSelected);
   mergeBtn.addEventListener("click", mergeSelectedFrames);
   unlinkBtn.addEventListener("click", unlinkSelected);
@@ -4835,6 +5085,10 @@ export function createSpacesView({ $, api, button, element, message }) {
     r: () => setTool("rect"),
     o: () => setTool("ellipse"),
     d: () => setTool("diamond"),
+    k: () => {
+      if (tool === "icon" && !iconPicker.hidden && !iconSwapMode) setTool("select");
+      else setTool("icon");
+    },
     a: () => setTool("arrow"),
     l: () => setTool("line"),
     t: () => setTool("text"),
@@ -4865,6 +5119,9 @@ export function createSpacesView({ $, api, button, element, message }) {
     Backspace: removeSelected,
     Enter: editSelected,
     Escape: () => {
+      if (!iconPicker.hidden) {
+        closeIconPicker();
+      }
       setTool("select");
       selectCard(null);
       selectElement(null, null);

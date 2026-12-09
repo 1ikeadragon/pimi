@@ -22,6 +22,8 @@ interface SendMessageInput {
   request: unknown;
   send: () => Promise<void>;
   prepare?: () => Promise<void>;
+  /** When provided and returns false after `send()` throws, the pending receipt is rolled back so retries succeed. */
+  wasDispatched?: () => boolean;
 }
 
 /** Owns message delivery receipts (kind `message` in the receipts table); creation is owned by CreationService. */
@@ -119,6 +121,12 @@ export class MessageReceipts {
     return result;
   }
 
+  private remove(identity: string): void {
+    this.database.db
+      .prepare("DELETE FROM receipts WHERE kind = 'message' AND identity = ?")
+      .run(identity);
+  }
+
   private async sendOnce(key: string, input: SendMessageInput): Promise<void> {
     const fingerprint = digest(input.request);
     const existing = this.read(key);
@@ -131,7 +139,16 @@ export class MessageReceipts {
     await input.prepare?.();
     const receipt = { fingerprint, agentId: input.agentId };
     this.write(key, { ...receipt, state: "pending" });
-    await input.send();
+    try {
+      await input.send();
+    } catch (error) {
+      // If dispatch failed deterministically before any provider accepted the prompt, roll back
+      // the pending receipt so the user can retry cleanly instead of hitting outcome_unknown.
+      if (input.wasDispatched && !input.wasDispatched()) {
+        this.remove(key);
+      }
+      throw error;
+    }
     this.write(key, { ...receipt, state: "completed" });
   }
 }

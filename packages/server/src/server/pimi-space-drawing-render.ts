@@ -5,13 +5,20 @@
 // the exact same layout, shapes, labels, and coupled connectors.
 import { randomUUID } from "node:crypto";
 import { deflateSync } from "node:zlib";
+import {
+  SPACES_ICON_BY_ID,
+  resolveSpaceIcon,
+  suggestSpaceIcons,
+  type SpaceIconDefinition,
+  type SpaceIconPrimitive,
+} from "@pimi/protocol/spaces-icons";
 import { type DrawingElement, parseDrawing } from "./pimi-space-drawing.js";
 
 const PAD = 28;
 const ARROW_GAP = 5;
 const HEAD = 13;
 const MAX_SIDE = 1600;
-const SHAPES = new Set(["rect", "ellipse", "diamond"]);
+const SHAPES = new Set(["rect", "ellipse", "diamond", "icon"]);
 const STROKES = new Set(["pen", "arrow", "line"]);
 
 export type DrawingColor = DrawingElement["color"];
@@ -285,7 +292,8 @@ export function normalizeDrawingElements(elements: DrawingElement[]): DrawingEle
 export interface DiagramNodeInput {
   id: string;
   label?: string;
-  type?: "rect" | "ellipse" | "diamond";
+  type?: "rect" | "ellipse" | "diamond" | "icon";
+  icon?: string;
   color?: DrawingColor;
   x?: number;
   y?: number;
@@ -305,6 +313,7 @@ export interface DiagramEdgeInput {
 export interface DiagramElementInput {
   id?: string;
   type: DrawingElement["type"];
+  icon?: string;
   x?: number;
   y?: number;
   w?: number;
@@ -319,6 +328,7 @@ export interface DiagramElementInput {
 export interface DiagramElementPatch {
   id: string;
   type?: DrawingElement["type"];
+  icon?: string | null;
   x?: number;
   y?: number;
   w?: number;
@@ -330,6 +340,16 @@ export interface DiagramElementPatch {
   start?: string | null;
   /** Shape id to couple end to, or `null` to decouple the end end. */
   end?: string | null;
+}
+
+function resolveRequiredIcon(raw: string): SpaceIconDefinition {
+  const icon = resolveSpaceIcon(raw);
+  if (icon) return icon;
+  const suggestions = suggestSpaceIcons(raw, 5).map((entry) => entry.id);
+  const hint = suggestions.length ? ` Closest matches: ${suggestions.join(", ")}.` : "";
+  throw new Error(
+    `Unknown architecture icon "${raw}".${hint} Call list_pimi_space_icons to browse available icons.`,
+  );
 }
 
 function sanitizeId(raw: string | undefined, fallbackPrefix: string, used: Set<string>): string {
@@ -344,8 +364,20 @@ function sanitizeId(raw: string | undefined, fallbackPrefix: string, used: Set<s
   return candidate;
 }
 
-function estimateNodeSize(type: "rect" | "ellipse" | "diamond", label?: string) {
+function estimateNodeSize(type: "rect" | "ellipse" | "diamond" | "icon", label?: string) {
   const text = label?.trim() ?? "";
+  if (type === "icon") {
+    if (!text) return { w: 88, h: 88 };
+    const lines = text.split("\n");
+    const longest = Math.max(...lines.map((l) => l.length));
+    const w = Math.min(240, Math.max(132, Math.ceil(longest * 11.8 + 34)));
+    const wrappedLines = lines.reduce(
+      (sum, l) => sum + Math.max(1, Math.ceil((l.length * 11.8) / Math.max(w - 22, 60))),
+      0,
+    );
+    const h = Math.max(108, 66 + wrappedLines * 22 + 16);
+    return { w, h };
+  }
   if (!text) return type === "diamond" ? { w: 130, h: 86 } : { w: 140, h: 64 };
   const lines = text.split("\n");
   const longest = Math.max(...lines.map((l) => l.length));
@@ -412,14 +444,36 @@ function coerceStrokeElement(
   };
 }
 
+function coerceIconElement(raw: DiagramElementInput, id: string): DrawingElement {
+  if (!raw.icon) {
+    throw new Error('Elements with type="icon" must specify an `icon` id (e.g. "aws:lambda").');
+  }
+  const iconDef = resolveRequiredIcon(raw.icon);
+  const label = raw.text?.trim() || iconDef.shortLabel;
+  const est = estimateNodeSize("icon", label);
+  return {
+    id,
+    type: "icon",
+    icon: iconDef.id,
+    x: tenth(raw.x ?? 0),
+    y: tenth(raw.y ?? 0),
+    w: tenth(raw.w ?? est.w),
+    h: tenth(raw.h ?? est.h),
+    ...(label ? { text: label } : {}),
+    color: raw.color ?? iconDef.defaultColor,
+  };
+}
+
 export function coerceDrawingElement(
   raw: DiagramElementInput,
   usedIds: Set<string>,
 ): DrawingElement {
-  const id = sanitizeId(raw.id, raw.type, usedIds);
-  const color: DrawingColor = raw.color ?? "ink";
-  if (STROKES.has(raw.type)) return coerceStrokeElement(raw, id, color);
-  if (raw.type === "text") {
+  const effectiveType: DrawingElement["type"] = raw.icon ? "icon" : raw.type;
+  const id = sanitizeId(raw.id, effectiveType, usedIds);
+  if (STROKES.has(effectiveType)) {
+    return coerceStrokeElement(raw, id, raw.color ?? "ink");
+  }
+  if (effectiveType === "text") {
     const text = raw.text?.trim() || "Text";
     const est = estimateTextSize(text);
     return {
@@ -430,10 +484,13 @@ export function coerceDrawingElement(
       w: tenth(raw.w ?? est.w),
       h: tenth(raw.h ?? est.h),
       text,
-      color,
+      color: raw.color ?? "ink",
     };
   }
-  const shapeType = raw.type as "rect" | "ellipse" | "diamond";
+  if (effectiveType === "icon") {
+    return coerceIconElement(raw, id);
+  }
+  const shapeType = effectiveType as "rect" | "ellipse" | "diamond";
   const est = estimateNodeSize(shapeType, raw.text);
   return {
     id,
@@ -443,7 +500,7 @@ export function coerceDrawingElement(
     w: tenth(raw.w ?? est.w),
     h: tenth(raw.h ?? est.h),
     ...(raw.text?.trim() ? { text: raw.text } : {}),
-    color,
+    color: raw.color ?? "ink",
   };
 }
 
@@ -533,6 +590,24 @@ function computeNodePositions(
   return placedPos;
 }
 
+interface ResolvedDiagramNodeMeta {
+  type: "rect" | "ellipse" | "diamond" | "icon";
+  iconDef?: SpaceIconDefinition;
+  label?: string;
+  size: { w: number; h: number };
+}
+
+function resolveDiagramNodeMeta(node: DiagramNodeInput): ResolvedDiagramNodeMeta {
+  const iconDef = node.icon ? resolveRequiredIcon(node.icon) : undefined;
+  if (node.type === "icon" && !iconDef) {
+    throw new Error(`Node "${node.id}" has type="icon" but no \`icon\` id was provided.`);
+  }
+  const type: ResolvedDiagramNodeMeta["type"] = iconDef ? "icon" : (node.type ?? "rect");
+  const label = node.label?.trim() || iconDef?.shortLabel;
+  const est = estimateNodeSize(type, label);
+  return { type, iconDef, label, size: { w: node.w ?? est.w, h: node.h ?? est.h } };
+}
+
 function buildNodesAndEdges(
   nodes: DiagramNodeInput[],
   edges: DiagramEdgeInput[],
@@ -544,29 +619,31 @@ function buildNodesAndEdges(
   const elements: DrawingElement[] = [];
   if (!nodes.length) return { elements, nodeIdMap };
 
+  const nodeMeta = new Map<string, ResolvedDiagramNodeMeta>();
   const sizes = new Map<string, { w: number; h: number }>();
   for (const node of nodes) {
-    const est = estimateNodeSize(node.type ?? "rect", node.label);
-    sizes.set(node.id, { w: node.w ?? est.w, h: node.h ?? est.h });
+    const meta = resolveDiagramNodeMeta(node);
+    nodeMeta.set(node.id, meta);
+    sizes.set(node.id, meta.size);
   }
   const layer = assignNodeLayers(nodes, edges);
   const placedPos = computeNodePositions(nodes, layer, sizes, direction, hasTitle);
 
   for (const node of nodes) {
-    const type = node.type ?? "rect";
-    const size = sizes.get(node.id)!;
+    const { type, iconDef, label, size } = nodeMeta.get(node.id)!;
     const pos = placedPos.get(node.id)!;
     const actualId = sanitizeId(node.id, type, usedIds);
     nodeIdMap.set(node.id, actualId);
     elements.push({
       id: actualId,
       type,
+      ...(iconDef ? { icon: iconDef.id } : {}),
       x: tenth(pos.x),
       y: tenth(pos.y),
       w: tenth(size.w),
       h: tenth(size.h),
-      ...(node.label?.trim() ? { text: node.label.trim() } : {}),
-      color: node.color ?? "ink",
+      ...(label ? { text: label } : {}),
+      color: node.color ?? iconDef?.defaultColor ?? "ink",
     });
   }
 
@@ -666,6 +743,24 @@ function freezeConnectorForRemoval(
   if (endRemoved) delete entry.end;
 }
 
+function applyIconPatch(target: DrawingElement, update: DiagramElementPatch): void {
+  if (update.type !== undefined) target.type = update.type;
+  if (update.icon === null) {
+    delete target.icon;
+    if (target.type === "icon") target.type = "rect";
+    return;
+  }
+  if (update.icon !== undefined) {
+    const iconDef = resolveRequiredIcon(update.icon);
+    target.type = "icon";
+    target.icon = iconDef.id;
+    return;
+  }
+  if (update.type !== undefined && update.type !== "icon") {
+    delete target.icon;
+  }
+}
+
 function applyElementPatch(
   target: DrawingElement,
   update: DiagramElementPatch,
@@ -681,7 +776,7 @@ function applyElementPatch(
       [tenth(b.x - a.x), tenth(b.y - a.y)],
     ];
   }
-  if (update.type !== undefined) target.type = update.type;
+  applyIconPatch(target, update);
   if (update.x !== undefined) target.x = tenth(update.x);
   if (update.y !== undefined) target.y = tenth(update.y);
   if (update.w !== undefined) target.w = tenth(update.w);
@@ -762,6 +857,141 @@ class RasterCanvas {
     this.rgba[idx + 1] = Math.round(g * a + this.rgba[idx + 1] * inv);
     this.rgba[idx + 2] = Math.round(b * a + this.rgba[idx + 2] * inv);
     this.rgba[idx + 3] = 255;
+  }
+
+  fillRoundedRect(
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    r: number,
+    color: readonly [number, number, number],
+    alpha: number,
+  ) {
+    const rr = Math.min(r, w / 2, h / 2);
+    const x0 = Math.max(0, Math.floor(x));
+    const y0 = Math.max(0, Math.floor(y));
+    const x1 = Math.min(this.width - 1, Math.ceil(x + w));
+    const y1 = Math.min(this.height - 1, Math.ceil(y + h));
+    for (let py = y0; py <= y1; py++) {
+      for (let px = x0; px <= x1; px++) {
+        const cx = px + 0.5;
+        const cy = py + 0.5;
+        const dx = Math.max(x + rr - cx, 0, cx - (x + w - rr));
+        const dy = Math.max(y + rr - cy, 0, cy - (y + h - rr));
+        if (dx * dx + dy * dy <= rr * rr) {
+          this.blendPixel(px, py, color[0], color[1], color[2], alpha);
+        }
+      }
+    }
+  }
+
+  fillCircle(
+    cx: number,
+    cy: number,
+    r: number,
+    color: readonly [number, number, number],
+    alpha: number,
+  ) {
+    const x0 = Math.max(0, Math.floor(cx - r - 1));
+    const y0 = Math.max(0, Math.floor(cy - r - 1));
+    const x1 = Math.min(this.width - 1, Math.ceil(cx + r + 1));
+    const y1 = Math.min(this.height - 1, Math.ceil(cy + r + 1));
+    for (let py = y0; py <= y1; py++) {
+      for (let px = x0; px <= x1; px++) {
+        const dist = Math.hypot(px + 0.5 - cx, py + 0.5 - cy);
+        if (dist <= r + 0.5) {
+          const a = dist <= r - 0.5 ? alpha : alpha * Math.max(0, r + 0.5 - dist);
+          this.blendPixel(px, py, color[0], color[1], color[2], a);
+        }
+      }
+    }
+  }
+
+  drawIconPrimitives(
+    primitives: readonly SpaceIconPrimitive[],
+    ox: number,
+    oy: number,
+    iconScale: number,
+    color: readonly [number, number, number],
+  ) {
+    for (const prim of primitives) {
+      const sw = Math.max(1.2, (prim.strokeWidth ?? 1.75) * iconScale);
+      if (prim.kind === "rect") {
+        if (prim.fill === "tint") {
+          this.fillRoundedRect(
+            ox + prim.x * iconScale,
+            oy + prim.y * iconScale,
+            prim.w * iconScale,
+            prim.h * iconScale,
+            (prim.rx ?? 0) * iconScale,
+            color,
+            0.12,
+          );
+        }
+        this.drawRoundedRect(
+          ox + prim.x * iconScale,
+          oy + prim.y * iconScale,
+          prim.w * iconScale,
+          prim.h * iconScale,
+          (prim.rx ?? 0) * iconScale,
+          sw,
+          color,
+        );
+      } else if (prim.kind === "circle") {
+        if (prim.fill === "current" || prim.fill === "tint") {
+          this.fillCircle(
+            ox + prim.cx * iconScale,
+            oy + prim.cy * iconScale,
+            prim.r * iconScale,
+            color,
+            prim.fill === "current" ? 0.95 : 0.14,
+          );
+        }
+        if (prim.fill !== "current") {
+          this.drawEllipse(
+            ox + prim.cx * iconScale,
+            oy + prim.cy * iconScale,
+            prim.r * iconScale,
+            prim.r * iconScale,
+            sw,
+            color,
+          );
+        }
+      } else if (prim.kind === "ellipse") {
+        this.drawEllipse(
+          ox + prim.cx * iconScale,
+          oy + prim.cy * iconScale,
+          prim.rx * iconScale,
+          prim.ry * iconScale,
+          sw,
+          color,
+        );
+      } else if (prim.kind === "line") {
+        this.drawSegment(
+          ox + prim.x1 * iconScale,
+          oy + prim.y1 * iconScale,
+          ox + prim.x2 * iconScale,
+          oy + prim.y2 * iconScale,
+          sw,
+          color,
+        );
+      } else if (prim.kind === "polyline") {
+        const pts = prim.points.map(([px, py]) => ({
+          x: ox + px * iconScale,
+          y: oy + py * iconScale,
+        }));
+        this.drawPolyline(pts, sw, color, Boolean(prim.closed));
+      } else if (prim.kind === "path") {
+        for (const sub of tessellateSvgPath(prim.d)) {
+          const pts = sub.points.map((pt) => ({
+            x: ox + pt.x * iconScale,
+            y: oy + pt.y * iconScale,
+          }));
+          this.drawPolyline(pts, sw, color, sub.closed);
+        }
+      }
+    }
   }
 
   fillRect(x: number, y: number, w: number, h: number, color: readonly [number, number, number]) {
@@ -980,6 +1210,249 @@ function wrapBitmapText(text: string, maxWidthPx: number, scale: number): string
   return lines;
 }
 
+// Lightweight SVG path tessellator (M/L/H/V/Q/C/Z) for server-side vector icon PNG export.
+function tessellateSvgPath(d: string): Array<{ points: Point[]; closed: boolean }> {
+  const tokens = d.match(/[A-Za-z]|-?\d*\.?\d+(?:e[+-]?\d+)?/g) ?? [];
+  const subpaths: Array<{ points: Point[]; closed: boolean }> = [];
+  let idx = 0;
+  let cmd = "";
+  let cx = 0;
+  let cy = 0;
+  let sx = 0;
+  let sy = 0;
+  let current: Point[] = [];
+  const nextNum = () => Number(tokens[idx++] ?? 0);
+  const flush = (closed: boolean) => {
+    if (current.length >= 2) subpaths.push({ points: current, closed });
+    current = [];
+  };
+  while (idx < tokens.length) {
+    if (/^[A-Za-z]$/.test(tokens[idx]!)) cmd = tokens[idx++]!;
+    if (cmd === "M") {
+      flush(false);
+      cx = nextNum();
+      cy = nextNum();
+      sx = cx;
+      sy = cy;
+      current.push({ x: cx, y: cy });
+      cmd = "L";
+    } else if (cmd === "L") {
+      cx = nextNum();
+      cy = nextNum();
+      current.push({ x: cx, y: cy });
+    } else if (cmd === "H") {
+      cx = nextNum();
+      current.push({ x: cx, y: cy });
+    } else if (cmd === "V") {
+      cy = nextNum();
+      current.push({ x: cx, y: cy });
+    } else if (cmd === "Q") {
+      const qx = nextNum();
+      const qy = nextNum();
+      const x = nextNum();
+      const y = nextNum();
+      for (let s = 1; s <= 10; s++) {
+        const t = s / 10;
+        const m = 1 - t;
+        current.push({
+          x: m * m * cx + 2 * m * t * qx + t * t * x,
+          y: m * m * cy + 2 * m * t * qy + t * t * y,
+        });
+      }
+      cx = x;
+      cy = y;
+    } else if (cmd === "C") {
+      const x1 = nextNum();
+      const y1 = nextNum();
+      const x2 = nextNum();
+      const y2 = nextNum();
+      const x = nextNum();
+      const y = nextNum();
+      for (let s = 1; s <= 12; s++) {
+        const t = s / 12;
+        const m = 1 - t;
+        current.push({
+          x: m * m * m * cx + 3 * m * m * t * x1 + 3 * m * t * t * x2 + t * t * t * x,
+          y: m * m * m * cy + 3 * m * m * t * y1 + 3 * m * t * t * y2 + t * t * t * y,
+        });
+      }
+      cx = x;
+      cy = y;
+    } else if (cmd === "Z" || cmd === "z") {
+      flush(true);
+      cx = sx;
+      cy = sy;
+      cmd = "";
+    } else {
+      idx++;
+    }
+  }
+  flush(false);
+  return subpaths;
+}
+
+function renderElementShape(
+  canvas: RasterCanvas,
+  el: DrawingElement,
+  byId: Map<string, DrawingElement>,
+  scale: number,
+  strokeW: number,
+  color: readonly [number, number, number],
+): void {
+  if (el.type === "rect") {
+    canvas.drawRoundedRect(
+      el.x * scale,
+      el.y * scale,
+      el.w * scale,
+      el.h * scale,
+      10 * scale,
+      strokeW,
+      color,
+    );
+    return;
+  }
+  if (el.type === "ellipse") {
+    canvas.drawEllipse(
+      (el.x + el.w / 2) * scale,
+      (el.y + el.h / 2) * scale,
+      (el.w / 2) * scale,
+      (el.h / 2) * scale,
+      strokeW,
+      color,
+    );
+    return;
+  }
+  if (el.type === "diamond") {
+    const cx = (el.x + el.w / 2) * scale;
+    const cy = (el.y + el.h / 2) * scale;
+    canvas.drawPolyline(
+      [
+        { x: cx, y: el.y * scale },
+        { x: (el.x + el.w) * scale, y: cy },
+        { x: cx, y: (el.y + el.h) * scale },
+        { x: el.x * scale, y: cy },
+      ],
+      strokeW,
+      color,
+      true,
+    );
+    return;
+  }
+  if (el.type === "icon") {
+    canvas.fillRoundedRect(
+      el.x * scale,
+      el.y * scale,
+      el.w * scale,
+      el.h * scale,
+      12 * scale,
+      color,
+      0.07,
+    );
+    canvas.drawRoundedRect(
+      el.x * scale,
+      el.y * scale,
+      el.w * scale,
+      el.h * scale,
+      12 * scale,
+      strokeW,
+      color,
+    );
+    const iconDef = el.icon ? SPACES_ICON_BY_ID.get(el.icon) : undefined;
+    if (!iconDef) return;
+    const hasLabel = Boolean(el.text?.trim());
+    const glyphBox = Math.max(
+      20,
+      Math.min(el.w * 0.44, hasLabel ? el.h * 0.44 : el.h * 0.6) * scale,
+    );
+    const gx = (el.x + el.w / 2) * scale - glyphBox / 2;
+    const gy = hasLabel
+      ? (el.y + Math.max(10, el.h * 0.14)) * scale
+      : (el.y + el.h / 2) * scale - glyphBox / 2;
+    canvas.drawIconPrimitives(iconDef.paths, gx, gy, glyphBox / 24, color);
+    return;
+  }
+  if (el.type === "pen") {
+    const pts = strokePoints(el).map((p) => ({ x: p.x * scale, y: p.y * scale }));
+    canvas.drawPolyline(pts, Math.max(2.2, 2.5 * scale), color, false);
+    return;
+  }
+  if (el.type === "arrow" || el.type === "line") {
+    const [a, b] = connectorEnds(el, byId);
+    const ax = a.x * scale;
+    const ay = a.y * scale;
+    const bx = b.x * scale;
+    const by = b.y * scale;
+    canvas.drawSegment(ax, ay, bx, by, strokeW, color);
+    if (el.type === "arrow" && Math.hypot(bx - ax, by - ay) > 2) {
+      const angle = Math.atan2(by - ay, bx - ax);
+      const headLen = HEAD * scale;
+      const lx = bx - headLen * Math.cos(angle + 0.5);
+      const ly = by - headLen * Math.sin(angle + 0.5);
+      const rx = bx - headLen * Math.cos(angle - 0.5);
+      const ry = by - headLen * Math.sin(angle - 0.5);
+      canvas.drawSegment(lx, ly, bx, by, strokeW, color);
+      canvas.drawSegment(bx, by, rx, ry, strokeW, color);
+    }
+  }
+}
+
+function renderElementLabel(
+  canvas: RasterCanvas,
+  el: DrawingElement,
+  byId: Map<string, DrawingElement>,
+  scale: number,
+  color: readonly [number, number, number],
+): void {
+  if (!el.text?.trim()) return;
+  if (el.type === "text") {
+    canvas.drawTextLines(
+      el.text.split("\n"),
+      el.x * scale,
+      el.y * scale,
+      "start",
+      scale,
+      color,
+      false,
+    );
+    return;
+  }
+  if (el.type === "icon") {
+    const lines = wrapBitmapText(el.text, Math.max(40, (el.w - 18) * scale), scale);
+    const totalH = lines.length * 20 * scale;
+    const textTop = Math.max((el.y + el.h * 0.58) * scale, (el.y + el.h - 10) * scale - totalH);
+    canvas.drawTextLines(lines, (el.x + el.w / 2) * scale, textTop, "middle", scale, color, false);
+    return;
+  }
+  if (SHAPES.has(el.type)) {
+    const lines = wrapBitmapText(el.text, Math.max(40, (el.w - 20) * scale), scale);
+    const totalH = lines.length * 22 * scale;
+    canvas.drawTextLines(
+      lines,
+      (el.x + el.w / 2) * scale,
+      (el.y + el.h / 2) * scale - totalH / 2,
+      "middle",
+      scale,
+      color,
+      false,
+    );
+    return;
+  }
+  if (STROKES.has(el.type)) {
+    const [a, b] = connectorEnds(el, byId);
+    const lines = el.text.split("\n");
+    const totalH = lines.length * 22 * scale;
+    canvas.drawTextLines(
+      lines,
+      ((a.x + b.x) / 2) * scale,
+      ((a.y + b.y) / 2) * scale - totalH / 2,
+      "middle",
+      scale,
+      color,
+      true,
+    );
+  }
+}
+
 /** Renders validated Spaces drawing elements to a clean PNG buffer for agent inspection. */
 export function renderDrawingPng(elements: DrawingElement[]): Buffer {
   const byId = new Map(elements.map((e) => [e.id, e]));
@@ -994,98 +1467,8 @@ export function renderDrawingPng(elements: DrawingElement[]): Buffer {
 
   for (const el of elements) {
     const color = PALETTE[el.color] ?? PALETTE.ink;
-    if (el.type === "rect") {
-      canvas.drawRoundedRect(
-        el.x * scale,
-        el.y * scale,
-        el.w * scale,
-        el.h * scale,
-        10 * scale,
-        strokeW,
-        color,
-      );
-    } else if (el.type === "ellipse") {
-      canvas.drawEllipse(
-        (el.x + el.w / 2) * scale,
-        (el.y + el.h / 2) * scale,
-        (el.w / 2) * scale,
-        (el.h / 2) * scale,
-        strokeW,
-        color,
-      );
-    } else if (el.type === "diamond") {
-      const cx = (el.x + el.w / 2) * scale;
-      const cy = (el.y + el.h / 2) * scale;
-      canvas.drawPolyline(
-        [
-          { x: cx, y: el.y * scale },
-          { x: (el.x + el.w) * scale, y: cy },
-          { x: cx, y: (el.y + el.h) * scale },
-          { x: el.x * scale, y: cy },
-        ],
-        strokeW,
-        color,
-        true,
-      );
-    } else if (el.type === "pen") {
-      const pts = strokePoints(el).map((p) => ({ x: p.x * scale, y: p.y * scale }));
-      canvas.drawPolyline(pts, Math.max(2.2, 2.5 * scale), color, false);
-    } else if (el.type === "arrow" || el.type === "line") {
-      const [a, b] = connectorEnds(el, byId);
-      const ax = a.x * scale;
-      const ay = a.y * scale;
-      const bx = b.x * scale;
-      const by = b.y * scale;
-      canvas.drawSegment(ax, ay, bx, by, strokeW, color);
-      if (el.type === "arrow" && Math.hypot(bx - ax, by - ay) > 2) {
-        const angle = Math.atan2(by - ay, bx - ax);
-        const headLen = HEAD * scale;
-        const lx = bx - headLen * Math.cos(angle + 0.5);
-        const ly = by - headLen * Math.sin(angle + 0.5);
-        const rx = bx - headLen * Math.cos(angle - 0.5);
-        const ry = by - headLen * Math.sin(angle - 0.5);
-        canvas.drawSegment(lx, ly, bx, by, strokeW, color);
-        canvas.drawSegment(bx, by, rx, ry, strokeW, color);
-      }
-    }
-
-    if (!el.text?.trim()) continue;
-    if (el.type === "text") {
-      canvas.drawTextLines(
-        el.text.split("\n"),
-        el.x * scale,
-        el.y * scale,
-        "start",
-        scale,
-        color,
-        false,
-      );
-    } else if (SHAPES.has(el.type)) {
-      const lines = wrapBitmapText(el.text, Math.max(40, (el.w - 20) * scale), scale);
-      const totalH = lines.length * 22 * scale;
-      canvas.drawTextLines(
-        lines,
-        (el.x + el.w / 2) * scale,
-        (el.y + el.h / 2) * scale - totalH / 2,
-        "middle",
-        scale,
-        color,
-        false,
-      );
-    } else if (STROKES.has(el.type)) {
-      const [a, b] = connectorEnds(el, byId);
-      const lines = el.text.split("\n");
-      const totalH = lines.length * 22 * scale;
-      canvas.drawTextLines(
-        lines,
-        ((a.x + b.x) / 2) * scale,
-        ((a.y + b.y) / 2) * scale - totalH / 2,
-        "middle",
-        scale,
-        color,
-        true,
-      );
-    }
+    renderElementShape(canvas, el, byId, scale, strokeW, color);
+    renderElementLabel(canvas, el, byId, scale, color);
   }
 
   return encodePng(canvas.width, canvas.height, canvas.rgba);
