@@ -656,6 +656,245 @@ body:has(#spaces:not([hidden])) {
 .draw-stroke.draw-pen {
   stroke-width: 2.5;
 }
+.draw-icon-card {
+  fill: color-mix(in srgb, currentColor 7%, var(--canvas));
+  stroke-width: 1.75;
+}
+.draw-icon-tint {
+  fill: color-mix(in srgb, currentColor 14%, transparent);
+}
+.draw-icon-solid {
+  fill: currentColor;
+  stroke: none;
+}
+.draw-icon-label {
+  font-size: 13.5px;
+  font-weight: 550;
+  line-height: 19px;
+}
+.draw-icon-badge {
+  fill: currentColor;
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  opacity: 0.62;
+  dominant-baseline: text-before-edge;
+  pointer-events: none;
+}
+
+/* Left-docked Architecture Vector Icon Library drawer */
+.spaces-icon-picker {
+  position: absolute;
+  top: 68px;
+  left: var(--gutter);
+  z-index: 6;
+  width: 294px;
+  max-height: calc(100% - 142px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--canvas) 95%, transparent);
+  backdrop-filter: blur(14px);
+  box-shadow: var(--control-shadow);
+  pointer-events: auto;
+}
+.spaces-icon-picker[hidden] {
+  display: none;
+}
+.spaces-icon-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 2px;
+}
+.spaces-icon-picker-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+  letter-spacing: -0.01em;
+}
+.spaces-icon-picker-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+.spaces-icon-picker-close:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.spaces-icon-search-wrap {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--muted);
+}
+.spaces-icon-search-wrap:focus-within {
+  border-color: var(--focus);
+  color: var(--text);
+}
+.spaces-icon-search-wrap .glyph {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+.spaces-icon-search-wrap input {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  outline: none;
+}
+.spaces-icon-cats {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.spaces-icon-cat {
+  flex-shrink: 0;
+  height: 23px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 550;
+  cursor: pointer;
+  transition:
+    background-color 110ms ease,
+    color 110ms ease,
+    border-color 110ms ease;
+}
+.spaces-icon-cat:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.spaces-icon-cat[aria-selected="true"] {
+  background: color-mix(in srgb, var(--focus) 14%, var(--canvas));
+  border-color: color-mix(in srgb, var(--focus) 50%, var(--line));
+  color: var(--text);
+}
+.spaces-icon-grid {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-content: start;
+  gap: 6px;
+  overflow-y: auto;
+  padding: 2px;
+}
+.spaces-icon-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 68px;
+  padding: 8px 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  cursor: grab;
+  user-select: none;
+  transition:
+    border-color 110ms ease,
+    background-color 110ms ease,
+    transform 110ms ease;
+}
+.spaces-icon-tile:hover {
+  border-color: color-mix(in srgb, var(--focus) 55%, var(--line));
+  background: var(--hover);
+  transform: translateY(-1px);
+}
+.spaces-icon-tile[aria-pressed="true"] {
+  border-color: var(--focus);
+  background: color-mix(in srgb, var(--focus) 12%, var(--surface));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--focus) 35%, transparent);
+}
+.spaces-icon-tile-label {
+  font-size: 10.5px;
+  font-weight: 550;
+  line-height: 1.2;
+  text-align: center;
+  color: var(--text);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.spaces-icon-tile-badge {
+  position: absolute;
+  top: 3px;
+  right: 4px;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  opacity: 0.8;
+}
+.spaces-icon-empty {
+  grid-column: 1 / -1;
+  margin: 18px 0;
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted);
+}
+.spaces-icon-picker-hint {
+  margin: 0;
+  padding: 2px 2px 0;
+  font-size: 11px;
+  color: var(--muted);
+  text-align: center;
+}
+.spaces-icon-drag-ghost {
+  position: fixed;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 12px;
+  border: 1.5px solid var(--focus);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--canvas) 92%, transparent);
+  box-shadow: var(--control-shadow);
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+.spaces-icon-drag-ghost span {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text);
+}
 .draw-text {
   fill: currentColor;
   font-size: 16px;

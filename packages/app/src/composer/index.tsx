@@ -1826,7 +1826,20 @@ function ComposerContentImpl({
       if (!client) {
         throw new Error(t("workspace.terminal.hostDisconnected"));
       }
-      const retryKey = `${targetAgentId}\0${text}\0${sendAttachments.length}`;
+      // Include full attachment/annotation signatures so editing an annotation's note or swapping
+      // an annotation never collides on the same PUA chip text and reuses an old clientMessageId.
+      const attachmentSignature = sendAttachments
+        .map((att) => {
+          if (att.kind === "annotation") {
+            return `ann:${att.id}:${att.slot}:${att.quote}:${att.note}`;
+          }
+          if (att.kind === "file") return `file:${att.attachment.id}`;
+          if (att.kind === "image") return `img:${att.metadata.id}`;
+          if ("id" in att && typeof att.id === "string") return `${att.kind}:${att.id}`;
+          return att.kind;
+        })
+        .join("\u001f");
+      const retryKey = `${targetAgentId}\0${activeTurnBehavior}\0${text}\0${attachmentSignature}`;
       const clientMessageId =
         retryMessageIdRef.current?.key === retryKey
           ? retryMessageIdRef.current.clientMessageId
@@ -1996,10 +2009,11 @@ function ComposerContentImpl({
             !textSource.getSnapshot().trim() &&
             selectedAttachmentsRef.current.length === 0
           ) {
-            replaceUserInput(queuedItem.text);
+            // Restore attachments before text so native chip reconciliation keeps inline annotation chips.
             setSelectedAttachments(
               composerWorkspaceAttachment.userAttachmentsOnly(queuedItem.attachments),
             );
+            replaceUserInput(queuedItem.text);
           }
           setSendError(error instanceof Error ? error.message : t("composer.errors.failedToSend"));
         }
@@ -2503,8 +2517,9 @@ function ComposerContentImpl({
           client.removeQueuedAgentMessage(targetAgentId, id).catch(() => undefined),
         );
       }
-      replaceUserInput(result.text);
+      // Restore attachments before text so native chip reconciliation keeps inline annotation chips.
       setSelectedAttachments(result.attachments);
+      replaceUserInput(result.text);
     },
     [
       agentId,

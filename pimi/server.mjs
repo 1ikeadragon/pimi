@@ -10,6 +10,7 @@ import {
   PIMI_VIDEO_EMBED_ORIGIN,
   PIMI_X_EMBED_PAGE,
 } from "@pimi/protocol/pimi-task";
+import { SPACES_ICON_CATEGORIES, SPACES_ICONS } from "@pimi/protocol/spaces-icons";
 import { RequestError } from "./git.mjs";
 import { createPimiConnection } from "./pimi.mjs";
 import { createSpacePosters } from "./space-poster.mjs";
@@ -144,6 +145,15 @@ export async function startPimi({
       ]),
     ),
   );
+  assets.set("/spaces-icons.js", {
+    mime: "text/javascript; charset=utf-8",
+    data: Buffer.from(
+      `export const SPACES_ICON_CATEGORIES = ${JSON.stringify(SPACES_ICON_CATEGORIES)};\n` +
+        `export const SPACES_ICONS = ${JSON.stringify(SPACES_ICONS)};\n` +
+        `export const SPACES_ICON_BY_ID = new Map(SPACES_ICONS.map((icon) => [icon.id, icon]));\n`,
+      "utf8",
+    ),
+  });
   const textureMime = {
     ".css": "text/css; charset=utf-8",
     ".svg": "image/svg+xml",

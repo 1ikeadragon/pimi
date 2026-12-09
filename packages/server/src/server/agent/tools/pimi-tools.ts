@@ -1,4 +1,5 @@
 import { ATTACK_RUN_LABEL } from "@pimi/protocol/agent-labels";
+import { SPACES_ICON_CATEGORIES, searchSpaceIcons } from "@pimi/protocol/spaces-icons";
 import { registerPluginTools } from "./plugin-tools.js";
 import { registerProjectMemoryTools } from "./project-memory-tools.js";
 import { redactCapturedLines, registerVaultTools } from "./vault-tools.js";
@@ -613,6 +614,16 @@ function registerCodebaseTool(
 
 const SpaceRefId = z.union([SpaceItemId, z.templateLiteral(["space:", SpaceItemId])]);
 const SpaceColorSchema = z.enum(["ink", "red", "blue", "green", "amber", "pink"]);
+const SpaceIconCategorySchema = z.enum([
+  "aws",
+  "gcp",
+  "k8s",
+  "database",
+  "queue",
+  "network",
+  "ai",
+  "infra",
+]);
 const SpaceElementTypeSchema = z.enum([
   "pen",
   "rect",
@@ -621,19 +632,34 @@ const SpaceElementTypeSchema = z.enum([
   "arrow",
   "line",
   "text",
+  "icon",
 ]);
-const SpaceShapeTypeSchema = z.enum(["rect", "ellipse", "diamond"]);
+const SpaceShapeTypeSchema = z.enum(["rect", "ellipse", "diamond", "icon"]);
 const SpaceCoordSchema = z.number().finite().min(-1_000_000).max(1_000_000);
 const SpaceSizeSchema = z.number().finite().min(0).max(100_000);
 const SpacePointTupleSchema = z.tuple([SpaceCoordSchema, SpaceCoordSchema]);
 
 const DiagramNodeInputSchema = z.object({
   id: z.string().min(1).max(40).describe("Short unique node identifier (e.g. 'api', 'db')."),
-  label: z.string().max(4_000).optional().describe("Text label displayed inside the shape."),
+  label: z
+    .string()
+    .max(4_000)
+    .optional()
+    .describe("Text label displayed inside the shape or below the icon."),
   type: SpaceShapeTypeSchema.optional().describe(
-    "Shape kind: rect (default), ellipse, or diamond.",
+    "Shape kind: rect (default), ellipse, diamond, or icon (auto-selected when `icon` is provided).",
   ),
-  color: SpaceColorSchema.optional().describe("Stroke/text color (default: ink)."),
+  icon: z
+    .string()
+    .min(1)
+    .max(60)
+    .optional()
+    .describe(
+      "Architecture vector icon id (e.g. 'aws:lambda', 'aws:s3', 'gcp:cloud-run', 'gcp:bigquery', 'k8s:pod', 'database:sql', 'database:cache', 'database:vector', 'queue:kafka', 'network:load-balancer', 'ai:llm', 'infra:server'). Automatically sets type='icon' and a sensible semantic color if omitted. Call list_pimi_space_icons to browse/search all icons.",
+    ),
+  color: SpaceColorSchema.optional().describe(
+    "Stroke/text color (default: icon defaultColor or ink).",
+  ),
   x: SpaceCoordSchema.optional().describe(
     "Optional explicit X coordinate (auto-laid out if omitted).",
   ),
@@ -660,6 +686,14 @@ const DiagramEdgeInputSchema = z.object({
 const DiagramElementInputSchema = z.object({
   id: z.string().min(1).max(40).optional(),
   type: SpaceElementTypeSchema,
+  icon: z
+    .string()
+    .min(1)
+    .max(60)
+    .optional()
+    .describe(
+      "Architecture vector icon id (required when type='icon', e.g. 'aws:lambda', 'database:sql').",
+    ),
   x: SpaceCoordSchema.optional(),
   y: SpaceCoordSchema.optional(),
   w: SpaceSizeSchema.optional(),
@@ -674,6 +708,15 @@ const DiagramElementInputSchema = z.object({
 const DiagramElementPatchSchema = z.object({
   id: z.string().min(1).max(40).describe("Existing element id from read_pimi_space_item."),
   type: SpaceElementTypeSchema.optional(),
+  icon: z
+    .string()
+    .min(1)
+    .max(60)
+    .nullable()
+    .optional()
+    .describe(
+      "Set an architecture icon id (promotes element to type='icon'), or null to convert back to a rect.",
+    ),
   x: SpaceCoordSchema.optional(),
   y: SpaceCoordSchema.optional(),
   w: SpaceSizeSchema.optional(),
@@ -903,11 +946,51 @@ function registerSpacesTools(
   );
 
   registerTool(
+    "list_pimi_space_icons",
+    {
+      title: "Browse architecture vector icons for Pimi Spaces",
+      description:
+        "List or search built-in developer architecture vector icons (AWS, GCP, Kubernetes, Databases, Queues, Network, AI/ML, Infra) that can be placed as `icon` nodes in `create_pimi_space_diagram` and `edit_pimi_space_diagram`.",
+      inputSchema: z.strictObject({
+        category: SpaceIconCategorySchema.optional().describe(
+          "Filter by icon category: aws, gcp, k8s, database, queue, network, ai, or infra.",
+        ),
+        query: z
+          .string()
+          .max(120)
+          .optional()
+          .describe(
+            "Optional search text (e.g. 'lambda', 'bigquery', 'postgres', 'kafka', 'pod').",
+          ),
+      }),
+    },
+    async (input: { category?: z.infer<typeof SpaceIconCategorySchema>; query?: string }) => {
+      requireCaller();
+      const matches = searchSpaceIcons(input.query, input.category).map((icon) => ({
+        id: icon.id,
+        name: icon.name,
+        shortLabel: icon.shortLabel,
+        category: icon.category,
+        defaultColor: icon.defaultColor,
+      }));
+      const result = {
+        categories: SPACES_ICON_CATEGORIES,
+        count: matches.length,
+        icons: matches,
+      };
+      return {
+        content: [{ type: "text", text: JSON.stringify(result) }],
+        structuredContent: ensureValidJson(result),
+      };
+    },
+  );
+
+  registerTool(
     "create_pimi_space_diagram",
     {
       title: "Draw a diagram in Pimi Spaces",
       description:
-        "Create a new interactive diagram card on the Spaces canvas. Prefer passing high-level `nodes` (rect/ellipse/diamond) and `edges` (arrow/line coupled between node ids) — Pimi auto-lays them out cleanly (`LR` or `TB`), sizes boxes to fit labels, and couples every connector to its shapes! You may also pass raw `elements` (shapes, arrows, lines, text, pen strokes) for custom layouts. Appears live on the user's Spaces canvas.",
+        "Create a new interactive architecture or system diagram card on the Spaces canvas. Prefer passing high-level `nodes` (rect/ellipse/diamond/icon — set `icon` like 'aws:lambda', 'gcp:cloud-run', 'database:sql', 'k8s:pod', 'queue:kafka', 'network:load-balancer', 'ai:llm' to render crisp architecture vector icons! Call `list_pimi_space_icons` to browse all icons) and `edges` (arrow/line coupled between node ids) — Pimi auto-lays them out cleanly (`LR` or `TB`), sizes boxes to fit labels, and couples every connector to its shapes! Appears live on the user's Spaces canvas.",
       inputSchema: z.strictObject({
         title: z
           .string()

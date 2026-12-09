@@ -466,6 +466,11 @@ export const PIMI_TOOL_CATALOG = {
     label: "Read Spaces card",
     completedLabel: "Read Spaces card",
   },
+  list_pimi_space_icons: {
+    label: "Browse Spaces icons",
+    completedLabel: "Browsed Spaces icons",
+    context: field("query"),
+  },
   create_pimi_space_diagram: {
     label: "Draw Spaces diagram",
     completedLabel: "Drew Spaces diagram",

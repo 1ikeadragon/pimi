@@ -4847,8 +4847,18 @@ export class AgentManager {
       return { status: "inactive" };
     }
 
-    const result = agent.session.steerActiveTurn
-      ? await this.runSteerAdmission(agent, expectedTurnId, async () => {
+    let result: SteerResult = { status: "unavailable" };
+    if (agent.session.steerActiveTurn) {
+      const admitted = await this.runForegroundMutation(agent.id, async () => {
+        await this.drainSessionEvents(agent.id);
+        this.agentStreamCoalescer.flushFor(agent.id);
+        if (agent.activeTurnId === null) {
+          return { status: "inactive" as const };
+        }
+        this.assertSteerAdmissionOwnsTurn(agent, expectedTurnId);
+        const barrier: SteerEventBarrier = { events: [] };
+        this.steerEventBarriers.set(agent.id, barrier);
+        try {
           const admission = await agent.session.steerActiveTurn!(prompt, {
             ...options,
             expectedTurnId,
@@ -4863,10 +4873,29 @@ export class AgentManager {
             );
           }
           return admission;
-        })
-      : { status: "unavailable" as const };
+        } finally {
+          if (this.steerEventBarriers.get(agent.id) === barrier) {
+            this.steerEventBarriers.delete(agent.id);
+          }
+          for (const event of barrier.events) {
+            this.enqueueSessionEvent(agent.id, event);
+          }
+          await this.drainSessionEvents(agent.id);
+        }
+      });
+      if (admitted.status === "inactive") {
+        return { status: "inactive" };
+      }
+      result = admitted;
+    }
     if (result.status === "accepted") {
       return { status: "steered" };
+    }
+
+    // If the active turn finished cleanly while steering was being admitted, let the caller start
+    // a normal turn on the now-idle agent instead of throwing a turn-changed error.
+    if (agent.activeTurnId === null) {
+      return { status: "inactive" };
     }
 
     // Providers without autonomous steering keep their existing dispatch behavior. The shared
@@ -4876,6 +4905,9 @@ export class AgentManager {
     }
 
     await this.beforeSteerUnavailableFallback?.({ agentId, expectedTurnId });
+    if (agent.activeTurnId === null) {
+      return { status: "inactive" };
+    }
     this.assertSteerAdmissionOwnsTurn(agent, expectedTurnId);
     return {
       status: "replaced",

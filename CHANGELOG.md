@@ -2,6 +2,18 @@
 
 [Upstream release history and contributor credits](https://github.com/1ikeadragon/pimi/blob/9eb9f9e9fe879845e4c398b066ef03a60ecc74d9/CHANGELOG.md#0153---2026-11-06)
 
+## 0.18.1 - 2026-12-10
+
+- Add a built-in **Developer Architecture Vector Icon Library** to Pimi Spaces for both human canvas design and chat agent diagramming:
+  - Ship 66 vector architecture icons in `@pimi/protocol/spaces-icons` across 8 categories: **AWS** (Lambda, EC2, S3, DynamoDB, RDS, API Gateway, SQS, SNS, CloudFront, ECS, EKS, Bedrock), **GCP** (Cloud Run, Compute Engine, Cloud Functions, GCS, BigQuery, Spanner, Cloud SQL, Pub/Sub, GKE, Vertex AI), **Kubernetes** (Cluster, Pod, Deployment, Service, Ingress, Volume, Helm), **Databases & Storage** (SQL, NoSQL, Cache/Redis, Vector DB, Graph DB, Time-Series, Search, Object Store), **Queues & Streaming** (Queue, Kafka, Event Bus, DLQ, Webhook, Cron), **Network & Edge** (Load Balancer, API Gateway, CDN, DNS, Firewall/WAF, VPC, Reverse Proxy), **AI / ML** (LLM, AI Agent, Embeddings, RAG, GPU, MCP Tools, Eval), and **Core Infra** (User, Web App, Mobile, Server, Microservice, Container, Auth, Monitoring), with fuzzy alias resolution and closest-match suggestions.
+  - Add an **Icons (`K`)** tool and left-docked, searchable, categorized `#spaces-icon-picker` drawer on the Spaces Canvas supporting click-to-stamp, drag-and-drop placement, 4-corner resize, magnetic N/E/S/W arrow coupling, inline label editing, contextual icon swapping, and full persistence.
+  - Add the `list_pimi_space_icons` Spaces MCP tool, extend `create_pimi_space_diagram` and `edit_pimi_space_diagram` with first-class `icon` nodes, and rasterize crisp vector icon tiles in server PNG renders (`renderDrawingPng`) for visual agent inspection.
+- Fix **steering and queuing with text annotations** mid-turn and transient OpenCode tool bridge errors:
+  - Guard `OpenCodeV2Session.steerActiveTurn()` when closed/exited and automatically retry `connection.bindSession()` after reconnecting in `startTurn()` so transient Pimi tool bridge reloads or stale bindings recover transparently.
+  - Roll back `"pending"` rows in `MessageReceipts` when `send()` fails prior to provider dispatch so retries succeed cleanly instead of locking with `agent_request_outcome_unknown`, while keeping post-dispatch duplicate protection intact.
+  - Return `{ status: "inactive" }` from `AgentManager.steerOrReplaceActiveTurn()` when an active turn finishes cleanly during steering admission so `startAgentRun()` starts the next turn seamlessly.
+  - Include full annotation/attachment signatures and `activeTurnBehavior` in composer `retryKey` to prevent `agent_request_key_conflict` when editing annotations, and restore attachments before text on failed submit/edit rollback so inline annotation chips stay intact.
+
 ## 0.18.0 - 2026-12-07
 
 - Fix queued annotations and text attachments breaking `fetch_agents_response` and triggering a desktop reconnect loop (#7):
