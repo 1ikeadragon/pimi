@@ -9,6 +9,7 @@ const OUTLINE_CHARS = 16_000;
 const Coordinate = z.number().min(-1_000_000).max(1_000_000);
 const Size = z.number().min(0).max(100_000);
 const ElementId = z.string().regex(/^[A-Za-z0-9_-]{1,40}$/);
+const PortSide = z.enum(["n", "e", "s", "w"]);
 const IconId = z
   .string()
   .regex(/^[a-z0-9]+:[a-z0-9-]+$/)
@@ -36,6 +37,8 @@ export const DrawingElement = z.strictObject({
   color: z.enum(["ink", "red", "blue", "green", "amber", "pink"]),
   start: ElementId.optional(),
   end: ElementId.optional(),
+  startPort: PortSide.optional(),
+  endPort: PortSide.optional(),
   icon: IconId.optional(),
 });
 export type DrawingElement = z.infer<typeof DrawingElement>;
@@ -71,6 +74,8 @@ export function parseDrawing(text: string): ParsedDrawing {
   for (const element of elements) {
     if (element.start && !targets.has(element.start)) delete element.start;
     if (element.end && !targets.has(element.end)) delete element.end;
+    if (!element.start) delete element.startPort;
+    if (!element.end) delete element.endPort;
   }
   return { elements };
 }

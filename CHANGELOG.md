@@ -2,6 +2,18 @@
 
 [Upstream release history and contributor credits](https://github.com/1ikeadragon/pimi/blob/9eb9f9e9fe879845e4c398b066ef03a60ecc74d9/CHANGELOG.md#0153---2026-11-06)
 
+## 0.18.2 - 2026-12-11
+
+- Add **PR Review Walkthrough Mode** alongside the default GitHub view (`GitHub | Walkthrough` switcher for both Pull Requests and local Worktrees):
+  - Grounded in real static analysis with zero regex heuristics: uses the full **TypeScript Compiler API** AST (`typescript`) for TS/TSX/JS/JSX (including field-by-field Zod schema extraction, interfaces, type aliases, enums, functions, methods, classes, and React components) and real **Lezer LR CST** parsers (`@pimi/highlight`) for multi-language support (Python, Go, Rust, Java, C/C++, C#, PHP, Elixir), falling back honestly to file-level diffs when no LR parser exists.
+  - Builds a formal **Typed Semantic Change Dependence Graph (SCDG)** with Chianti-style hunk-to-AST attribution, before/after **Schema Field** and **Function `IN` / `OUT` contract diffing**, formal breaking-change detection, **Tarjan SCC** cycle detection, **Kahn's topological layering**, and exact downstream **blast radius** computation.
+  - Renders a deterministic **Sugiyama layered DAG** interactive canvas (with pan, zoom, fit, node reveal, and smooth cubic Bézier semantic dataflow curves) featuring `Symbols & Schemas | Files` granularity, `Current Step | Full PR` scoping, `All / Schemas / Signatures / Breaking` filters, a collapsible topologically ordered **Walkthrough Steps** rail, and a right-hand **Inspector** showing **What Goes In**, **What Comes Out**, schema field diffs, and one-click **Open diff** jumping straight to the file and line in GitHub Mode.
+- Refine **Spaces Canvas** architecture icons, curved connectors, and drawing focus:
+  - Stamp, drag-drop, and swap architecture vector icons as compact `76×76` label-less tiles (keeping the legend/picker for names, with double-click still available for optional captions).
+  - Render directional port-dragged and shape-bound arrows as smooth Obsidian Canvas-style cubic Bézier curves with `startPort`/`endPort` tangents and arrival-tangent arrowheads across both live DOM/SVG and server PNG renders.
+  - Keep `.spaces-frame` borderless while selecting cards or drawing continuously with the Pen tool so borders never interrupt sketching.
+- Add a searchable **Show Ask Pimi icon** toggle (`settings.pimiVoiceButton`) across **Settings > General**, **Settings > Voice** (above Ask Pimi history), and **Settings > Chat**, and clarify the floating icon tooltip (`Ask Pimi · Start/Stop listening`).
+
 ## 0.18.1 - 2026-12-10
 
 - Add a built-in **Developer Architecture Vector Icon Library** to Pimi Spaces for both human canvas design and chat agent diagramming:

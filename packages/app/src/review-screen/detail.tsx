@@ -32,9 +32,12 @@ import {
   type ReviewNavigation,
   type ReviewSelection,
   type ReviewSource,
+  type ReviewViewMode,
 } from "./types";
 import { useInboxSeed } from "./use-inbox";
 import { useReviewTimeline } from "./use-review-timeline";
+import { ReviewWalkthrough } from "./walkthrough";
+import { walkthroughQueryKey } from "./walkthrough/use-walkthrough";
 import { ReviewWriteProvider } from "./write/provider";
 import { ReviewChangesButton, ReviewChangesSheet } from "./write/review-sheet";
 
@@ -72,6 +75,7 @@ function PullRequestPage({
   const isCompact = useIsCompactFormFactor();
   const timeline = useReviewTimeline(source);
   const seed = useInboxSeed(source);
+  const [viewMode, setViewMode] = useState<ReviewViewMode>("github");
   const [selection, setSelection] = useState<ReviewSelection>(EMPTY_REVIEW_SELECTION);
   const [focus, setFocus] = useState<ReviewDeskFocus | null>(null);
   const [fixOpen, setFixOpen] = useState(false);
@@ -89,6 +93,7 @@ function PullRequestPage({
   const onOpenChecks = useCallback(() => push({ tab: "checks" }), [push]);
   const onJumpTo = useCallback<ReviewJumpTo>(
     (path, line) => {
+      setViewMode("github");
       setFocus((current) => ({ path, line, nonce: (current?.nonce ?? 0) + 1 }));
       push({ tab: "files", path });
     },
@@ -100,6 +105,7 @@ function PullRequestPage({
     void invalidateChangeRequest(queryClient, source);
     void queryClient.invalidateQueries({ queryKey: reviewKeys.files(source) });
     void queryClient.invalidateQueries({ queryKey: ["reviewCheckDetails"] });
+    void queryClient.invalidateQueries({ queryKey: walkthroughQueryKey(source) });
   }, [queryClient, source]);
 
   const url = timeline.overview?.url ?? seed?.url ?? null;
@@ -117,34 +123,44 @@ function PullRequestPage({
           brandLabel={brandLabel}
           onRefresh={refresh}
           refreshing={timeline.isRefreshing}
+          viewMode={viewMode}
+          onViewModeChange={setViewMode}
         />
-        <ReviewPullRequestHeader
-          tab={tab}
-          onTabChange={onTabChange}
-          timeline={timeline}
-          seed={seed}
-          trailing={headerButton}
-        />
-        <View style={styles.body}>
-          {tab === "conversation" ? (
-            <ReviewConversation
+        {viewMode === "walkthrough" ? (
+          <View style={styles.body}>
+            <ReviewWalkthrough source={source} onJumpTo={onJumpTo} />
+          </View>
+        ) : (
+          <>
+            <ReviewPullRequestHeader
+              tab={tab}
+              onTabChange={onTabChange}
               timeline={timeline}
-              onJumpTo={onJumpTo}
-              onOpenChecks={onOpenChecks}
+              seed={seed}
+              trailing={headerButton}
             />
-          ) : null}
-          {tab === "commits" ? <ReviewCommits source={source} /> : null}
-          {tab === "checks" ? (
-            <ReviewChecks
-              source={source}
-              timeline={timeline}
-              selection={selection}
-              onSelectionChange={setSelection}
-              onJumpTo={onJumpTo}
-            />
-          ) : null}
-          {tab === "files" ? <ReviewDesk source={source} focus={focus} /> : null}
-        </View>
+            <View style={styles.body}>
+              {tab === "conversation" ? (
+                <ReviewConversation
+                  timeline={timeline}
+                  onJumpTo={onJumpTo}
+                  onOpenChecks={onOpenChecks}
+                />
+              ) : null}
+              {tab === "commits" ? <ReviewCommits source={source} /> : null}
+              {tab === "checks" ? (
+                <ReviewChecks
+                  source={source}
+                  timeline={timeline}
+                  selection={selection}
+                  onSelectionChange={setSelection}
+                  onJumpTo={onJumpTo}
+                />
+              ) : null}
+              {tab === "files" ? <ReviewDesk source={source} focus={focus} /> : null}
+            </View>
+          </>
+        )}
         {isCompact ? (
           <View style={styles.reviewBar}>
             <ReviewChangesButton onPress={openReview} />
@@ -176,6 +192,9 @@ function WorktreePage({
   const worktree = useWorktreeHeader(requestedSource);
   const source = worktree?.source ?? requestedSource;
   const { push } = navigation;
+  const [viewMode, setViewMode] = useState<ReviewViewMode>("github");
+  const [localFocus, setLocalFocus] = useState<ReviewDeskFocus | null>(null);
+  const activeFocus = localFocus ?? focus;
   // Each compare is its own history entry, so back steps through them.
   const onCompareChange = useCallback(
     (mode: CheckoutSource["compare"]["mode"]) =>
@@ -186,6 +205,10 @@ function WorktreePage({
     (ref: ChangeRequestSource) => push({ source: ref, tab: "conversation", path: null }),
     [push],
   );
+  const onJumpTo = useCallback<ReviewJumpTo>((path, line) => {
+    setViewMode("github");
+    setLocalFocus((current) => ({ path, line, nonce: (current?.nonce ?? 0) + 1 }));
+  }, []);
   const queryClient = useQueryClient();
   // The diff and status are pushed; refreshing re-reads them, and the branch's pull request.
   const { serverId, cwd } = source;
@@ -193,7 +216,8 @@ function WorktreePage({
     void queryClient.invalidateQueries({ queryKey: checkoutStatusQueryKey(serverId, cwd) });
     void queryClient.invalidateQueries({ queryKey: checkoutPrStatusQueryKey(serverId, cwd) });
     void queryClient.invalidateQueries({ queryKey: ["checkoutDiff", serverId, cwd] });
-  }, [cwd, queryClient, serverId]);
+    void queryClient.invalidateQueries({ queryKey: walkthroughQueryKey(source) });
+  }, [cwd, queryClient, serverId, source]);
   if (!worktree) return null;
   return (
     <View style={styles.detail} testID="review-detail">
@@ -206,6 +230,8 @@ function WorktreePage({
         brandLabel=""
         onRefresh={refresh}
         refreshing={false}
+        viewMode={viewMode}
+        onViewModeChange={setViewMode}
       />
       <ReviewWorktreeHeader
         source={source}
@@ -214,7 +240,11 @@ function WorktreePage({
         onOpenPullRequest={onOpenPullRequest}
       />
       <View style={styles.body}>
-        <ReviewDesk source={source} focus={focus} />
+        {viewMode === "walkthrough" ? (
+          <ReviewWalkthrough source={source} onJumpTo={onJumpTo} />
+        ) : (
+          <ReviewDesk source={source} focus={activeFocus} />
+        )}
       </View>
     </View>
   );

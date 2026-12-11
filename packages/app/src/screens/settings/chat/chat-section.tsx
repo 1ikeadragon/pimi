@@ -47,7 +47,7 @@ export function ChatSection() {
   return (
     <View>
       {getDesktopHost()?.pimiVoice ? (
-        <SettingsSection title="Voice commands">
+        <SettingsSection title="Ask Pimi">
           <SettingsCard>
             <SettingsSwitch
               settingId="chat.voiceButton"

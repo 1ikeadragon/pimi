@@ -117,6 +117,8 @@ import type {
   ForgeChangeRequestSubmitReviewResponse,
   ForgeChangeRequestListCommitsResponse,
   ForgeChangeRequestListFilesResponse,
+  ReviewWalkthroughGetResponse,
+  ReviewWalkthroughSource,
   ForgeChangeRequestGetFileDiffsRequest,
   ForgeChangeRequestGetFileDiffsResponse,
   ForgeChangeRequestGetTimelineResponse,
@@ -655,6 +657,7 @@ type ForgeChangeRequestSubmitReviewPayload = ForgeChangeRequestSubmitReviewRespo
 type ForgeChangeRequestGetStatusPayload = ForgeChangeRequestGetStatusResponse["payload"];
 type ForgeChangeRequestListCommitsPayload = ForgeChangeRequestListCommitsResponse["payload"];
 type ForgeChangeRequestListFilesPayload = ForgeChangeRequestListFilesResponse["payload"];
+export type ReviewWalkthroughPayload = ReviewWalkthroughGetResponse["payload"];
 type ForgeChangeRequestGetFileDiffsPayload = ForgeChangeRequestGetFileDiffsResponse["payload"];
 type ForgeChangeRequestGetTimelinePayload = ForgeChangeRequestGetTimelineResponse["payload"];
 type ForgeChangeRequestGetCheckDetailsPayload =
@@ -5777,6 +5780,21 @@ export class DaemonClient {
         timeout: 60000,
       },
     );
+  }
+
+  async getReviewWalkthrough(
+    input: { source: ReviewWalkthroughSource; refresh?: boolean },
+    requestId?: string,
+  ): Promise<ReviewWalkthroughPayload> {
+    return this.sendNamespacedCorrelatedSessionRequest<"review.walkthrough.get.response">({
+      requestId,
+      message: {
+        type: "review.walkthrough.get.request",
+        source: input.source,
+        ...(input.refresh ? { refresh: true } : {}),
+      },
+      timeout: 90000,
+    });
   }
 
   async forgeChangeRequestGetCheckDetails(

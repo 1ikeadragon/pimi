@@ -578,26 +578,26 @@ body:has(#spaces:not([hidden])) {
   padding-right: 36px;
 }
 
-/* Drawings: each is a frame that grows around what is drawn in it. The frame itself is
-   invisible; a dashed edge shows where it ends on hover or when it is selected. */
+/* Drawings: each is an invisible infinite-feeling group that grows around what is drawn in it.
+   Never show an intrusive card border while drawing continuously, hovering, or selecting elements;
+   only reveal a subtle hairline when explicitly hovering the group's floating footer actions. */
 .spaces-world > .spaces-frame {
   overflow: visible;
   border: 1px dashed transparent;
-  border-radius: 6px;
+  border-radius: 8px;
   background: none;
   box-shadow: none;
+  transition: border-color 140ms ease;
 }
-.spaces-world > .spaces-frame:hover {
-  border-color: var(--line);
-}
-.spaces-world > .spaces-frame.spaces-selected {
-  border-color: color-mix(in srgb, var(--focus) 65%, var(--line));
-}
+.spaces-world > .spaces-frame:hover,
+.spaces-world > .spaces-frame.spaces-selected,
 .spaces-world > .spaces-frame:focus-within {
-  border-color: var(--line);
-}
-.spaces-viewport:not([data-tool="select"]) .spaces-frame:hover {
   border-color: transparent;
+}
+.spaces-viewport[data-tool="select"]:not(.spaces-gesturing)
+  .spaces-world
+  > .spaces-frame:has(.spaces-card-footer:hover) {
+  border-color: color-mix(in srgb, var(--line) 85%, transparent);
 }
 .spaces-drawing-svg {
   position: absolute;
@@ -614,8 +614,11 @@ body:has(#spaces:not([hidden])) {
   padding: 0;
   opacity: 0;
   pointer-events: none;
+  transition: opacity 120ms ease;
 }
-.spaces-frame:is(:hover, .spaces-selected) .spaces-card-footer {
+.spaces-viewport[data-tool="select"]:not(.spaces-gesturing)
+  .spaces-frame:is(:hover, .spaces-selected)
+  .spaces-card-footer {
   opacity: 1;
   pointer-events: auto;
 }
@@ -944,11 +947,14 @@ body:has(#spaces:not([hidden])) {
   vector-effect: non-scaling-stroke;
 }
 .draw-port {
-  fill: color-mix(in srgb, var(--focus) 18%, var(--canvas));
+  fill: color-mix(in srgb, var(--focus) 22%, var(--canvas));
   stroke: var(--focus);
   stroke-width: 1.5;
-  opacity: 0.78;
+  opacity: 0.84;
   vector-effect: non-scaling-stroke;
+  transition:
+    opacity 120ms ease,
+    fill 120ms ease;
 }
 .draw-snap-target {
   fill: color-mix(in srgb, var(--focus) 10%, transparent);

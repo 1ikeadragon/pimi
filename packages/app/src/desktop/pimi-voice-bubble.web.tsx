@@ -626,8 +626,8 @@ function DesktopVoiceBubble({
   const finishing = phase === "finishing";
   const active = phase !== "off" && !finishing;
   const status = message || PHASE_STATUS[phase];
-  let label = active ? "Pimi · Stop listening" : "Pimi · Start listening";
-  if (finishing) label = "Pimi · Finishing transcript";
+  let label = active ? "Ask Pimi · Stop listening" : "Ask Pimi · Start listening";
+  if (finishing) label = "Ask Pimi · Finishing transcript";
   const workspaceLevel = section ? level : 0;
   const badgeStyle = useMemo(() => [styles.badge, active && styles.activeBadge], [active]);
 

@@ -7,7 +7,22 @@ export const chatSettings = defineSettingsPage({ kind: "section", section: "chat
     ? {
         id: "chat.voiceButton",
         title: t("settings.chat.voiceButton.title"),
-        keywords: ["voice", "microphone", "speak", "dictation", "commands", "mascot"],
+        keywords: [
+          "ask pimi",
+          "icon",
+          "button",
+          "bubble",
+          "floating",
+          "voice",
+          "microphone",
+          "speak",
+          "dictation",
+          "commands",
+          "mascot",
+          "hide",
+          "disable",
+          "enable",
+        ],
       }
     : null,
   {

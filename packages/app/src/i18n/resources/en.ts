@@ -4482,8 +4482,8 @@ export const en = {
     },
     chat: {
       voiceButton: {
-        title: "Show Pimi voice button",
-        hint: "Open chats and tasks with your voice.",
+        title: "Show Ask Pimi icon",
+        hint: "Show the floating Ask Pimi icon in the bottom-right corner.",
       },
     },
     general: {

@@ -1,4 +1,5 @@
 import { isNative } from "@/constants/platform";
+import { getDesktopHost } from "@/desktop/host";
 import { defineSettingsPage } from "@/settings-index/define";
 
 export const generalSettings = defineSettingsPage(
@@ -24,6 +25,25 @@ export const generalSettings = defineSettingsPage(
       title: t("settings.general.streamer.label"),
       keywords: ["streaming", "screen share", "privacy", "email", "account", "hide", "recording"],
     },
+    getDesktopHost()?.pimiVoice
+      ? {
+          id: "general.askPimiIcon",
+          title: t("settings.chat.voiceButton.title"),
+          keywords: [
+            "ask pimi",
+            "icon",
+            "button",
+            "bubble",
+            "mascot",
+            "floating",
+            "voice",
+            "commands",
+            "hide",
+            "disable",
+            "enable",
+          ],
+        }
+      : null,
     isNative
       ? null
       : {

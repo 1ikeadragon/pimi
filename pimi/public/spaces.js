@@ -180,6 +180,8 @@ function freeze(connector, byId) {
   ];
   delete connector.start;
   delete connector.end;
+  delete connector.startPort;
+  delete connector.endPort;
 }
 
 // Detaches only one end ("start" or "end") of a connector while keeping the opposite end coupled.
@@ -192,6 +194,7 @@ function freezeEnd(connector, which, byId) {
     [tenth(b.x - a.x), tenth(b.y - a.y)],
   ];
   delete connector[which];
+  delete connector[which === "start" ? "startPort" : "endPort"];
 }
 
 // Clones a list of elements with fresh ids and remapped internal connector bindings.
@@ -225,8 +228,14 @@ function cloneElements(list, dx = 0, dy = 0, allElements = list) {
           [tenth(b.x - a.x), tenth(b.y - a.y)],
         ];
       }
-      if (dropStart) delete copy.start;
-      if (dropEnd) delete copy.end;
+      if (dropStart) {
+        delete copy.start;
+        delete copy.startPort;
+      }
+      if (dropEnd) {
+        delete copy.end;
+        delete copy.endPort;
+      }
     }
     if (copy.start && idMap.has(copy.start)) copy.start = idMap.get(copy.start);
     if (copy.end && idMap.has(copy.end)) copy.end = idMap.get(copy.end);
@@ -696,8 +705,8 @@ export function createSpacesView({ $, api, button, element, message }) {
       return;
     }
     const before = snapshot(state);
-    const w = 128;
-    const h = 104;
+    const w = 76;
+    const h = 76;
     const local = {
       x: tenth(point.x - state.at.x - w / 2),
       y: tenth(point.y - state.at.y - h / 2),
@@ -710,7 +719,6 @@ export function createSpacesView({ $, api, button, element, message }) {
       y: local.y,
       w,
       h,
-      text: def.shortLabel,
       color: def.defaultColor,
     };
     state.elements.push(shape);
@@ -727,8 +735,8 @@ export function createSpacesView({ $, api, button, element, message }) {
         const prevDef = chosen.icon ? SPACES_ICON_BY_ID.get(chosen.icon) : null;
         chosen.type = "icon";
         chosen.icon = def.id;
-        if (!chosen.text?.trim() || (prevDef && chosen.text.trim() === prevDef.shortLabel)) {
-          chosen.text = def.shortLabel;
+        if (prevDef && chosen.text?.trim() === prevDef.shortLabel) {
+          delete chosen.text;
         }
         if (!prevDef || chosen.color === prevDef.defaultColor) {
           chosen.color = def.defaultColor;
@@ -2540,7 +2548,7 @@ export function createSpacesView({ $, api, button, element, message }) {
       w: 0,
       h: 0,
       color: currentColor || iconDef?.defaultColor || "ink",
-      ...(iconDef ? { icon: iconDef.id, text: iconDef.shortLabel } : {}),
+      ...(iconDef ? { icon: iconDef.id } : {}),
     };
     if (tool === "pen") shape.points = [[0, 0]];
     if (tool === "arrow" || tool === "line") {
@@ -2548,7 +2556,9 @@ export function createSpacesView({ $, api, button, element, message }) {
         [0, 0],
         [0, 0],
       ];
-      if (startHit && startHit.state === state) shape.start = startHit.shape.id;
+      if (startHit && startHit.state === state) {
+        shape.start = startHit.shape.id;
+      }
     }
     return shape;
   }
@@ -2599,6 +2609,7 @@ export function createSpacesView({ $, api, button, element, message }) {
       node: state.svg.lastChild,
     };
     viewport.setPointerCapture(event.pointerId);
+    viewport.classList.add("spaces-gesturing");
   }
 
   function moveDraw(event) {
@@ -2646,10 +2657,12 @@ export function createSpacesView({ $, api, button, element, message }) {
     gesture.snapTarget = hit;
     if (hit && hit.state === state) {
       shape.end = hit.shape.id;
+      delete shape.endPort;
       const [, endPt] = connectorEnds(shape, gesture.byId);
       setSnapHighlight(state, hit.shape.id, endPt);
     } else if (hit) {
       delete shape.end;
+      delete shape.endPort;
       const startShape = shape.start ? gesture.byId.get(shape.start) : null;
       const fromLocal = startShape
         ? { x: startShape.x + startShape.w / 2, y: startShape.y + startShape.h / 2 }
@@ -2665,6 +2678,7 @@ export function createSpacesView({ $, api, button, element, message }) {
       scheduleRender(state);
     } else {
       delete shape.end;
+      delete shape.endPort;
       clearSnapHighlight();
       scheduleRender(state);
     }
@@ -2696,7 +2710,7 @@ export function createSpacesView({ $, api, button, element, message }) {
     if (SHAPES.has(shape.type)) {
       if (shape.w < 4 && shape.h < 4) {
         if (shape.type === "icon") {
-          Object.assign(shape, { x: shape.x - 64, y: shape.y - 52, w: 128, h: 104 });
+          Object.assign(shape, { x: shape.x - 38, y: shape.y - 38, w: 76, h: 76 });
         } else {
           Object.assign(shape, { x: shape.x - 60, y: shape.y - 32, w: 120, h: 64 });
         }
@@ -2767,6 +2781,7 @@ export function createSpacesView({ $, api, button, element, message }) {
       ],
       color: currentColor,
       start: shape.id,
+      startPort: port.id,
     };
     state.elements.push(arrow);
     selectElement(null, null);
@@ -2783,7 +2798,7 @@ export function createSpacesView({ $, api, button, element, message }) {
       quickConnect: true,
     };
     viewport.setPointerCapture(event.pointerId);
-    viewport.classList.add("spaces-cursor-crosshair");
+    viewport.classList.add("spaces-cursor-crosshair", "spaces-gesturing");
     return true;
   }
 
@@ -2910,12 +2925,15 @@ export function createSpacesView({ $, api, button, element, message }) {
       : findShapeInAnyFrame(targetWorld, state, otherBoundId, snapMargin());
     gesture.snapTarget = hit;
 
+    const portKey = which === "start" ? "startPort" : "endPort";
     if (hit && hit.state === state) {
       connector[which] = hit.shape.id;
+      delete connector[portKey];
       const [a, b] = connectorEnds(connector, byId);
       setSnapHighlight(state, hit.shape.id, which === "start" ? a : b);
     } else {
       delete connector[which];
+      delete connector[portKey];
       if (hit) {
         const { edgeInState, edgeInTarget } = virtualTargetEdge(
           state,
@@ -4418,6 +4436,7 @@ export function createSpacesView({ $, api, button, element, message }) {
         event.shiftKey && selectedFrame ? new Set(selectedFrame.selectedSet) : new Set(),
     };
     viewport.setPointerCapture(event.pointerId);
+    viewport.classList.add("spaces-gesturing");
   }
 
   function boxesIntersect(a, b) {
@@ -4717,6 +4736,7 @@ export function createSpacesView({ $, api, button, element, message }) {
       "spaces-dragging",
       "spaces-resizing",
       "spaces-marquee-active",
+      "spaces-gesturing",
       ...CURSOR_CLASSES,
     );
   }
@@ -4896,6 +4916,7 @@ export function createSpacesView({ $, api, button, element, message }) {
       "spaces-dragging",
       "spaces-resizing",
       "spaces-marquee-active",
+      "spaces-gesturing",
       ...CURSOR_CLASSES,
     );
   }
@@ -4928,6 +4949,7 @@ export function createSpacesView({ $, api, button, element, message }) {
       "spaces-dragging",
       "spaces-resizing",
       "spaces-marquee-active",
+      "spaces-gesturing",
       ...CURSOR_CLASSES,
     );
     if (tool !== "select" || spaceHeld || mutating || event.target.closest("textarea")) return;

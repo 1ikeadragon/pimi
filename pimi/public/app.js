@@ -29,8 +29,11 @@ if (window.pimiWorkspace?.onVoiceState) {
   window.pimiWorkspace.onVoiceState(({ visible, active, status, level, receipt }) => {
     dock.hidden = !visible;
     toggle.setAttribute("aria-pressed", String(active));
-    toggle.setAttribute("aria-label", active ? "Pimi · Stop listening" : "Pimi · Start listening");
-    toggle.title = active ? "Pimi · Stop listening" : "Pimi · Start listening";
+    toggle.setAttribute(
+      "aria-label",
+      active ? "Ask Pimi · Stop listening" : "Ask Pimi · Start listening",
+    );
+    toggle.title = active ? "Ask Pimi · Stop listening" : "Ask Pimi · Start listening";
     $("pimi-voice-glyph").setAttribute("href", active ? "#glyph-stop" : "#glyph-mic");
     if (copy.textContent !== status) copy.textContent = status;
     badge.hidden = !status;

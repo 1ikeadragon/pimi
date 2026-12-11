@@ -185,13 +185,106 @@ function parallelOffsetInfo(
   return map.get(element.id) ?? null;
 }
 
-export function connectorEnds(
+type PortSide = "n" | "e" | "s" | "w";
+
+const PORT_NORMALS: Record<PortSide, Point> = {
+  n: { x: 0, y: -1 },
+  e: { x: 1, y: 0 },
+  s: { x: 0, y: 1 },
+  w: { x: -1, y: 0 },
+};
+
+function shapePortPoint(shape: DrawingElement, side: PortSide): Point {
+  const cx = shape.x + shape.w / 2;
+  const cy = shape.y + shape.h / 2;
+  if (side === "n") return { x: cx, y: shape.y - ARROW_GAP };
+  if (side === "e") return { x: shape.x + shape.w + ARROW_GAP, y: cy };
+  if (side === "s") return { x: cx, y: shape.y + shape.h + ARROW_GAP };
+  return { x: shape.x - ARROW_GAP, y: cy };
+}
+
+function defaultSideToward(from: Point, to: Point): PortSide {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  if (Math.abs(dx) >= Math.abs(dy)) return dx >= 0 ? "e" : "w";
+  return dy >= 0 ? "s" : "n";
+}
+
+function smartEndSide(startSide: PortSide, a: Point, endShape: DrawingElement): PortSide {
+  const cB = center(endShape);
+  const dx = cB.x - a.x;
+  const dy = cB.y - a.y;
+  if (startSide === "n" || startSide === "s") {
+    if (Math.abs(dx) > Math.abs(dy) * 0.8 && Math.abs(dx) > endShape.w * 0.45) {
+      return dx > 0 ? "w" : "e";
+    }
+    return dy >= 0 ? "n" : "s";
+  }
+  if (Math.abs(dy) > Math.abs(dx) * 0.8 && Math.abs(dy) > endShape.h * 0.45) {
+    return dy > 0 ? "n" : "s";
+  }
+  return dx >= 0 ? "w" : "e";
+}
+
+function freeNormal(fixedSide: PortSide | null, dx: number, dy: number, towardEnd: boolean): Point {
+  const sign = towardEnd ? 1 : -1;
+  if (fixedSide === "n" || fixedSide === "s") {
+    if (Math.abs(dx) > Math.abs(dy) * 0.65) return { x: (dx >= 0 ? 1 : -1) * sign, y: 0 };
+    return { x: 0, y: (dy >= 0 ? 1 : -1) * sign };
+  }
+  if (fixedSide === "e" || fixedSide === "w") {
+    if (Math.abs(dy) > Math.abs(dx) * 0.65) return { x: 0, y: (dy >= 0 ? 1 : -1) * sign };
+    return { x: (dx >= 0 ? 1 : -1) * sign, y: 0 };
+  }
+  return Math.abs(dx) >= Math.abs(dy)
+    ? { x: (dx >= 0 ? 1 : -1) * sign, y: 0 }
+    : { x: 0, y: (dy >= 0 ? 1 : -1) * sign };
+}
+
+interface ConnectorCurve {
+  a: Point;
+  cp1: Point;
+  cp2: Point;
+  b: Point;
+  curved: boolean;
+}
+
+function cubicPoint(a: Point, cp1: Point, cp2: Point, b: Point, t: number): Point {
+  const mt = 1 - t;
+  const mt2 = mt * mt;
+  const t2 = t * t;
+  return {
+    x: mt2 * mt * a.x + 3 * mt2 * t * cp1.x + 3 * mt * t2 * cp2.x + t2 * t * b.x,
+    y: mt2 * mt * a.y + 3 * mt2 * t * cp1.y + 3 * mt * t2 * cp2.y + t2 * t * b.y,
+  };
+}
+
+function sampleCubic(a: Point, cp1: Point, cp2: Point, b: Point, steps = 16): Point[] {
+  const pts: Point[] = [];
+  for (let i = 0; i <= steps; i++) pts.push(cubicPoint(a, cp1, cp2, b, i / steps));
+  return pts;
+}
+
+function buildArrowCubic(a: Point, b: Point, nA: Point, nB: Point): ConnectorCurve {
+  const dist = Math.hypot(b.x - a.x, b.y - a.y);
+  if (dist < 10) return { a, cp1: a, cp2: b, b, curved: false };
+  const handle = Math.min(Math.max(dist * 0.42, Math.min(dist * 0.55, 46)), 165);
+  return {
+    a,
+    cp1: { x: a.x + nA.x * handle, y: a.y + nA.y * handle },
+    cp2: { x: b.x + nB.x * handle, y: b.y + nB.y * handle },
+    b,
+    curved: true,
+  };
+}
+
+function straightConnectorEnds(
   element: DrawingElement,
+  start: DrawingElement | undefined,
+  end: DrawingElement | undefined,
+  points: Point[],
   byId: Map<string, DrawingElement>,
 ): [Point, Point] {
-  const points = strokePoints(element);
-  const start = element.start ? byId.get(element.start) : undefined;
-  const end = element.end ? byId.get(element.end) : undefined;
   if (start && end) {
     const cA = center(start);
     const cB = center(end);
@@ -209,14 +302,6 @@ export function connectorEnds(
         const slack = (0.96 - bareA - bareB) / 2;
         tA = bareA + slack;
         tB = bareB + slack;
-      } else if (bareA < 0.95 && bareB >= 0.95) {
-        // start is nested inside end: exit start toward cB, stop well before cB.
-        tA = Math.min(bareA + gapT, 0.72);
-        tB = Math.max(0.05, 0.92 - tA);
-      } else if (bareB < 0.95 && bareA >= 0.95) {
-        // end is nested inside start: arrive at end's edge from cA.
-        tB = Math.min(bareB + gapT, 0.72);
-        tA = Math.max(0.05, 0.92 - tB);
       } else {
         tA = 0.25;
         tB = 0.25;
@@ -241,9 +326,83 @@ export function connectorEnds(
   return [a, b];
 }
 
+function connectorCurve(
+  element: DrawingElement,
+  byId: Map<string, DrawingElement>,
+): ConnectorCurve {
+  const points = strokePoints(element);
+  const start = element.start ? byId.get(element.start) : undefined;
+  const end = element.end ? byId.get(element.end) : undefined;
+  if (element.type === "line") {
+    const [a, b] = straightConnectorEnds(element, start, end, points, byId);
+    return { a, cp1: a, cp2: b, b, curved: false };
+  }
+  if (start && end) {
+    const startSide: PortSide = element.startPort ?? defaultSideToward(center(start), center(end));
+    let a = shapePortPoint(start, startSide);
+    const endSide: PortSide = element.endPort ?? smartEndSide(startSide, a, end);
+    let b = shapePortPoint(end, endSide);
+    const parallel = parallelOffsetInfo(element, byId);
+    if (parallel) {
+      const offset = (parallel.index - (parallel.count - 1) / 2) * PARALLEL_GAP * parallel.sign;
+      const shift = (pt: Point, side: PortSide): Point =>
+        side === "n" || side === "s"
+          ? { x: pt.x + offset, y: pt.y }
+          : { x: pt.x, y: pt.y + offset };
+      a = shift(a, startSide);
+      b = shift(b, endSide);
+    }
+    return buildArrowCubic(a, b, PORT_NORMALS[startSide], PORT_NORMALS[endSide]);
+  }
+  if (start) {
+    const b = points[points.length - 1];
+    const startSide: PortSide = element.startPort ?? defaultSideToward(center(start), b);
+    const a = shapePortPoint(start, startSide);
+    return buildArrowCubic(
+      a,
+      b,
+      PORT_NORMALS[startSide],
+      freeNormal(startSide, b.x - a.x, b.y - a.y, false),
+    );
+  }
+  if (end) {
+    const a = points[0];
+    const endSide: PortSide = element.endPort ?? defaultSideToward(center(end), a);
+    const b = shapePortPoint(end, endSide);
+    return buildArrowCubic(
+      a,
+      b,
+      freeNormal(endSide, b.x - a.x, b.y - a.y, true),
+      PORT_NORMALS[endSide],
+    );
+  }
+  const a = points[0];
+  const b = points[points.length - 1];
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  if (Math.abs(dx) < 16 || Math.abs(dy) < 16) return { a, cp1: a, cp2: b, b, curved: false };
+  return buildArrowCubic(a, b, freeNormal(null, dx, dy, true), freeNormal(null, dx, dy, false));
+}
+
+export function connectorEnds(
+  element: DrawingElement,
+  byId: Map<string, DrawingElement>,
+): [Point, Point] {
+  const { a, b } = connectorCurve(element, byId);
+  return [a, b];
+}
+
 function elementBounds(element: DrawingElement, byId: Map<string, DrawingElement>) {
   if (element.type === "pen" || STROKES.has(element.type)) {
-    const pts = element.type === "pen" ? strokePoints(element) : connectorEnds(element, byId);
+    let pts: Point[];
+    if (element.type === "pen") {
+      pts = strokePoints(element);
+    } else {
+      const curve = connectorCurve(element, byId);
+      pts = curve.curved
+        ? sampleCubic(curve.a, curve.cp1, curve.cp2, curve.b, 16)
+        : [curve.a, curve.b];
+    }
     const xs = pts.map((p) => p.x);
     const ys = pts.map((p) => p.y);
     const x = Math.min(...xs);
@@ -367,7 +526,7 @@ function sanitizeId(raw: string | undefined, fallbackPrefix: string, used: Set<s
 function estimateNodeSize(type: "rect" | "ellipse" | "diamond" | "icon", label?: string) {
   const text = label?.trim() ?? "";
   if (type === "icon") {
-    if (!text) return { w: 88, h: 88 };
+    if (!text) return { w: 76, h: 76 };
     const lines = text.split("\n");
     const longest = Math.max(...lines.map((l) => l.length));
     const w = Math.min(240, Math.max(132, Math.ceil(longest * 11.8 + 34)));
@@ -739,8 +898,14 @@ function freezeConnectorForRemoval(
     [0, 0],
     [tenth(b.x - a.x), tenth(b.y - a.y)],
   ];
-  if (startRemoved) delete entry.start;
-  if (endRemoved) delete entry.end;
+  if (startRemoved) {
+    delete entry.start;
+    delete entry.startPort;
+  }
+  if (endRemoved) {
+    delete entry.end;
+    delete entry.endPort;
+  }
 }
 
 function applyIconPatch(target: DrawingElement, update: DiagramElementPatch): void {
@@ -787,10 +952,14 @@ function applyElementPatch(
   if (update.color !== undefined) target.color = update.color;
   if (update.text === null) delete target.text;
   else if (update.text !== undefined) target.text = update.text;
-  if (update.start === null) delete target.start;
-  else if (update.start !== undefined) target.start = update.start;
-  if (update.end === null) delete target.end;
-  else if (update.end !== undefined) target.end = update.end;
+  if (update.start === null) {
+    delete target.start;
+    delete target.startPort;
+  } else if (update.start !== undefined) target.start = update.start;
+  if (update.end === null) {
+    delete target.end;
+    delete target.endPort;
+  } else if (update.end !== undefined) target.end = update.end;
 }
 
 /**
@@ -1291,6 +1460,47 @@ function tessellateSvgPath(d: string): Array<{ points: Point[]; closed: boolean 
   return subpaths;
 }
 
+function renderConnectorShape(
+  canvas: RasterCanvas,
+  el: DrawingElement,
+  byId: Map<string, DrawingElement>,
+  scale: number,
+  strokeW: number,
+  color: readonly [number, number, number],
+): void {
+  const curve = connectorCurve(el, byId);
+  const { a, cp1, cp2, b, curved } = curve;
+  const pts = curved
+    ? sampleCubic(a, cp1, cp2, b, 20).map((p) => ({ x: p.x * scale, y: p.y * scale }))
+    : [
+        { x: a.x * scale, y: a.y * scale },
+        { x: b.x * scale, y: b.y * scale },
+      ];
+  canvas.drawPolyline(pts, strokeW, color, false);
+  const bx = b.x * scale;
+  const by = b.y * scale;
+  if (el.type === "arrow" && Math.hypot(b.x - a.x, b.y - a.y) > 2) {
+    let tx = curved ? b.x - cp2.x : b.x - a.x;
+    let ty = curved ? b.y - cp2.y : b.y - a.y;
+    if (Math.hypot(tx, ty) < 0.01) {
+      tx = b.x - cp1.x;
+      ty = b.y - cp1.y;
+    }
+    if (Math.hypot(tx, ty) < 0.01) {
+      tx = b.x - a.x;
+      ty = b.y - a.y;
+    }
+    const angle = Math.atan2(ty, tx);
+    const headLen = HEAD * scale;
+    const lx = bx - headLen * Math.cos(angle + 0.48);
+    const ly = by - headLen * Math.sin(angle + 0.48);
+    const rx = bx - headLen * Math.cos(angle - 0.48);
+    const ry = by - headLen * Math.sin(angle - 0.48);
+    canvas.drawSegment(lx, ly, bx, by, strokeW, color);
+    canvas.drawSegment(bx, by, rx, ry, strokeW, color);
+  }
+}
+
 function renderElementShape(
   canvas: RasterCanvas,
   el: DrawingElement,
@@ -1360,10 +1570,8 @@ function renderElementShape(
     const iconDef = el.icon ? SPACES_ICON_BY_ID.get(el.icon) : undefined;
     if (!iconDef) return;
     const hasLabel = Boolean(el.text?.trim());
-    const glyphBox = Math.max(
-      20,
-      Math.min(el.w * 0.44, hasLabel ? el.h * 0.44 : el.h * 0.6) * scale,
-    );
+    const ratio = hasLabel ? 0.44 : 0.56;
+    const glyphBox = Math.max(20, Math.min(el.w * ratio, el.h * ratio) * scale);
     const gx = (el.x + el.w / 2) * scale - glyphBox / 2;
     const gy = hasLabel
       ? (el.y + Math.max(10, el.h * 0.14)) * scale
@@ -1377,22 +1585,7 @@ function renderElementShape(
     return;
   }
   if (el.type === "arrow" || el.type === "line") {
-    const [a, b] = connectorEnds(el, byId);
-    const ax = a.x * scale;
-    const ay = a.y * scale;
-    const bx = b.x * scale;
-    const by = b.y * scale;
-    canvas.drawSegment(ax, ay, bx, by, strokeW, color);
-    if (el.type === "arrow" && Math.hypot(bx - ax, by - ay) > 2) {
-      const angle = Math.atan2(by - ay, bx - ax);
-      const headLen = HEAD * scale;
-      const lx = bx - headLen * Math.cos(angle + 0.5);
-      const ly = by - headLen * Math.sin(angle + 0.5);
-      const rx = bx - headLen * Math.cos(angle - 0.5);
-      const ry = by - headLen * Math.sin(angle - 0.5);
-      canvas.drawSegment(lx, ly, bx, by, strokeW, color);
-      canvas.drawSegment(bx, by, rx, ry, strokeW, color);
-    }
+    renderConnectorShape(canvas, el, byId, scale, strokeW, color);
   }
 }
 
@@ -1438,13 +1631,16 @@ function renderElementLabel(
     return;
   }
   if (STROKES.has(el.type)) {
-    const [a, b] = connectorEnds(el, byId);
+    const curve = connectorCurve(el, byId);
+    const mid = curve.curved
+      ? cubicPoint(curve.a, curve.cp1, curve.cp2, curve.b, 0.5)
+      : { x: (curve.a.x + curve.b.x) / 2, y: (curve.a.y + curve.b.y) / 2 };
     const lines = el.text.split("\n");
     const totalH = lines.length * 22 * scale;
     canvas.drawTextLines(
       lines,
-      ((a.x + b.x) / 2) * scale,
-      ((a.y + b.y) / 2) * scale - totalH / 2,
+      mid.x * scale,
+      mid.y * scale - totalH / 2,
       "middle",
       scale,
       color,

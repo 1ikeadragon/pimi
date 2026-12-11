@@ -1,3 +1,4 @@
+import { getDesktopHost } from "@/desktop/host";
 import { defineSettingsPage } from "@/settings-index/define";
 import { BROWSER_TOOLS_TITLE } from "./browser-tools-config";
 
@@ -224,6 +225,25 @@ export const hostMetadataSettings = defineSettingsPage(
 );
 
 export const hostVoiceSettings = defineSettingsPage({ kind: "host", section: "voice" }, ({ t }) => [
+  getDesktopHost()?.pimiVoice
+    ? {
+        id: "voice.askPimiIcon",
+        title: t("settings.chat.voiceButton.title"),
+        keywords: [
+          "ask pimi",
+          "icon",
+          "button",
+          "bubble",
+          "mascot",
+          "floating",
+          "voice",
+          "commands",
+          "hide",
+          "disable",
+          "enable",
+        ],
+      }
+    : null,
   {
     id: "voice.dictation",
     title: t("settings.voice.dictation.title"),

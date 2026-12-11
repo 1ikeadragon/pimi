@@ -216,6 +216,7 @@ import {
 } from "../utils/project-custom-icon.js";
 import { VoiceSessions } from "./session/voice/index.js";
 import { CheckoutSession } from "./session/checkout/checkout-session.js";
+import { getReviewWalkthrough } from "./review-walkthrough/index.js";
 import { ChangeRequestSession } from "./session/forge/change-request-session.js";
 import {
   createWorkspaceGitObserverService,
@@ -3422,6 +3423,8 @@ export class Session {
         return this.changeRequestSession.handleGetTimelineRequest(msg);
       case "forge.change_request.get_check_details.request":
         return this.changeRequestSession.handleGetCheckDetailsRequest(msg);
+      case "review.walkthrough.get.request":
+        return this.handleReviewWalkthroughGetRequest(msg);
       case "checkout_pr_status_request":
         return this.checkoutSession.handleCheckoutPrStatusRequest(msg);
       case "pull_request_timeline_request":
@@ -5609,6 +5612,38 @@ export class Session {
       this.emit({
         type: "pimi.codebase.search.response",
         payload: { requestId, result: null, error: errorToFriendlyMessage(error) },
+      });
+    }
+  }
+
+  private async handleReviewWalkthroughGetRequest(
+    msg: Extract<SessionInboundMessage, { type: "review.walkthrough.get.request" }>,
+  ): Promise<void> {
+    const signal = this.delivery.requestSignal;
+    try {
+      const graph = await getReviewWalkthrough(
+        msg.source,
+        {
+          workspaceGitService: this.workspaceGitService,
+          logger: this.sessionLogger,
+        },
+        { refresh: msg.refresh },
+      );
+      if (signal.aborted) return;
+      this.emit({
+        type: "review.walkthrough.get.response",
+        payload: { graph, error: null, requestId: msg.requestId },
+      });
+    } catch (error) {
+      if (signal.aborted) return;
+      this.sessionLogger.warn({ err: error }, "Failed to build review walkthrough graph");
+      this.emit({
+        type: "review.walkthrough.get.response",
+        payload: {
+          graph: null,
+          error: errorToFriendlyMessage(error),
+          requestId: msg.requestId,
+        },
       });
     }
   }
