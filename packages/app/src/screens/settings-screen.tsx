@@ -357,6 +357,7 @@ function GeneralSection() {
       <View style={settingsStyles.card}>
         <WorkspaceModeRow />
         <StreamerModeRow />
+        {getDesktopHost()?.pimiVoice ? <AskPimiIconRow /> : null}
         {isNative ? null : <ShowSetupAgainRow />}
       </View>
     </SettingsSection>
@@ -426,6 +427,29 @@ function StreamerModeRow() {
         onValueChange={toggle}
         accessibilityLabel={t("settings.general.streamer.label")}
         testID="settings-streamer-mode"
+      />
+    </SettingAnchor>
+  );
+}
+
+function AskPimiIconRow() {
+  const { t } = useTranslation();
+  const { settings, updateSettings } = useAppSettings();
+  const toggle = useCallback(
+    (pimiVoiceButton: boolean) => void updateSettings({ pimiVoiceButton }),
+    [updateSettings],
+  );
+  return (
+    <SettingAnchor id="general.askPimiIcon" style={[settingsStyles.row, settingsStyles.rowBorder]}>
+      <View style={settingsStyles.rowContent}>
+        <Text style={settingsStyles.rowTitle}>{t("settings.chat.voiceButton.title")}</Text>
+        <Text style={settingsStyles.rowHint}>{t("settings.chat.voiceButton.hint")}</Text>
+      </View>
+      <Switch
+        value={settings.pimiVoiceButton}
+        onValueChange={toggle}
+        accessibilityLabel={t("settings.chat.voiceButton.title")}
+        testID="settings-general-ask-pimi-icon"
       />
     </SettingAnchor>
   );

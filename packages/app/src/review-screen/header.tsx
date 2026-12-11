@@ -46,6 +46,7 @@ import type {
   ReviewMode,
   ReviewNavigation,
   ReviewSource,
+  ReviewViewMode,
 } from "./types";
 import type { InboxItem } from "./use-inbox";
 import {
@@ -227,6 +228,8 @@ export function ReviewDetailBar({
   brandLabel,
   onRefresh,
   refreshing,
+  viewMode,
+  onViewModeChange,
 }: {
   source: ReviewSource;
   /** `owner/name #n` for a pull request, the workspace name for a worktree. */
@@ -238,6 +241,8 @@ export function ReviewDetailBar({
   brandLabel: string;
   onRefresh: () => void;
   refreshing: boolean;
+  viewMode?: ReviewViewMode;
+  onViewModeChange?: (mode: ReviewViewMode) => void;
 }) {
   const { t } = useTranslation();
   const isCompact = useIsCompactFormFactor();
@@ -254,6 +259,25 @@ export function ReviewDetailBar({
       () => toast.error(t("common.errors.unableToCopy")),
     );
   }, [t, toast, url]);
+  const viewModeOptions = useMemo<SegmentedControlOption<ReviewViewMode>[]>(
+    () => [
+      { value: "github", label: "GitHub", testID: "review-view-mode-github" },
+      { value: "walkthrough", label: "Walkthrough", testID: "review-view-mode-walkthrough" },
+    ],
+    [],
+  );
+  const viewModeSwitch =
+    viewMode && onViewModeChange ? (
+      <SegmentedControl
+        options={viewModeOptions}
+        value={viewMode}
+        onValueChange={onViewModeChange}
+        size="sm"
+        appearance="track"
+        accessibilityLabel="Review view mode"
+        testID="review-view-mode"
+      />
+    ) : null;
 
   if (isCompact) {
     return (
@@ -265,6 +289,7 @@ export function ReviewDetailBar({
           {identity}
         </Text>
         <View style={styles.spacer} />
+        {viewModeSwitch}
         {refreshing ? <ThemedSpinner size={14} uniProps={mutedMapping} /> : null}
         <DropdownMenu>
           <DropdownMenuTrigger
@@ -311,6 +336,7 @@ export function ReviewDetailBar({
           {identity}
         </Text>
       </View>
+      {viewModeSwitch}
       {url ? (
         <Button size="sm" variant="ghost" onPress={openOnForge} testID="review-open-on-forge">
           {t("reviewScreen.openOn", { brand: brandLabel })}

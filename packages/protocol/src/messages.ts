@@ -1,4 +1,5 @@
 import { ProviderHarnessUpdateSchema } from "./provider-harness-updates.js";
+import { ReviewWalkthroughGraphSchema } from "./review-walkthrough.js";
 import { AgentMessageSchema } from "./agent-message.js";
 import {
   ChatSearchIndexRequestSchema,
@@ -3593,6 +3594,29 @@ export const ForgeChangeRequestGetCheckDetailsRequestSchema = z.object({
   workflowRunId: z.number().int().positive().optional(),
 });
 
+export const ReviewWalkthroughSourceSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("change_request"),
+    forgeHost: ChangeRequestForgeHostSchema,
+    owner: ChangeRequestRepoSegmentSchema,
+    name: ChangeRequestRepoSegmentSchema,
+    number: ChangeRequestNumberSchema,
+  }),
+  z.object({
+    kind: z.literal("checkout"),
+    cwd: z.string().min(1).max(4096),
+    mode: z.enum(["uncommitted", "base", "all"]),
+    baseRef: z.string().min(1).max(512).optional(),
+  }),
+]);
+
+export const ReviewWalkthroughGetRequestSchema = z.object({
+  type: z.literal("review.walkthrough.get.request"),
+  requestId: z.string(),
+  source: ReviewWalkthroughSourceSchema,
+  refresh: z.boolean().optional(),
+});
+
 export const ForgeChangeRequestCreateCommentRequestSchema = z.object({
   type: z.literal("forge.change_request.create_comment.request"),
   ...ChangeRequestWriteFields,
@@ -4554,6 +4578,7 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   ForgeChangeRequestReplyToThreadRequestSchema,
   ForgeChangeRequestSetThreadResolvedRequestSchema,
   ForgeChangeRequestSubmitReviewRequestSchema,
+  ReviewWalkthroughGetRequestSchema,
   CheckoutPrStatusRequestSchema,
   PullRequestTimelineRequestSchema,
   CheckoutSwitchBranchRequestSchema,
@@ -7415,6 +7440,15 @@ export const ForgeChangeRequestGetFileDiffsResponseSchema = z.object({
   }),
 });
 
+export const ReviewWalkthroughGetResponseSchema = z.object({
+  type: z.literal("review.walkthrough.get.response"),
+  payload: z.object({
+    graph: ReviewWalkthroughGraphSchema.nullable(),
+    error: z.string().nullable(),
+    requestId: z.string(),
+  }),
+});
+
 const ChangeRequestTimelineItemBaseFields = {
   id: z.string(),
   author: z.string(),
@@ -8962,6 +8996,7 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   ForgeChangeRequestReplyToThreadResponseSchema,
   ForgeChangeRequestSetThreadResolvedResponseSchema,
   ForgeChangeRequestSubmitReviewResponseSchema,
+  ReviewWalkthroughGetResponseSchema,
   CheckoutPrStatusResponseSchema,
   PullRequestTimelineResponseSchema,
   CheckoutSwitchBranchResponseSchema,
@@ -9639,6 +9674,9 @@ export type ForgeChangeRequestGetTimelineRequest = z.infer<
 export type ForgeChangeRequestGetTimelineResponse = z.infer<
   typeof ForgeChangeRequestGetTimelineResponseSchema
 >;
+export type ReviewWalkthroughSource = z.infer<typeof ReviewWalkthroughSourceSchema>;
+export type ReviewWalkthroughGetRequest = z.infer<typeof ReviewWalkthroughGetRequestSchema>;
+export type ReviewWalkthroughGetResponse = z.infer<typeof ReviewWalkthroughGetResponseSchema>;
 export type ForgeChangeRequestGetCheckDetailsRequest = z.infer<
   typeof ForgeChangeRequestGetCheckDetailsRequestSchema
 >;

@@ -154,11 +154,184 @@ function parallelOffsetInfo(element, byId) {
   return map.get(element.id) ?? null;
 }
 
-/** The two ends of a connector, following the shapes it is attached to. */
-export function connectorEnds(element, byId) {
+const PORT_NORMALS = {
+  n: { x: 0, y: -1 },
+  e: { x: 1, y: 0 },
+  s: { x: 0, y: 1 },
+  w: { x: -1, y: 0 },
+};
+
+function shapePortPoint(shape, side) {
+  const cx = shape.x + shape.w / 2;
+  const cy = shape.y + shape.h / 2;
+  if (side === "n") return { x: cx, y: shape.y - ARROW_GAP };
+  if (side === "e") return { x: shape.x + shape.w + ARROW_GAP, y: cy };
+  if (side === "s") return { x: cx, y: shape.y + shape.h + ARROW_GAP };
+  return { x: shape.x - ARROW_GAP, y: cy };
+}
+
+/** Picks the N/E/S/W port side of `shape` closest to `point`. */
+export function nearestPortSide(shape, point) {
+  const cx = shape.x + shape.w / 2;
+  const cy = shape.y + shape.h / 2;
+  const hw = Math.max(shape.w / 2, 1);
+  const hh = Math.max(shape.h / 2, 1);
+  const nx = (point.x - cx) / hw;
+  const ny = (point.y - cy) / hh;
+  if (Math.abs(nx) >= Math.abs(ny)) return nx >= 0 ? "e" : "w";
+  return ny >= 0 ? "s" : "n";
+}
+
+function defaultSideToward(from, to) {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  if (Math.abs(dx) >= Math.abs(dy)) return dx >= 0 ? "e" : "w";
+  return dy >= 0 ? "s" : "n";
+}
+
+function smartEndSide(startSide, a, endShape) {
+  const cB = center(endShape);
+  const dx = cB.x - a.x;
+  const dy = cB.y - a.y;
+  if (startSide === "n" || startSide === "s") {
+    if (Math.abs(dx) > Math.abs(dy) * 0.8 && Math.abs(dx) > endShape.w * 0.45) {
+      return dx > 0 ? "w" : "e";
+    }
+    return dy >= 0 ? "n" : "s";
+  }
+  if (startSide === "e" || startSide === "w") {
+    if (Math.abs(dy) > Math.abs(dx) * 0.8 && Math.abs(dy) > endShape.h * 0.45) {
+      return dy > 0 ? "n" : "s";
+    }
+    return dx >= 0 ? "w" : "e";
+  }
+  return defaultSideToward(cB, a);
+}
+
+function freeArrivalNormal(startSide, dx, dy) {
+  if (startSide === "n" || startSide === "s") {
+    if (Math.abs(dx) > Math.abs(dy) * 0.65) return { x: dx >= 0 ? -1 : 1, y: 0 };
+    return { x: 0, y: dy >= 0 ? -1 : 1 };
+  }
+  if (startSide === "e" || startSide === "w") {
+    if (Math.abs(dy) > Math.abs(dx) * 0.65) return { x: 0, y: dy >= 0 ? -1 : 1 };
+    return { x: dx >= 0 ? -1 : 1, y: 0 };
+  }
+  return Math.abs(dx) >= Math.abs(dy)
+    ? { x: dx >= 0 ? -1 : 1, y: 0 }
+    : { x: 0, y: dy >= 0 ? -1 : 1 };
+}
+
+function freeExitNormal(endSide, dx, dy) {
+  if (endSide === "n" || endSide === "s") {
+    if (Math.abs(dx) > Math.abs(dy) * 0.65) return { x: dx >= 0 ? 1 : -1, y: 0 };
+    return { x: 0, y: dy >= 0 ? 1 : -1 };
+  }
+  if (endSide === "e" || endSide === "w") {
+    if (Math.abs(dy) > Math.abs(dx) * 0.65) return { x: 0, y: dy >= 0 ? 1 : -1 };
+    return { x: dx >= 0 ? 1 : -1, y: 0 };
+  }
+  return Math.abs(dx) >= Math.abs(dy)
+    ? { x: dx >= 0 ? 1 : -1, y: 0 }
+    : { x: 0, y: dy >= 0 ? 1 : -1 };
+}
+
+function applyParallelPortOffset(a, b, startSide, endSide, element, byId) {
+  const parallel = parallelOffsetInfo(element, byId);
+  if (!parallel) return [a, b];
+  const offset = (parallel.index - (parallel.count - 1) / 2) * PARALLEL_GAP * parallel.sign;
+  const shiftPoint = (pt, side) =>
+    side === "n" || side === "s" ? { x: pt.x + offset, y: pt.y } : { x: pt.x, y: pt.y + offset };
+  return [shiftPoint(a, startSide), shiftPoint(b, endSide)];
+}
+
+/** Evaluates a point on the cubic Bezier curve `a -> cp1 -> cp2 -> b` at parameter `t` in [0, 1]. */
+export function cubicPoint(a, cp1, cp2, b, t) {
+  const mt = 1 - t;
+  const mt2 = mt * mt;
+  const t2 = t * t;
+  return {
+    x: mt2 * mt * a.x + 3 * mt2 * t * cp1.x + 3 * mt * t2 * cp2.x + t2 * t * b.x,
+    y: mt2 * mt * a.y + 3 * mt2 * t * cp1.y + 3 * mt * t2 * cp2.y + t2 * t * b.y,
+  };
+}
+
+function sampleCubic(a, cp1, cp2, b, steps = 16) {
+  const pts = [];
+  for (let i = 0; i <= steps; i++) pts.push(cubicPoint(a, cp1, cp2, b, i / steps));
+  return pts;
+}
+
+/**
+ * Computes the smooth Obsidian-style cubic Bezier geometry `{ a, cp1, cp2, b, curved }` for a
+ * connector. Straight `line` marks stay straight; `arrow` marks sweep smoothly from port normals.
+ */
+export function connectorCurve(element, byId) {
   const points = strokePoints(element);
   const start = element.start && byId.get(element.start);
   const end = element.end && byId.get(element.end);
+
+  if (element.type === "line") {
+    const [a, b] = straightConnectorEnds(element, start, end, points, byId);
+    return { a, cp1: a, cp2: b, b, curved: false };
+  }
+
+  let startSide = element.startPort && start ? element.startPort : null;
+  let endSide = element.endPort && end ? element.endPort : null;
+
+  if (start && end) {
+    const cA = center(start);
+    const cB = center(end);
+    startSide ||= defaultSideToward(cA, cB);
+    const rawA = shapePortPoint(start, startSide);
+    endSide ||= smartEndSide(startSide, rawA, end);
+    const rawB = shapePortPoint(end, endSide);
+    const [a, b] = applyParallelPortOffset(rawA, rawB, startSide, endSide, element, byId);
+    return buildArrowCubic(a, b, PORT_NORMALS[startSide], PORT_NORMALS[endSide]);
+  }
+
+  if (start) {
+    const rawEnd = points.at(-1);
+    startSide ||= defaultSideToward(center(start), rawEnd);
+    const a = shapePortPoint(start, startSide);
+    const nB = freeArrivalNormal(startSide, rawEnd.x - a.x, rawEnd.y - a.y);
+    return buildArrowCubic(a, rawEnd, PORT_NORMALS[startSide], nB);
+  }
+
+  if (end) {
+    const rawStart = points[0];
+    endSide ||= defaultSideToward(center(end), rawStart);
+    const b = shapePortPoint(end, endSide);
+    const nA = freeExitNormal(endSide, b.x - rawStart.x, b.y - rawStart.y);
+    return buildArrowCubic(rawStart, b, nA, PORT_NORMALS[endSide]);
+  }
+
+  const a = points[0];
+  const b = points.at(-1);
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  if (Math.abs(dx) < 16 || Math.abs(dy) < 16) {
+    return { a, cp1: a, cp2: b, b, curved: false };
+  }
+  const nA = freeExitNormal(null, dx, dy);
+  const nB = freeArrivalNormal(null, dx, dy);
+  return buildArrowCubic(a, b, nA, nB);
+}
+
+function buildArrowCubic(a, b, nA, nB) {
+  const dist = Math.hypot(b.x - a.x, b.y - a.y);
+  if (dist < 10) return { a, cp1: a, cp2: b, b, curved: false };
+  const handle = Math.min(Math.max(dist * 0.42, Math.min(dist * 0.55, 46)), 165);
+  return {
+    a,
+    cp1: { x: a.x + nA.x * handle, y: a.y + nA.y * handle },
+    cp2: { x: b.x + nB.x * handle, y: b.y + nB.y * handle },
+    b,
+    curved: true,
+  };
+}
+
+function straightConnectorEnds(element, start, end, points, byId) {
   if (start && end) {
     const cA = center(start);
     const cB = center(end);
@@ -171,18 +344,11 @@ export function connectorEnds(element, byId) {
     const bareB = rayExitT(end, cA);
     let tA = bareA + gapT;
     let tB = bareB + gapT;
-    // Prevent overlapping or tightly adjacent shapes from crossing ends and flipping arrowheads.
     if (tA + tB >= 0.96) {
       if (bareA + bareB < 0.96) {
         const slack = (0.96 - bareA - bareB) / 2;
         tA = bareA + slack;
         tB = bareB + slack;
-      } else if (bareA < 0.95 && bareB >= 0.95) {
-        tA = Math.min(bareA + gapT, 0.72);
-        tB = Math.max(0.05, 0.92 - tA);
-      } else if (bareB < 0.95 && bareA >= 0.95) {
-        tB = Math.min(bareB + gapT, 0.72);
-        tA = Math.max(0.05, 0.92 - tB);
       } else {
         tA = 0.25;
         tB = 0.25;
@@ -207,6 +373,25 @@ export function connectorEnds(element, byId) {
   return [a, b];
 }
 
+/** The two ends of a connector, following the shapes it is attached to. */
+export function connectorEnds(element, byId) {
+  const { a, b } = connectorCurve(element, byId);
+  return [a, b];
+}
+
+function connectorStrokePoints(element, byId) {
+  const curve = connectorCurve(element, byId);
+  return curve.curved
+    ? sampleCubic(curve.a, curve.cp1, curve.cp2, curve.b, 16)
+    : [curve.a, curve.b];
+}
+
+function connectorCurvePath(curve) {
+  const { a, cp1, cp2, b, curved } = curve;
+  if (!curved) return `M${round(a.x)} ${round(a.y)}L${round(b.x)} ${round(b.y)}`;
+  return `M${round(a.x)} ${round(a.y)}C${round(cp1.x)} ${round(cp1.y)} ${round(cp2.x)} ${round(cp2.y)} ${round(b.x)} ${round(b.y)}`;
+}
+
 /** Handle positions and coupling status for a connector (`arrow` or `line`). */
 export function connectorHandles(element, byId) {
   const [start, end] = connectorEnds(element, byId);
@@ -221,7 +406,8 @@ export function connectorHandles(element, byId) {
 /** The box an element covers, connectors at their attached position. */
 export function bounds(element, byId) {
   if (element.type === "pen" || STROKES.has(element.type)) {
-    const points = element.type === "pen" ? strokePoints(element) : connectorEnds(element, byId);
+    const points =
+      element.type === "pen" ? strokePoints(element) : connectorStrokePoints(element, byId);
     const xs = points.map((point) => point.x);
     const ys = points.map((point) => point.y);
     const x = Math.min(...xs);
@@ -280,13 +466,24 @@ export function pathData(element, byId) {
     const last = points.at(-1);
     return `${d}L${round(last.x)} ${round(last.y)}`;
   }
-  const [a, b] = connectorEnds(element, byId);
-  let d = `M${round(a.x)} ${round(a.y)}L${round(b.x)} ${round(b.y)}`;
+  const curve = connectorCurve(element, byId);
+  let d = connectorCurvePath(curve);
+  const { a, cp1, cp2, b, curved } = curve;
   if (element.type === "arrow" && Math.hypot(b.x - a.x, b.y - a.y) > 2) {
-    const angle = Math.atan2(b.y - a.y, b.x - a.x);
+    let tx = curved ? b.x - cp2.x : b.x - a.x;
+    let ty = curved ? b.y - cp2.y : b.y - a.y;
+    if (Math.hypot(tx, ty) < 0.01) {
+      tx = b.x - cp1.x;
+      ty = b.y - cp1.y;
+    }
+    if (Math.hypot(tx, ty) < 0.01) {
+      tx = b.x - a.x;
+      ty = b.y - a.y;
+    }
+    const angle = Math.atan2(ty, tx);
     const wing = (side) => ({
-      x: b.x - HEAD * Math.cos(angle + side * 0.5),
-      y: b.y - HEAD * Math.sin(angle + side * 0.5),
+      x: b.x - HEAD * Math.cos(angle + side * 0.48),
+      y: b.y - HEAD * Math.sin(angle + side * 0.48),
     });
     const left = wing(1);
     const right = wing(-1);
@@ -301,12 +498,15 @@ function textLayout(element, byId) {
     return { lines: element.text.split("\n"), x: element.x, y: element.y, align: "start" };
   }
   if (STROKES.has(element.type)) {
-    const [a, b] = connectorEnds(element, byId);
+    const curve = connectorCurve(element, byId);
+    const mid = curve.curved
+      ? cubicPoint(curve.a, curve.cp1, curve.cp2, curve.b, 0.5)
+      : { x: (curve.a.x + curve.b.x) / 2, y: (curve.a.y + curve.b.y) / 2 };
     const lines = element.text.split("\n");
     return {
       lines,
-      x: (a.x + b.x) / 2,
-      y: (a.y + b.y) / 2 - (lines.length * LINE_HEIGHT) / 2,
+      x: mid.x,
+      y: mid.y - (lines.length * LINE_HEIGHT) / 2,
       align: "middle",
     };
   }
@@ -425,10 +625,16 @@ export function elementNode(element, byId) {
     );
     const iconDef = element.icon ? SPACES_ICON_BY_ID.get(element.icon) : null;
     if (iconDef) {
+      const titleNode = svgNode("title", {});
+      titleNode.textContent = iconDef.name;
+      group.append(titleNode);
       const hasLabel = Boolean(element.text?.trim());
       const glyphSize = Math.max(
         22,
-        Math.min(element.w * 0.44, hasLabel ? element.h * 0.44 : element.h * 0.6),
+        Math.min(
+          hasLabel ? element.w * 0.44 : element.w * 0.56,
+          hasLabel ? element.h * 0.44 : element.h * 0.56,
+        ),
       );
       const gx = element.x + (element.w - glyphSize) / 2;
       const gy = hasLabel
@@ -439,10 +645,10 @@ export function elementNode(element, byId) {
       });
       appendIconPrimitives(inner, iconDef);
       group.append(inner);
-      if (iconDef.badge && element.w >= 96 && element.h >= 72) {
+      if (iconDef.badge && element.w >= 64 && element.h >= 64) {
         const badge = svgNode("text", {
-          x: round(element.x + element.w - 8),
-          y: round(element.y + 7),
+          x: round(element.x + element.w - 7),
+          y: round(element.y + 6),
           "text-anchor": "end",
           class: "draw-icon-badge",
         });
@@ -560,12 +766,10 @@ function endpointHandleNode(point, bound, which) {
 function singleSelectionNodes(chosen, byId) {
   if (chosen.type === "arrow" || chosen.type === "line") {
     const handles = connectorHandles(chosen, byId);
+    const curve = connectorCurve(chosen, byId);
     return [
-      svgNode("line", {
-        x1: round(handles.start.x),
-        y1: round(handles.start.y),
-        x2: round(handles.end.x),
-        y2: round(handles.end.y),
+      svgNode("path", {
+        d: connectorCurvePath(curve),
         class: "draw-selection-connector",
       }),
       endpointHandleNode(handles.start, handles.startBound, "start"),
@@ -746,16 +950,20 @@ export function segmentIntersectsRect(a, b, rect) {
 /** True when `element`'s actual rendered geometry intersects `rect` (for accurate marquee selection). */
 export function elementIntersectsRect(element, byId, rect) {
   if (element.type === "pen" || element.type === "arrow" || element.type === "line") {
-    const pts = element.type === "pen" ? strokePoints(element) : connectorEnds(element, byId);
+    const pts =
+      element.type === "pen" ? strokePoints(element) : connectorStrokePoints(element, byId);
     for (let i = 1; i < pts.length; i++) {
       if (segmentIntersectsRect(pts[i - 1], pts[i], rect)) return true;
     }
     if (element.text?.trim() && (element.type === "arrow" || element.type === "line")) {
-      const [a, b] = pts;
+      const curve = connectorCurve(element, byId);
+      const mid = curve.curved
+        ? cubicPoint(curve.a, curve.cp1, curve.cp2, curve.b, 0.5)
+        : { x: (curve.a.x + curve.b.x) / 2, y: (curve.a.y + curve.b.y) / 2 };
       const tbox = textBox(element.text);
       const lbox = {
-        x: (a.x + b.x) / 2 - tbox.w / 2,
-        y: (a.y + b.y) / 2 - tbox.h / 2,
+        x: mid.x - tbox.w / 2,
+        y: mid.y - tbox.h / 2,
         w: tbox.w,
         h: tbox.h,
       };
@@ -778,16 +986,20 @@ export function elementIntersectsRect(element, byId, rect) {
 }
 
 function hitStrokeElement(element, byId, point, slack) {
-  const points = element.type === "pen" ? strokePoints(element) : connectorEnds(element, byId);
+  const points =
+    element.type === "pen" ? strokePoints(element) : connectorStrokePoints(element, byId);
   for (let at = 1; at < points.length; at++) {
     if (segmentDistance(point, points[at - 1], points[at]) <= slack) return true;
   }
   if (element.text?.trim() && (element.type === "arrow" || element.type === "line")) {
-    const [a, b] = points;
+    const curve = connectorCurve(element, byId);
+    const mid = curve.curved
+      ? cubicPoint(curve.a, curve.cp1, curve.cp2, curve.b, 0.5)
+      : { x: (curve.a.x + curve.b.x) / 2, y: (curve.a.y + curve.b.y) / 2 };
     const tbox = textBox(element.text);
     if (
-      Math.abs(point.x - (a.x + b.x) / 2) <= tbox.w / 2 + slack &&
-      Math.abs(point.y - (a.y + b.y) / 2) <= tbox.h / 2 + slack
+      Math.abs(point.x - mid.x) <= tbox.w / 2 + slack &&
+      Math.abs(point.y - mid.y) <= tbox.h / 2 + slack
     ) {
       return true;
     }
@@ -922,7 +1134,10 @@ function paintIconOnCanvas(context, element, color) {
   const hasLabel = Boolean(element.text?.trim());
   const glyphSize = Math.max(
     22,
-    Math.min(element.w * 0.44, hasLabel ? element.h * 0.44 : element.h * 0.6),
+    Math.min(
+      hasLabel ? element.w * 0.44 : element.w * 0.56,
+      hasLabel ? element.h * 0.44 : element.h * 0.56,
+    ),
   );
   const gx = element.x + (element.w - glyphSize) / 2;
   const gy = hasLabel

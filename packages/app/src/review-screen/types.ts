@@ -57,6 +57,9 @@ export function defaultReviewTab(source: ReviewSource): ReviewDetailTab {
 /** Home source: pull requests (the inbox) or local worktrees. */
 export type ReviewMode = "pull_requests" | "worktrees";
 
+/** Detail visualization mode: classic GitHub-style diff or AST/dataflow Walkthrough graph. */
+export type ReviewViewMode = "github" | "walkthrough";
+
 /**
  * One entry of the screen's own back/forward history. The shell owns the stack; slots use the
  * `ReviewNavigation` it hands them and never touch history themselves.

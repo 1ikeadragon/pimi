@@ -9,6 +9,7 @@ import {
   SettingsDetailRow,
   SettingsRow,
   SettingsSection,
+  SettingsSwitch,
 } from "@/components/settings";
 import { Alert } from "@/components/ui/alert";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
@@ -16,6 +17,7 @@ import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/contexts/toast-api-context";
 import { getDesktopHost } from "@/desktop/host";
 import { useDaemonConfig } from "@/hooks/use-daemon-config";
+import { useAppSettings } from "@/hooks/use-settings";
 import { useHostRuntimeIsConnected } from "@/runtime/host-runtime";
 import { InstalledVoiceModels } from "./installed-voice-models";
 import { AskPimiHistory } from "./ask-pimi-history";
@@ -42,10 +44,35 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+function AskPimiIconSection() {
+  const { t } = useTranslation();
+  const { settings, updateSettings } = useAppSettings();
+  const toggle = useCallback(
+    (pimiVoiceButton: boolean) => void updateSettings({ pimiVoiceButton }),
+    [updateSettings],
+  );
+  return (
+    <SettingsSection title="Ask Pimi" testID="voice-ask-pimi">
+      <SettingsCard>
+        <SettingsSwitch
+          settingId="voice.askPimiIcon"
+          label={t("settings.chat.voiceButton.title")}
+          hint={t("settings.chat.voiceButton.hint")}
+          value={settings.pimiVoiceButton}
+          onValueChange={toggle}
+          testID="settings-voice-ask-pimi-icon"
+        />
+      </SettingsCard>
+    </SettingsSection>
+  );
+}
+
 export function HostVoicePage({ serverId }: { serverId: string }) {
+  const hasAskPimi = Boolean(getDesktopHost()?.pimiVoice);
   return (
     <View testID="voice-settings">
-      {getDesktopHost()?.pimiVoice ? <AskPimiHistory /> : null}
+      {hasAskPimi ? <AskPimiIconSection /> : null}
+      {hasAskPimi ? <AskPimiHistory /> : null}
       <HostVoiceControls serverId={serverId} />
     </View>
   );
