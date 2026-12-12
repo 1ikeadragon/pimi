@@ -13,8 +13,14 @@ const NO_REPLACEMENTS: ReadingRowReplacements = new Map();
 
 // Content coordinates survive user scrolling. Layout commits replace the geometry;
 // scroll events reuse it, without another DOM measurement pass.
+//
+// The anchor stores the row's viewport offset (`row.top - scrollTop`) rather than its
+// content `top`, so `project` computes `Math.max(0, row.top - viewportOffset)` directly.
+// This is invariant to Chromium synchronously clamping `scrollTop` when content shrinks
+// above the viewport (preventing double-subtraction upward jumps) and to external
+// `scrollTop` resets.
 export function createReadingAnchor() {
-  let anchor: { id: string; top: number } | null = null;
+  let anchor: { id: string; viewportOffset: number } | null = null;
   let geometry: readonly RowGeometry[] = [];
   let viewportHeight = 0;
   const readingRow = (scrollTop: number) =>
@@ -32,7 +38,10 @@ export function createReadingAnchor() {
     scrollTop: number,
     row: Pick<RowGeometry, "id" | "top"> | undefined,
     replacements = NO_REPLACEMENTS,
-  ) => scrollTop + (anchor && row && row.id === getRowId(replacements) ? row.top - anchor.top : 0);
+  ) =>
+    anchor && row && row.id === getRowId(replacements)
+      ? Math.max(0, row.top - anchor.viewportOffset)
+      : scrollTop;
   return {
     getRowId,
     getReadingRowId: (scrollTop: number) =>
@@ -51,14 +60,21 @@ export function createReadingAnchor() {
     reset() {
       anchor = null;
     },
-    // A disclosure names the row that owns its trigger. That row keeps its top
+    // A disclosure names the row that owns its trigger. That row keeps its screen offset
     // through the toggle, even when another row sits under the reading line.
-    pin(row: Pick<RowGeometry, "id" | "top">) {
-      anchor = { id: row.id, top: row.top };
+    pin(row: Pick<RowGeometry, "id" | "top">, scrollTop: number) {
+      anchor = { id: row.id, viewportOffset: row.top - scrollTop };
     },
-    scroll(scrollTop: number) {
+    scroll(scrollTop: number, freshRows?: readonly RowGeometry[], freshViewport?: number) {
+      if (freshRows) geometry = freshRows;
+      if (freshViewport !== undefined) viewportHeight = freshViewport;
       const next = anchorRow(scrollTop);
-      anchor = next ? { id: next.id, top: next.top } : null;
+      anchor = next ? { id: next.id, viewportOffset: next.top - scrollTop } : null;
+    },
+    syncViewport(actualScrollTop: number) {
+      if (!anchor) return;
+      const row = geometry.find((candidate) => candidate.id === anchor!.id);
+      if (row) anchor = { id: row.id, viewportOffset: row.top - actualScrollTop };
     },
     reconcile(
       scrollTop: number,
@@ -80,7 +96,7 @@ export function createReadingAnchor() {
       // A prepend can expose the bottom of an estimated row above the reader.
       // Do not transfer ownership to it until the user moves the reading position.
       const next = previous ?? anchorRow(correctedTop);
-      anchor = next ? { id: next.id, top: next.top } : null;
+      anchor = next ? { id: next.id, viewportOffset: next.top - correctedTop } : null;
       return correctedTop;
     },
   };

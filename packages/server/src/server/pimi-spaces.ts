@@ -34,8 +34,11 @@ export const SpaceTag = z
   .max(40)
   .transform((value) => value.toLowerCase());
 
-export const SpaceHighlightColor = z.enum(["yellow", "rose", "mint", "sky"]);
+export const SpaceHighlightColor = z.enum(["yellow", "mint", "sky", "rose", "purple"]);
 export type SpaceHighlightColor = z.infer<typeof SpaceHighlightColor>;
+
+export const SpaceHighlightStyle = z.enum(["highlight", "underline"]);
+export type SpaceHighlightStyle = z.infer<typeof SpaceHighlightStyle>;
 
 export const SpaceHighlightRect = z.strictObject({
   x: z.number().finite().min(0).max(1),
@@ -48,8 +51,9 @@ export const SpaceHighlight = z.strictObject({
   id: z.string().trim().min(1).max(64),
   quote: z.string().trim().min(1).max(2000),
   color: SpaceHighlightColor,
+  style: SpaceHighlightStyle.optional(),
   pageNumber: z.number().int().min(1).max(10000).optional(),
-  note: z.string().max(2000).optional(),
+  note: z.string().max(4000).optional(),
   rects: z.array(SpaceHighlightRect).max(80).optional(),
   createdAt: z.string().max(64).optional(),
 });
@@ -60,7 +64,7 @@ export const SpaceCardMeta = z.strictObject({
   tags: z.array(SpaceTag).max(20).optional(),
   readingStatus: SpaceReadingStatus.optional(),
   note: z.string().max(65536).optional(),
-  highlights: z.array(SpaceHighlight).max(200).optional(),
+  highlights: z.array(SpaceHighlight).max(500).optional(),
 });
 export type SpaceCardMeta = z.infer<typeof SpaceCardMeta>;
 
@@ -191,7 +195,7 @@ function cleanMeta(meta: SpaceCardMeta): SpaceCardMeta | undefined {
   if (meta.readingStatus) next.readingStatus = meta.readingStatus;
   if (meta.note && meta.note.trim().length > 0) next.note = meta.note.slice(0, 65536);
   if (meta.highlights && meta.highlights.length > 0) {
-    next.highlights = meta.highlights.slice(0, 200);
+    next.highlights = meta.highlights.slice(0, 500);
   }
   return isEmptyMeta(next) ? undefined : next;
 }

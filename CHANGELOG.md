@@ -2,6 +2,19 @@
 
 [Upstream release history and contributor credits](https://github.com/1ikeadragon/pimi/blob/9eb9f9e9fe879845e4c398b066ef03a60ecc74d9/CHANGELOG.md#0153---2026-11-06)
 
+## 0.18.3 - 2026-12-12
+
+- Upgrade **PDF Highlighting & Note-Taking** in Pimi Spaces to an Apple Books-grade experience:
+  - Fix PDF.js v6 `TextLayer` sub-pixel alignment (`setLayerDimensions` + `--total-scale-factor` + exact canvas metrics) and normalize multi-span selection rectangles into smooth continuous highlighter ribbons.
+  - Add 5 Apple Books highlight colors (**Yellow**, **Green**, **Blue**, **Pink**, **Purple**) plus **Underline (`U`)** and quick keyboard shortcuts (`1`–`5`, `U`, `N`), synced across both `Original` PDF and `Reader` modes.
+  - Add an anchored frosted-glass **Inline Note Card** directly on any highlighted passage (open by clicking an existing highlight or color-matched **Margin Sticky-Note Pin** in the PDF right margin, with `⌘+Enter` save, `Esc` dismiss, and exact-coordinate jump + pulse ring).
+  - Upgrade the **Notes** drawer into a filterable **Notebook** (`All`, `Notes`, 5 color filter dots, full-text search, inline click-to-edit notes on every card, one-click `Export MD`, plus Paper Scratchpad) and include attached notes in **Ask Agent** prompts.
+- Fix **macOS chat thread scroll-up jump bug** where a small upward trackpad swipe jumped far up the thread:
+  - Switch `createReadingAnchor()` to store viewport-relative `viewportOffset` (`row.top - scrollTop`) and project `Math.max(0, row.top - viewportOffset)` directly so Chromium clamping `scrollTop` on content shrink never triggers double-subtraction upward jumps; sync `viewportOffset` after clamped programmatic writes.
+  - Pass `initialOffset` to TanStack `useVirtualizer` so crossing the 100-item virtualization threshold never resets `scrollTop` to `0`.
+  - Gate `useResidentWindowFollow` oldest-end trims and `collapseToRecent()` on strict `followOutput` (`onFollowingEndChange`) rather than the 64px `nearBottom` UI threshold so a small upward scroll never tears down rows above a detached reader.
+  - Synchronously disable native CSS `overflow-anchor` on user detach, refresh live DOM row geometry when detaching from live streaming output, and align `measuredRowHeights` to integer `offsetHeight` on Retina displays.
+
 ## 0.18.2 - 2026-12-11
 
 - Add **PR Review Walkthrough Mode** alongside the default GitHub view (`GitHub | Walkthrough` switcher for both Pull Requests and local Worktrees):

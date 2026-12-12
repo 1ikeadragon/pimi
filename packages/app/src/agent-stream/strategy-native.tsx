@@ -126,6 +126,7 @@ function NativeStreamViewport(props: StreamRenderInput & { strategy: StreamStrat
     routeBottomAnchorRequest,
     isAuthoritativeHistoryReady,
     onNearBottomChange,
+    onFollowingEndChange,
     onNearHistoryStart,
     isLoadingOlderHistory,
     hasOlderHistory,
@@ -287,8 +288,9 @@ function NativeStreamViewport(props: StreamRenderInput & { strategy: StreamStrat
       scrollOffsetYRef.current = endOffsetY;
       streamViewportMetricsRef.current = { ...metrics, offsetY: endOffsetY };
       onNearBottomChange(true);
+      onFollowingEndChange?.(true);
     },
-    [onNearBottomChange],
+    [onFollowingEndChange, onNearBottomChange],
   );
 
   const bottomAnchorController = useBottomAnchorController({
@@ -422,7 +424,7 @@ function NativeStreamViewport(props: StreamRenderInput & { strategy: StreamStrat
   // button from flashing.
   const publishNearBottom = useStableEvent(() => {
     const metrics = streamViewportMetricsRef.current;
-    onNearBottomChange(
+    const isNear =
       bottomAnchorController.mode === "detached"
         ? distanceFromEnd(metrics) <= AT_END_OFFSET_PX
         : isNearBottomForStreamRenderStrategy({
@@ -431,8 +433,9 @@ function NativeStreamViewport(props: StreamRenderInput & { strategy: StreamStrat
             threshold: 32,
             contentHeight: metrics.contentHeight,
             viewportHeight: metrics.viewportHeight,
-          }),
-    );
+          });
+    onNearBottomChange(isNear);
+    onFollowingEndChange?.(isNear);
   });
 
   // Following starts and stops without a scroll, for example when a disclosure hold begins short of

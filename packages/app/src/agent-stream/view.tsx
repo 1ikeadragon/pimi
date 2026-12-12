@@ -474,6 +474,7 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
       [isMobile],
     );
     const nearBottom = useNearBottom(agentId);
+    const followingEnd = useNearBottom(agentId);
     const [expandedInlineToolCallIds, setExpandedInlineToolCallIds] = useState<Set<string>>(
       new Set(),
     );
@@ -787,11 +788,13 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
     // Child transcripts bring their own pagination and are not session-store timelines.
     useResidentWindowFollow({
       // A retained hidden view reports a collapsed viewport as being at the bottom, so only the
-      // active view drives window maintenance.
+      // active view drives window maintenance. On web, followOutput (not the 64px near-bottom
+      // button threshold) gates oldest-end trims and history-window collapse so a small upward
+      // scroll never tears down rows above a detached reader.
       enabled: historyPagination === undefined && isActive,
       serverId: resolvedServerId,
       agentId,
-      nearBottom,
+      nearBottom: followingEnd,
       collapseHistoryWindow: collapseToRecent,
       onForwardLoadError: handleTimelineHistoryLoadError,
     });
@@ -1621,6 +1624,7 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
                     routeBottomAnchorRequest,
                     isAuthoritativeHistoryReady,
                     onNearBottomChange: nearBottom.set,
+                    onFollowingEndChange: followingEnd.set,
                     onReadingPositionChange: handleReadingPositionChange,
                     onNewestVisibleRowChange: handleNewestVisibleRowChange,
                     onNearHistoryStart: loadOlder,
