@@ -122,6 +122,7 @@ export const RepositoryRow = memo(function RepositoryRow({
           <Text style={styles.name} numberOfLines={1} ellipsizeMode="middle">
             {repository.name}
           </Text>
+          {repository.isWorktree ? <Text style={styles.worktreeBadge}>WT</Text> : null}
           <Text style={styles.branch} numberOfLines={1} ellipsizeMode="middle">
             {`${branchLabel}${sync}`}
           </Text>
@@ -178,6 +179,19 @@ const styles = StyleSheet.create((theme: Theme) => ({
     gap: WORKSPACE_TREE_ICON_LABEL_GAP,
     flex: 1,
     minWidth: 0,
+  },
+  worktreeBadge: {
+    fontSize: 9,
+    lineHeight: 12,
+    fontWeight: theme.fontWeight.semibold,
+    color: theme.colors.foregroundMuted,
+    backgroundColor: theme.colors.surface2,
+    paddingHorizontal: 4,
+    paddingVertical: 1,
+    borderRadius: 3,
+    overflow: "hidden",
+    flexShrink: 0,
+    userSelect: "none",
   },
   name: {
     fontSize: theme.fontSize.base,

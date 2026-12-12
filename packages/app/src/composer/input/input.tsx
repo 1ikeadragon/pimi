@@ -1,4 +1,5 @@
 import { useKeyboardFocusSurface } from "@/keyboard";
+import { useIdeChatDensity } from "@/panels/ide-chat-density";
 import type { SendShortcut } from "@/hooks/use-settings";
 import {
   useComposerEditingSession,
@@ -2030,15 +2031,17 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
       void handleStopRealtimeVoice();
     }, [handleStopRealtimeVoice]);
 
+    const isIdeChat = useIdeChatDensity();
     const inputWrapperCombinedStyle = useMemo(
       () => [
         styles.inputWrapper,
+        isIdeChat && styles.inputWrapperIde,
         isInputFocused && !readOnly && styles.inputWrapperFocused,
         readOnly && styles.inputWrapperReadOnly,
         inputWrapperStyle,
         { opacity: surfacePresentation.input.opacity },
       ],
-      [inputWrapperStyle, isInputFocused, readOnly, surfacePresentation.input.opacity],
+      [inputWrapperStyle, isIdeChat, isInputFocused, readOnly, surfacePresentation.input.opacity],
     );
     // `withUnistyles` maps this component's `style` into a `.hash > *` child
     // rule, which ties on specificity with react-native-web's own
@@ -2479,6 +2482,14 @@ const styles = StyleSheet.create((theme: Theme) => ({
           transitionTimingFunction: "cubic-bezier(0.23, 1, 0.32, 1)",
         }
       : {}),
+  },
+  inputWrapperIde: {
+    gap: theme.spacing[1.5],
+    borderRadius: theme.borderRadius.lg,
+    paddingTop: 10,
+    paddingBottom: 8,
+    paddingHorizontal: 10,
+    ...theme.shadow.sm,
   },
   // The composer is focused whenever a chat is open, so focus is quiet: a firmer edge and a faint
   // halo, composed with the theme's own lift so dark keeps its shadow. Green and pink stay on send.

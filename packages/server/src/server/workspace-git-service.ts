@@ -1400,7 +1400,14 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
     if (!this.isActiveObservedWorkspaceTarget(target)) {
       return;
     }
-    const watchCwd = facts.isGit ? facts.worktreeRoot : target.cwd;
+    if (!facts.isGit || !facts.absoluteGitDir) {
+      // Plain folders (including multi-worktree parent directories such as `~/work`) are observed
+      // per discovered repository by NestedChangesService; never launch an unignored recursive
+      // 250k-entry tree scan across the whole parent directory.
+      target.observationSetupComplete = true;
+      return;
+    }
+    const watchCwd = facts.worktreeRoot;
     const workingTreeTargetPromise = this.ensureWorkingTreeWatchTarget(watchCwd);
     const workingTreeTarget = await workingTreeTargetPromise;
     if (!this.isActiveObservedWorkspaceTarget(target)) {
@@ -1415,10 +1422,6 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
     }
     workingTreeTarget.workspaceKeys.add(target.cwd);
 
-    if (!facts.isGit || !facts.absoluteGitDir) {
-      target.observationSetupComplete = true;
-      return;
-    }
     await this.promoteWorkingTreeWatchTarget(workingTreeTarget, facts.worktreeRoot);
     const gitDir = facts.absoluteGitDir;
     const gitDirPaths = target.gitDirPaths?.matches(gitDir)

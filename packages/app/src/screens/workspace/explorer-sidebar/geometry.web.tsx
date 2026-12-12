@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { View, StyleSheet } from "react-native";
 import { inlineUnistylesStyle } from "@/styles/unistyles-inline-style";
 import { ResizeHandle } from "@/components/resize-handle";
@@ -15,6 +15,14 @@ export function useExplorerGeometry({
   side,
 }: ExplorerGeometryInput): ExplorerGeometry {
   const [previewWidth, setPreviewWidth] = useState<number | null>(null);
+  const pendingPreviewRef = useRef<number | null>(null);
+  const rafRef = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    },
+    [],
+  );
   const requestedWidth = previewWidth ?? width;
   const left = side === "left";
   const widthIndex = left ? 0 : 1;
@@ -22,17 +30,31 @@ export function useExplorerGeometry({
   const sizes = left ? dockSizes.toReversed() : dockSizes;
   const preview = useCallback(
     (_id: string, next: number[]) => {
-      setPreviewWidth(
+      const resolved = Math.round(
         resolveExplorerSidebarWidth({
           requestedWidth: next[widthIndex] * containerWidth,
           containerWidth,
         }),
       );
+      pendingPreviewRef.current = resolved;
+      if (rafRef.current !== null) return;
+      rafRef.current = requestAnimationFrame(() => {
+        rafRef.current = null;
+        const target = pendingPreviewRef.current;
+        if (target !== null) {
+          setPreviewWidth((prev) => (prev === target ? prev : target));
+        }
+      });
     },
     [containerWidth, widthIndex],
   );
   const commit = useCallback(
     (_id: string, next: number[]) => {
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+      pendingPreviewRef.current = null;
       setPreviewWidth(null);
       onResize(
         resolveExplorerSidebarWidth({

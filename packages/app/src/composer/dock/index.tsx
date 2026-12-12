@@ -13,6 +13,8 @@ import { HEADER_INNER_HEIGHT } from "@/constants/layout";
 interface ComposerDockProps {
   children: [ReactNode, ReactNode, ReactNode?];
   centered?: boolean;
+  /** Tighter spacing when hosted inside the narrow IDE Chat side panel. */
+  ideDensity?: boolean;
   /** See the native dock: the same mounted composer fills the visible surface. */
   fullscreen?: boolean;
 }
@@ -20,6 +22,7 @@ interface ComposerDockProps {
 export function ComposerDock({
   children: [content, composer, overlay],
   centered = false,
+  ideDensity = false,
   fullscreen = false,
 }: ComposerDockProps) {
   const compact = useIsCompactFormFactor();
@@ -32,7 +35,11 @@ export function ComposerDock({
   );
   const measureViewport = useCallback((event: import("react-native").LayoutChangeEvent) => {
     const { width, height } = event.nativeEvent.layout;
-    if (height > 0) setSurfaceSize({ width, height });
+    if (height > 0) {
+      setSurfaceSize((prev) =>
+        prev && prev.width === width && prev.height === height ? prev : { width, height },
+      );
+    }
   }, []);
   if (centered) {
     return (
@@ -60,10 +67,18 @@ export function ComposerDock({
       <View style={styles.content}>{content}</View>
       <View
         style={
-          fullscreen ? [styles.fullscreenComposer, fullscreenFrame] : [styles.composer, constraint]
+          fullscreen
+            ? [styles.fullscreenComposer, fullscreenFrame]
+            : [styles.composer, ideDensity && styles.composerIde, constraint]
         }
       >
-        {fullscreen ? null : <View pointerEvents="none" style={styles.fade} dataSet={DOCK_FADE} />}
+        {fullscreen ? null : (
+          <View
+            pointerEvents="none"
+            style={[styles.fade, ideDensity && styles.fadeIde]}
+            dataSet={DOCK_FADE}
+          />
+        )}
         {composer}
       </View>
       {overlay}
@@ -80,6 +95,7 @@ const styles = StyleSheet.create((theme) => ({
   surface: { flex: 1, overflow: "hidden" },
   content: { flex: 1, justifyContent: "flex-end" },
   composer: { width: "100%", flexShrink: 1, paddingBottom: theme.spacing[4] },
+  composerIde: { paddingBottom: theme.spacing[2] },
   // Text does not end on a hard edge above the composer.
   fade: {
     position: "absolute",
@@ -89,7 +105,16 @@ const styles = StyleSheet.create((theme) => ({
     height: 28,
     ...(isWeb
       ? ({
-          backgroundImage: `linear-gradient(to bottom, transparent, ${theme.colors.surfaceWorkspace})`,
+          backgroundImage: `linear-gradient(to bottom, transparent, ${theme.colors.surfaceWindow})`,
+        } as object)
+      : {}),
+  },
+  fadeIde: {
+    top: -20,
+    height: 20,
+    ...(isWeb
+      ? ({
+          backgroundImage: `linear-gradient(to bottom, transparent, ${theme.colors.surfaceChrome})`,
         } as object)
       : {}),
   },

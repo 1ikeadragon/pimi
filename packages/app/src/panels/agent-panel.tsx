@@ -27,6 +27,7 @@ import { ArchivedAgentCallout } from "@/components/archived-agent-callout";
 import { VaultRequestSlot } from "@/components/vault/vault-request-slot";
 import { useProviderIcon } from "@/components/provider-icons";
 import { ComposerDock } from "@/composer/dock";
+import { useIdeChatDensity } from "@/panels/ide-chat-density";
 import { FileDropZone } from "@/components/file-drop/file-drop-zone";
 import { useRetainedPanelActive } from "@/components/retained-panel";
 import { RetainedChatContent } from "./retained-chat-content";
@@ -1307,6 +1308,8 @@ const ChatAgentReadyContent = memo(function ChatAgentReadyContent({
     [setDraftAttachments],
   );
 
+  const isIdeChat = useIdeChatDensity();
+  const rootStyle = useMemo(() => [styles.root, isIdeChat && styles.ideSurface], [isIdeChat]);
   const content = (
     <RewindComposerRestoreProvider
       textSource={agentInputDraft.textSource}
@@ -1315,7 +1318,7 @@ const ChatAgentReadyContent = memo(function ChatAgentReadyContent({
       restoreImages={restoreRewoundImages}
       onRewindComplete={handleRewindComplete}
     >
-      <View style={styles.root}>
+      <View style={rootStyle}>
         {dock}
 
         {isArchivingCurrentAgent ? (
@@ -1371,9 +1374,16 @@ function ChatSurface({
   disabled: boolean;
   fullscreen: boolean;
 }) {
+  const isIdeChat = useIdeChatDensity();
+  const containerStyle = useMemo(
+    () => [styles.container, isIdeChat && styles.ideSurface],
+    [isIdeChat],
+  );
   return (
-    <FileDropZone style={styles.container} disabled={disabled}>
-      <ComposerDock fullscreen={fullscreen}>{children}</ComposerDock>
+    <FileDropZone style={containerStyle} disabled={disabled}>
+      <ComposerDock fullscreen={fullscreen} ideDensity={isIdeChat}>
+        {children}
+      </ComposerDock>
     </FileDropZone>
   );
 }
@@ -1915,6 +1925,9 @@ const styles = StyleSheet.create((theme) => ({
   container: {
     flex: 1,
     backgroundColor: theme.colors.surfaceWindow,
+  },
+  ideSurface: {
+    backgroundColor: theme.colors.surfaceChrome,
   },
   contentContainer: {
     flex: 1,

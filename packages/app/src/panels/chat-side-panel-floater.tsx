@@ -269,10 +269,12 @@ const styles = StyleSheet.create((theme) => ({
   floater: {
     position: "absolute",
     top: theme.spacing[2],
-    right: theme.spacing[3],
+    left: theme.spacing[2],
+    right: theme.spacing[2],
     zIndex: 2,
     flexDirection: "row",
     alignItems: "flex-start",
+    justifyContent: "flex-end",
     gap: theme.spacing[2],
   },
   round: {
@@ -294,6 +296,7 @@ const styles = StyleSheet.create((theme) => ({
   },
   noteOpen: {
     width: 340,
+    maxWidth: "100%",
     maxHeight: 440,
     borderRadius: theme.borderRadius.xl,
     ...theme.shadow.md,

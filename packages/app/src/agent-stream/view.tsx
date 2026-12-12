@@ -1,4 +1,5 @@
 import { useChatRevealJump, useChatRevealRequest } from "@/chat-search/use-chat-reveal";
+import { useIdeChatDensity } from "@/panels/ide-chat-density";
 import { overridable } from "@/extension-points";
 import { ChatFind, ChatFindExpansion } from "@/agent-stream/chat-find";
 import { AssistantForkProviderScope } from "@/components/assistant-fork-menu";
@@ -383,23 +384,28 @@ function ScrollToBottomButton({
   onPress: () => void;
 }) {
   const { t } = useTranslation();
+  const isIdeChat = useIdeChatDensity();
   const isNearBottom = useIsNearBottom(nearBottom);
   const containerStyle = useMemo(
     () => [stylesheet.scrollToBottomContainer, { bottom: bottomOffset }],
     [bottomOffset],
+  );
+  const buttonStyle = useMemo(
+    () => [stylesheet.scrollToBottomButton, isIdeChat && stylesheet.scrollToBottomButtonIde],
+    [isIdeChat],
   );
   if (isNearBottom && !isTimelineDetached) return null;
   return (
     <View style={containerStyle} pointerEvents="box-none">
       <Animated.View entering={scrollIndicatorFadeIn} exiting={scrollIndicatorFadeOut}>
         <Pressable
-          style={stylesheet.scrollToBottomButton}
+          style={buttonStyle}
           onPress={onPress}
           accessibilityRole="button"
           accessibilityLabel={t("agentStream.scrollToBottom")}
           testID="scroll-to-bottom-button"
         >
-          <ChevronDown size={24} color={stylesheet.scrollToBottomIcon.color} />
+          <ChevronDown size={isIdeChat ? 16 : 24} color={stylesheet.scrollToBottomIcon.color} />
         </Pressable>
       </Animated.View>
     </View>
@@ -1592,6 +1598,11 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
       () => [...effectiveStreamItems, ...(effectiveStreamHead ?? [])],
       [effectiveStreamItems, effectiveStreamHead],
     );
+    const isIdeChat = useIdeChatDensity();
+    const surfaceStyle = useMemo(
+      () => [stylesheet.container, isIdeChat && stylesheet.containerIde],
+      [isIdeChat],
+    );
     return (
       <ChatFind
         agentId={agentId}
@@ -1604,7 +1615,7 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
       >
         <ToolCallSheetProvider>
           <AssistantSelectionCopySurface
-            style={stylesheet.container}
+            style={surfaceStyle}
             annotationTarget={annotationTarget}
             annotationNavigation={annotationNavigation}
           >
@@ -2177,6 +2188,9 @@ const stylesheet = StyleSheet.create((theme) => ({
     flex: 1,
     backgroundColor: theme.colors.surfaceWindow,
   },
+  containerIde: {
+    backgroundColor: theme.colors.surfaceChrome,
+  },
   contentWrapper: {
     width: "100%",
     maxWidth: theme.contentMaxWidth,
@@ -2206,6 +2220,9 @@ const stylesheet = StyleSheet.create((theme) => ({
     maxWidth: theme.contentMaxWidth,
     alignSelf: "center",
     paddingHorizontal: theme.spacing[2],
+  },
+  streamItemWrapperIde: {
+    paddingHorizontal: theme.spacing[1],
   },
   emptyState: {
     flex: 1,
@@ -2250,6 +2267,12 @@ const stylesheet = StyleSheet.create((theme) => ({
     justifyContent: "center",
     ...theme.shadow.sm,
   },
+  scrollToBottomButtonIde: {
+    width: 32,
+    height: 32,
+    borderWidth: theme.borderWidth[1],
+    borderColor: theme.colors.border,
+  },
   scrollToBottomIcon: {
     color: theme.colors.foreground,
   },
@@ -2290,15 +2313,17 @@ interface StreamItemWrapperProps {
 }
 
 function StreamItemWrapper({ gapBelow, turnIndent, children }: StreamItemWrapperProps) {
+  const isIdeChat = useIdeChatDensity();
   const sharesPanelBelow =
     turnIndent === "openedHost" || turnIndent === "first" || turnIndent === "middle";
   const wrapperStyle = useMemo(
     () => [
       stylesheet.streamItemWrapper,
+      isIdeChat && stylesheet.streamItemWrapperIde,
       { marginBottom: sharesPanelBelow ? 0 : gapBelow },
       turnIndent === "first" || turnIndent === "only" ? stylesheet.panelOpening : null,
     ],
-    [gapBelow, sharesPanelBelow, turnIndent],
+    [gapBelow, isIdeChat, sharesPanelBelow, turnIndent],
   );
   if (turnIndent === "none" || turnIndent === "openedHost") {
     return <View style={wrapperStyle}>{children}</View>;

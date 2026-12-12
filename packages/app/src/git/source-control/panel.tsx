@@ -1,13 +1,15 @@
 import { memo, useCallback, useEffect, useMemo, useReducer, useState } from "react";
 import { Text, View } from "react-native";
-import { StyleSheet } from "react-native-unistyles";
+import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import {
   MAX_NESTED_CHANGED_FILES,
   type NestedChangedFile,
   type NestedChangesRepository,
 } from "@pimi/protocol/messages";
 import { getErrorMessage } from "@pimi/protocol/error-utils";
+import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { PressHighlight } from "@/components/ui/press-highlight";
+import { SearchField } from "@/components/ui/search-field";
 import { treeRowPaddingLeft, WORKSPACE_TREE_ICON_LABEL_GAP } from "@/components/tree-primitives";
 import { useToast } from "@/contexts/toast-context";
 import { getDesktopHost } from "@/desktop/host";
@@ -33,6 +35,12 @@ import { checkoutReviewSource, openPimiReview } from "@/navigation/pimi-review";
 import type { Theme } from "@/styles/theme";
 import { inlineUnistylesStyle } from "@/styles/unistyles-inline-style";
 import { openDesktopTarget, useDesktopOpenTargets } from "@/workspace/desktop-open-targets";
+
+const ThemedLoadingSpinner = withUnistyles(LoadingSpinner);
+const mutedSpinnerMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
+
+/** Show a compact repository/worktree filter input once a folder holds many checkouts. */
+const FILTER_VISIBLE_THRESHOLD = 5;
 
 // ---
 // Expansion
@@ -118,6 +126,32 @@ const FileRow = memo(function FileRow({ repository, file, onOpen }: FileRowProps
   );
 });
 
+interface CleanRepositoryRowProps {
+  repository: NestedChangesRepository;
+  onPress: (root: string) => void;
+}
+
+const CleanRepositoryRow = memo(function CleanRepositoryRow({
+  repository,
+  onPress,
+}: CleanRepositoryRowProps) {
+  const { t } = useTranslation();
+  const handlePress = useCallback(() => onPress(repository.root), [onPress, repository.root]);
+  return (
+    <PressHighlight onPress={handlePress} style={rowPressableStyle} accessibilityRole="button">
+      <View style={styles.cleanRepositoryInner}>
+        <Text style={styles.fileName} numberOfLines={1} ellipsizeMode="middle">
+          {repository.name}
+        </Text>
+        {repository.isWorktree ? <Text style={styles.worktreeBadge}>WT</Text> : null}
+        <Text style={styles.fileDir} numberOfLines={1} ellipsizeMode="middle">
+          {repository.branch ?? t("panels.sourceControl.detached")}
+        </Text>
+      </View>
+    </PressHighlight>
+  );
+});
+
 // ---
 // Panel
 
@@ -142,6 +176,7 @@ export function SourceControlPanel({
   const { state, refresh, setWatchedRoots } = useNestedChanges({ serverId, cwd, enabled });
   const [expansion, toggleExpansion] = useReducer(reduceExpansion, INITIAL_EXPANSION);
   const [cleanExpanded, setCleanExpanded] = useState(false);
+  const [filterQuery, setFilterQuery] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const now = useNow(enabled);
 
@@ -152,8 +187,8 @@ export function SourceControlPanel({
     [changed, expansion.overrides],
   );
   const model = useMemo(
-    () => buildSourceControlModel({ repositories, expandedRoots, cleanExpanded }),
-    [cleanExpanded, expandedRoots, repositories],
+    () => buildSourceControlModel({ repositories, expandedRoots, cleanExpanded, filterQuery }),
+    [cleanExpanded, expandedRoots, filterQuery, repositories],
   );
 
   const expandedKey = expandedRoots.join("\0");
@@ -210,6 +245,17 @@ export function SourceControlPanel({
     [fileManagerTarget, toast],
   );
 
+  const handleCleanRepositoryPress = useCallback(
+    (root: string) => {
+      if (canOpenReview) {
+        handleOpenInReview(root);
+      } else {
+        void handleReveal(root);
+      }
+    },
+    [canOpenReview, handleOpenInReview, handleReveal],
+  );
+
   const renderItem = useCallback(
     ({ item }: { item: SourceControlRow }) => {
       switch (item.kind) {
@@ -245,26 +291,33 @@ export function SourceControlPanel({
               {t("panels.sourceControl.filesTruncated", { count: MAX_NESTED_CHANGED_FILES })}
             </Text>
           );
+        case "checking_repository":
+          return (
+            <View style={styles.cleanRepository}>
+              <Text style={styles.fileName} numberOfLines={1} ellipsizeMode="middle">
+                {item.repository.name}
+              </Text>
+              {item.repository.isWorktree ? <Text style={styles.worktreeBadge}>WT</Text> : null}
+              <Text style={styles.fileDir} numberOfLines={1} ellipsizeMode="middle">
+                {item.repository.branch ?? t("panels.sourceControl.checking")}
+              </Text>
+              <ThemedLoadingSpinner size="small" uniProps={mutedSpinnerMapping} />
+            </View>
+          );
         case "clean":
           return (
             <CleanRow count={item.count} expanded={item.expanded} onToggle={handleToggleClean} />
           );
         case "clean_repository":
           return (
-            <View style={styles.cleanRepository}>
-              <Text style={styles.fileName} numberOfLines={1} ellipsizeMode="middle">
-                {item.repository.name}
-              </Text>
-              <Text style={styles.fileDir} numberOfLines={1} ellipsizeMode="middle">
-                {item.repository.branch ?? t("panels.sourceControl.detached")}
-              </Text>
-            </View>
+            <CleanRepositoryRow repository={item.repository} onPress={handleCleanRepositoryPress} />
           );
       }
     },
     [
       canOpenReview,
       fileManagerTarget,
+      handleCleanRepositoryPress,
       handleOpenInReview,
       handleReveal,
       handleRefreshRepository,
@@ -288,6 +341,17 @@ export function SourceControlPanel({
         refreshing={refreshing}
         onRefresh={handleRefreshAll}
       />
+      {model.repositoryCount >= FILTER_VISIBLE_THRESHOLD ? (
+        <View style={styles.filterWrap}>
+          <SearchField
+            value={filterQuery}
+            onChangeText={setFilterQuery}
+            placeholder="Filter repos & worktrees…"
+            clearAccessibilityLabel="Clear filter"
+            testID="source-control-filter"
+          />
+        </View>
+      ) : null}
       {state.status === "ready" && state.truncated ? (
         <Text style={styles.notice}>{t("panels.sourceControl.listTruncated")}</Text>
       ) : null}
@@ -369,5 +433,30 @@ const styles = StyleSheet.create((theme: Theme) => ({
     paddingLeft: treeRowPaddingLeft(1),
     paddingVertical: theme.spacing[1],
     paddingRight: theme.spacing[3],
+  },
+  cleanRepositoryInner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: WORKSPACE_TREE_ICON_LABEL_GAP,
+    paddingLeft: treeRowPaddingLeft(1),
+    flex: 1,
+    minWidth: 0,
+  },
+  worktreeBadge: {
+    fontSize: 9,
+    lineHeight: 12,
+    fontWeight: theme.fontWeight.semibold,
+    color: theme.colors.foregroundMuted,
+    backgroundColor: theme.colors.surface2,
+    paddingHorizontal: 4,
+    paddingVertical: 1,
+    borderRadius: 3,
+    overflow: "hidden",
+    flexShrink: 0,
+    userSelect: "none",
+  },
+  filterWrap: {
+    paddingHorizontal: theme.spacing[2],
+    paddingBottom: theme.spacing[1.5],
   },
 }));

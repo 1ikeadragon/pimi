@@ -10,6 +10,7 @@ import {
   type SplitPane,
   type WorkspaceLayout,
 } from "@/stores/workspace-layout-actions";
+import { generateDraftId } from "@/stores/draft-keys";
 import type { WorkspaceLayoutIdSource } from "@/stores/workspace-layout-ids";
 import type { WorkspaceTab } from "@/workspace-tabs/model";
 import { createNewWorkspaceTab } from "@/workspace-tabs/new-tab";
@@ -239,7 +240,12 @@ export function createEditorWorkbench(
   const chats = all.filter(isChat);
   const emptyChat = chats.length === 0;
   const chatLauncher = chats.length ? undefined : all.find((tab) => tab.target.kind === "new_tab");
-  if (chats.length === 0) chats.push(chatLauncher ?? createNewWorkspaceTab());
+  if (chats.length === 0) {
+    chats.push({
+      ...(chatLauncher ?? createNewWorkspaceTab()),
+      target: { kind: "draft", draftId: generateDraftId() },
+    });
+  }
   const visibleTabs = new Set(
     collectAllPanes(current.layout.root)
       .filter((pane) => !pane.hidden)
@@ -274,7 +280,7 @@ export function createEditorWorkbench(
       id: ids.createNodeId("group"),
       direction: "horizontal",
       children: [center, paneNode(sidePaneId, chats, focusedChat?.tabId, emptyChat || undefined)],
-      sizes: [0.72, 0.28],
+      sizes: [0.7, 0.3],
     },
   };
   return {

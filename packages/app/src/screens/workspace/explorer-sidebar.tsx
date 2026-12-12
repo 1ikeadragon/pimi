@@ -148,7 +148,6 @@ export function ExplorerSidebarDock({
             />
             <View style={styles.ideColumn}>
               <WindowChromeSafeArea placement="inline" style={styles.ideTitleRow}>
-                <TitlebarDragRegion />
                 <Text style={styles.ideTitle} numberOfLines={1}>
                   {view ? titles[view] : ""}
                 </Text>
@@ -260,17 +259,18 @@ const styles = StyleSheet.create((theme) => ({
     position: "relative",
     flexDirection: "row",
     alignItems: "center",
-    height: 35,
+    height: 34,
     flexShrink: 0,
-    paddingLeft: theme.spacing[3],
+    paddingLeft: 10,
+    borderBottomWidth: theme.borderWidth[1],
+    borderBottomColor: theme.colors.borderWindow,
   },
   ideTitle: {
-    paddingLeft: theme.spacing[3],
     flex: 1,
     minWidth: 0,
     color: theme.colors.foregroundMuted,
     fontSize: 11,
-    fontWeight: "500",
+    fontWeight: "600",
     letterSpacing: 0.6,
     textTransform: "uppercase",
   },

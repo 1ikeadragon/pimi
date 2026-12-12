@@ -1,4 +1,5 @@
 import {
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -263,6 +264,8 @@ function EditableTextFile({
     [params.columnEnd, params.columnStart, params.lineEnd, params.lineStart, params.path],
   );
 
+  const lineCount = useMemo(() => snapshot.content.split("\n").length, [snapshot.content]);
+
   if (snapshot.status === "loading") return <FilePanelLoading />;
   if (snapshot.status === "failed") {
     return (
@@ -301,7 +304,7 @@ function EditableTextFile({
     <View style={styles.container}>
       <TextFileToolbar
         size={file.size}
-        lineCount={snapshot.content.split("\n").length}
+        lineCount={lineCount}
         view={Preview ? view : undefined}
         onViewChange={Preview ? setView : undefined}
         editorStatus={snapshot.status}
@@ -334,7 +337,9 @@ function EditableTextFile({
 }
 
 /** The editor over the panel's buffer. Each mount shows Loading until the editor shows the text. */
-function SourceEditor(props: Omit<ComponentProps<typeof ThemedFileEditorView>, "onReady">) {
+const SourceEditor = memo(function SourceEditor(
+  props: Omit<ComponentProps<typeof ThemedFileEditorView>, "onReady">,
+) {
   const [ready, setReady] = useState(false);
   const handleReady = useCallback(() => setReady(true), []);
   return (
@@ -343,7 +348,7 @@ function SourceEditor(props: Omit<ComponentProps<typeof ThemedFileEditorView>, "
       {ready ? null : <FilePanelLoading />}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create((theme) => ({
   container: { flex: 1, minHeight: 0 },

@@ -256,9 +256,12 @@ const styles = StyleSheet.create((theme) => ({
     flexShrink: 0,
   },
   footer: {
+    height: 24,
+    paddingHorizontal: 10,
     borderBottomWidth: 0,
     borderTopWidth: 1,
-    borderTopColor: theme.colors.border,
+    borderTopColor: theme.colors.borderWindow,
+    backgroundColor: theme.colors.surfaceChrome,
   },
   row: {
     height: "100%",

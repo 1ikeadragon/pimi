@@ -116,6 +116,7 @@ import {
 import { useSessionStore } from "@/stores/session-store";
 import { useWorkspaceLayoutStore } from "@/stores/workspace-layout-store";
 import { DEFAULT_PANE_ID } from "@/stores/workspace-layout-actions";
+import { IDE_TERMINAL_PANE_ID } from "@/stores/workspace-workbench";
 import { WorkbenchChatButton, WorkbenchTerminalButton } from "@/desktop/workbench-pane-buttons";
 
 const DROPDOWN_WIDTH = 220;
@@ -379,9 +380,12 @@ function WorkspacePaneToolbarActions({
   onTogglePaneMaximized,
   ideChatWorkspaceKey,
   idePanel,
+  onCreateIdeChat,
 }: {
   /** An IDE Mode pane other than the editor, like the terminal panel: hide and maximize only. */
   idePanel: boolean;
+  /** Direct + New Chat action for the IDE Chat side pane. */
+  onCreateIdeChat?: () => void;
   panePanelKinds: PanePanelKinds;
   host: PaneHost;
   launchPurpose: WorkspaceTabLaunchPurpose;
@@ -409,6 +413,7 @@ function WorkspacePaneToolbarActions({
   const moreMenuVisible = splitActionsVisible || actionsMenu !== null;
   const controls = [
     showNewTabButton,
+    onCreateIdeChat,
     moreMenuVisible,
     maximizeActionVisible,
     onHidePane,
@@ -420,6 +425,15 @@ function WorkspacePaneToolbarActions({
 
   return (
     <ToolbarControls style={styles.paneSplitActions}>
+      {onCreateIdeChat ? (
+        <ToolbarButton
+          label={t("workspace.tabs.actions.newTab")}
+          testID="ide-chat-new-button"
+          onPress={onCreateIdeChat}
+        >
+          <ThemedPlus size={TAB_RAIL_GLYPH_SIZE} uniProps={extraMutedColorMapping} />
+        </ToolbarButton>
+      ) : null}
       {showNewTabButton ? (
         <WorkspaceNewTabButton
           panePanelKinds={panePanelKinds}
@@ -829,6 +843,7 @@ function TabChip({
   resolvedTabWidth,
   showLabel,
   showCloseButton,
+  editorChrome,
   rail,
   isCloseHovered,
   isClosingTab,
@@ -836,7 +851,6 @@ function TabChip({
   tooltipLabel,
   accessibilityLabel,
   resolvedTab,
-  setHoveredCloseTabKey,
   onNavigateTab,
   onCloseTab,
   dragHandleProps,
@@ -850,6 +864,7 @@ function TabChip({
   resolvedTabWidth: number;
   showLabel: boolean;
   showCloseButton: boolean;
+  editorChrome: boolean;
   /** The surface the row paints, so chip fills and their knockouts match the host. */
   rail: WorkspaceTabRailSurface;
   isCloseHovered: boolean;
@@ -858,7 +873,6 @@ function TabChip({
   tooltipLabel: string;
   accessibilityLabel: string;
   resolvedTab: WorkspaceDesktopTabActions;
-  setHoveredCloseTabKey: Dispatch<SetStateAction<string | null>>;
   onNavigateTab: (tabId: string) => void;
   onCloseTab: (tabId: string) => Promise<void> | void;
   dragHandleProps: DraggableListDragHandleProps | undefined;
@@ -878,10 +892,11 @@ function TabChip({
   );
   const isCompact = useIsCompactFormFactor();
   const [hovered, setHovered] = useState(false);
+  const [localCloseHovered, setLocalCloseHovered] = useState(false);
   // An active tab in a pane that does not have focus stays legible but quiet: it keeps the fill of
   // a hovered chip and the muted label, so only one chip in the window reads as the live one.
   const isActiveFocused = isActive && isFocused;
-  const isHovered = hovered || isCloseHovered;
+  const isHovered = hovered || isCloseHovered || localCloseHovered;
   const isHighlighted = isActiveFocused || isHovered;
   const isFilled = isActive || isHovered;
   const chipBackdrop: SurfaceBackdrop = resolveWorkspaceTabChipBackdrop({
@@ -904,7 +919,10 @@ function TabChip({
   const tabChipStyle = useCallback(
     () => [
       styles.tab,
+      editorChrome && styles.tabIde,
       isFilled && styles.tabFill(chipBackdrop),
+      editorChrome && isActive && styles.tabIdeActive,
+      editorChrome && isActiveFocused && styles.tabIdeActiveFocused,
       isWeb && isDragging && ({ cursor: "grabbing" } as object),
       {
         minWidth: resolvedTabWidth,
@@ -912,7 +930,7 @@ function TabChip({
         maxWidth: resolvedTabWidth,
       },
     ],
-    [chipBackdrop, isDragging, isFilled, resolvedTabWidth],
+    [chipBackdrop, editorChrome, isActive, isActiveFocused, isDragging, isFilled, resolvedTabWidth],
   );
 
   const handleTabPointerEnter = useCallback(() => {
@@ -939,12 +957,12 @@ function TabChip({
   }, []);
 
   const handleCloseButtonHoverIn = useCallback(() => {
-    setHoveredCloseTabKey(tab.key);
-  }, [setHoveredCloseTabKey, tab.key]);
+    setLocalCloseHovered(true);
+  }, []);
 
   const handleCloseButtonHoverOut = useCallback(() => {
-    setHoveredCloseTabKey((current) => (current === tab.key ? null : current));
-  }, [setHoveredCloseTabKey, tab.key]);
+    setLocalCloseHovered(false);
+  }, []);
 
   const handleCloseButtonPress = useCallback(
     (event: { stopPropagation?: () => void }) => {
@@ -1200,12 +1218,22 @@ function useIdeTabRow(serverId: string, workspaceId: string, paneId: string | un
     (state) => key !== null && state.workbenchByWorkspace[key]?.mode === "editor",
   );
   const editorPane = paneId === DEFAULT_PANE_ID;
-  return { mode, chatKey: mode && editorPane ? key : null, panel: mode && !editorPane };
+  const panel = mode && !editorPane;
+  return {
+    mode,
+    chatKey: mode && editorPane ? key : null,
+    panel,
+    chatPanel: panel && paneId !== IDE_TERMINAL_PANE_ID,
+  };
 }
 
 function newTabButtonPlacement(ideMode: boolean, scrolls: boolean): "inline" | "toolbar" | null {
   if (ideMode) return null;
   return scrolls ? "toolbar" : "inline";
+}
+
+function resolveTabsContentStyle(editorChrome: boolean) {
+  return editorChrome ? [styles.tabsContent, styles.tabsContentIde] : styles.tabsContent;
 }
 
 function desktopTabRailSurface(host: PaneHost, editorChrome: boolean): WorkspaceTabRailSurface {
@@ -1503,6 +1531,7 @@ function ResolvedWorkspaceDesktopTabsRow({
           resolvedTabWidth={resolvedTabWidth}
           showLabel={showLabel}
           showCloseButton={shouldShowCloseButton}
+          editorChrome={editorChrome}
           rail={rail}
           setHoveredCloseTabKey={setHoveredCloseTabKey}
           onNavigateTab={onNavigateTab}
@@ -1516,6 +1545,7 @@ function ResolvedWorkspaceDesktopTabsRow({
     },
     [
       activeDragTabId,
+      editorChrome,
       isFocused,
       layout.closeButtonPolicy,
       layout.items,
@@ -1556,7 +1586,7 @@ function ResolvedWorkspaceDesktopTabsRow({
       style={[
         styles.tabsContainer,
         onSidebar && styles.tabsContainerSidebar,
-        editorChrome && styles.tabsContainerIntegrated,
+        editorChrome && styles.tabsContainerIde,
       ]}
       testID="workspace-tabs-row"
       onLayout={handleTabsContainerLayout}
@@ -1589,7 +1619,7 @@ function ResolvedWorkspaceDesktopTabsRow({
           scrollEnabled={layout.requiresHorizontalScrollFallback}
           testID="workspace-tabs-scroll"
           style={tabsScrollStyle}
-          contentContainerStyle={styles.tabsContent}
+          contentContainerStyle={resolveTabsContentStyle(editorChrome)}
           showsHorizontalScrollIndicator={false}
           onLayout={tabScrollBoundary.onLayout}
           onContentSizeChange={tabScrollBoundary.onContentSizeChange}
@@ -1634,6 +1664,7 @@ function ResolvedWorkspaceDesktopTabsRow({
         showNewTabButton={newTabAt === "toolbar"}
         ideChatWorkspaceKey={ide.chatKey}
         idePanel={ide.panel}
+        onCreateIdeChat={ide.chatPanel ? createNewTab : undefined}
         showSplitActions={showPaneSplitActions}
         showMaximizeAction={showPaneMaximizeAction}
         paneMaximized={paneMaximized}
@@ -1684,8 +1715,9 @@ function ResolvedDesktopTabChip({
   resolvedTabWidth,
   showLabel,
   showCloseButton,
+  editorChrome,
   rail,
-  setHoveredCloseTabKey,
+  setHoveredCloseTabKey: _setHoveredCloseTabKey,
   onNavigateTab,
   onCloseTab,
   labels,
@@ -1712,6 +1744,7 @@ function ResolvedDesktopTabChip({
   resolvedTabWidth: number;
   showLabel: boolean;
   showCloseButton: boolean;
+  editorChrome: boolean;
   rail: WorkspaceTabRailSurface;
   setHoveredCloseTabKey: Dispatch<SetStateAction<string | null>>;
   onNavigateTab: (tabId: string) => void;
@@ -1771,7 +1804,7 @@ function ResolvedDesktopTabChip({
       : rawTooltipLabel;
 
   return (
-    <View style={styles.tabSlot}>
+    <View style={[styles.tabSlot, editorChrome && styles.tabSlotIde]}>
       {showDropIndicatorBefore ? (
         <View style={[styles.tabDropIndicator, styles.tabDropIndicatorBefore]} />
       ) : null}
@@ -1785,6 +1818,7 @@ function ResolvedDesktopTabChip({
         resolvedTabWidth={resolvedTabWidth}
         showLabel={showLabel}
         showCloseButton={showCloseButton}
+        editorChrome={editorChrome}
         rail={rail}
         isCloseHovered={item.isCloseHovered}
         isClosingTab={item.isClosingTab}
@@ -1792,7 +1826,6 @@ function ResolvedDesktopTabChip({
         tooltipLabel={tooltipLabel}
         accessibilityLabel={accessibilityLabel}
         resolvedTab={resolvedTab}
-        setHoveredCloseTabKey={setHoveredCloseTabKey}
         onNavigateTab={onNavigateTab}
         onCloseTab={onCloseTab}
         dragHandleProps={dragHandleProps}
@@ -1817,6 +1850,12 @@ const styles = StyleSheet.create((theme) => ({
   },
   tabsContainerSidebar: {
     backgroundColor: theme.colors.surfaceChrome,
+  },
+  tabsContainerIde: {
+    height: 34,
+    backgroundColor: theme.colors.surfaceChrome,
+    borderBottomWidth: 1,
+    borderBottomColor: theme.colors.borderWindow,
   },
   tabsContainerIntegrated: { borderBottomColor: "transparent" },
   chromeLeading: {
@@ -1850,6 +1889,10 @@ const styles = StyleSheet.create((theme) => ({
     alignItems: "center",
     paddingHorizontal: TAB_ROW_PADDING_HORIZONTAL,
   },
+  tabsContentIde: {
+    paddingHorizontal: 0,
+    alignItems: "stretch",
+  },
   exitFocusModeSlot: {
     alignSelf: "stretch",
     flexDirection: "row",
@@ -1880,6 +1923,21 @@ const styles = StyleSheet.create((theme) => ({
     gap: theme.spacing[1],
     userSelect: "none",
   },
+  tabIde: {
+    height: 33,
+    borderRadius: 0,
+    paddingHorizontal: 10,
+    borderRightWidth: 1,
+    borderRightColor: theme.colors.borderWindow,
+    borderTopWidth: 2,
+    borderTopColor: "transparent",
+  },
+  tabIdeActive: {
+    backgroundColor: theme.colors.surfaceWindow,
+  },
+  tabIdeActiveFocused: {
+    borderTopColor: theme.colors.accent,
+  },
   tabFill: (backdrop: SurfaceBackdrop) => ({
     backgroundColor: theme.colors[backdrop],
   }),
@@ -1890,6 +1948,9 @@ const styles = StyleSheet.create((theme) => ({
     position: "relative",
     overflow: "visible",
     marginHorizontal: TAB_CHIP_GAP / 2,
+  },
+  tabSlotIde: {
+    marginHorizontal: 0,
   },
   tabHandle: {
     flexDirection: "row",

@@ -1,5 +1,5 @@
 import { revealWorkspaceTab } from "@/workspace-tabs/navigation";
-import { useCallback, useMemo } from "react";
+import { useCallback } from "react";
 import { createWorkspaceFileAttachment } from "@/attachments/workspace-file";
 import { resolveFocusedChatTarget } from "@/composer/focused-chat-target";
 import { useDraftStore } from "@/stores/draft-store";
@@ -10,16 +10,25 @@ export function useAddFileToChat(input: { serverId: string; workspaceId?: string
   const workspaceKey = input.workspaceId
     ? buildWorkspaceTabPersistenceKey({ serverId: input.serverId, workspaceId: input.workspaceId })
     : null;
-  const layout = useWorkspaceLayoutStore((state) =>
-    workspaceKey ? state.layoutByWorkspace[workspaceKey] : undefined,
-  );
-  const focusedChat = useMemo(
-    () => resolveFocusedChatTarget({ serverId: input.serverId, layout }),
-    [input.serverId, layout],
-  );
+  const canAddToChat = useWorkspaceLayoutStore((state) => {
+    if (!workspaceKey) return false;
+    return (
+      resolveFocusedChatTarget({
+        serverId: input.serverId,
+        layout: state.layoutByWorkspace[workspaceKey],
+      }) !== null
+    );
+  });
   const addFile = useCallback(
     async (filePath: string) => {
-      if (!focusedChat || !workspaceKey) {
+      if (!workspaceKey) {
+        return;
+      }
+      const focusedChat = resolveFocusedChatTarget({
+        serverId: input.serverId,
+        layout: useWorkspaceLayoutStore.getState().layoutByWorkspace[workspaceKey],
+      });
+      if (!focusedChat) {
         return;
       }
       await useDraftStore.getState().attachWorkspaceFile({
@@ -28,7 +37,7 @@ export function useAddFileToChat(input: { serverId: string; workspaceId?: string
       });
       revealWorkspaceTab(workspaceKey, focusedChat.tabId);
     },
-    [focusedChat, workspaceKey],
+    [input.serverId, workspaceKey],
   );
-  return { addFile, canAddToChat: focusedChat !== null };
+  return { addFile, canAddToChat };
 }

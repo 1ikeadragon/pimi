@@ -434,7 +434,7 @@ const styles = StyleSheet.create((theme) => {
       height: 28,
       ...(isWeb
         ? ({
-            backgroundImage: `linear-gradient(to bottom, transparent, ${theme.colors.surfaceWorkspace})`,
+            backgroundImage: `linear-gradient(to bottom, transparent, ${theme.colors.surfaceWindow})`,
           } as object)
         : {}),
     },
