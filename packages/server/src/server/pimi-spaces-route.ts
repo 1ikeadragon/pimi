@@ -96,7 +96,7 @@ const input = z.discriminatedUnion("action", [
     tags: z.array(SpaceTag).max(20).optional(),
     readingStatus: SpaceReadingStatus.nullable().optional(),
     note: z.string().max(65536).optional(),
-    highlights: z.array(SpaceHighlight).max(200).optional(),
+    highlights: z.array(SpaceHighlight).max(500).optional(),
   }),
   z.strictObject({
     action: z.literal("auto-tag"),

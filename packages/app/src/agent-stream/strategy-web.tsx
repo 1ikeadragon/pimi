@@ -299,6 +299,7 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
     routeBottomAnchorRequest,
     isAuthoritativeHistoryReady,
     onNearBottomChange,
+    onFollowingEndChange,
     onReadingPositionChange,
     onNewestVisibleRowChange,
     onNearHistoryStart,
@@ -330,11 +331,15 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
   }, []);
   const [followOutput, setFollowOutputr] = useState(true);
   const followOutputRef = useRef(followOutput);
-  const setFollowOutput = (value: boolean) => {
+  const setFollowOutput = useStableEvent((value: boolean) => {
     followOutputRef.current = value;
     setFollowOutputr(value);
+    onFollowingEndChange?.(value);
     return value;
-  };
+  });
+  useEffect(() => {
+    onFollowingEndChange?.(followOutputRef.current);
+  }, [onFollowingEndChange]);
   const lastKnownScrollTopRef = useRef(0);
   const mouseScrollGestureRef = useRef<
     | { kind: "scrollbar"; pointerId: number }
@@ -450,6 +455,7 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
   const rowVirtualizer = useVirtualizer({
     count: segments.historyVirtualized.length,
     enabled: shouldUseVirtualizer,
+    initialOffset: () => scrollContainerRef.current?.scrollTop ?? 0,
     initialRect: {
       width: scrollContainerRef.current?.clientWidth ?? 0,
       height: scrollContainerRef.current?.clientHeight ?? 0,
@@ -571,8 +577,10 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
       "[data-history-row-id][data-index]",
     ) ?? []) {
       const index = Number(element.dataset.index);
+      const cached = rowVirtualizer.measurementsCache[index];
+      if (!cached) continue;
       const height = measureVirtualElement(element, undefined, rowVirtualizer);
-      if (rowVirtualizer.measurementsCache[index]?.size === height) continue;
+      if (cached.size === height) continue;
       rowVirtualizer.resizeItem(index, height);
       resized = true;
     }
@@ -743,7 +751,7 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
     return Array.from(content.querySelectorAll<HTMLElement>("[data-history-row-id]"), (element) => {
       const bounds = element.getBoundingClientRect();
       const id = element.dataset.historyRowId!;
-      measuredRowHeights.current.set(id, { width, height: bounds.height });
+      measuredRowHeights.current.set(id, { width, height: element.offsetHeight });
       return { id, top: bounds.top - viewportTop + scrollTop, height: bounds.height };
     });
   });
@@ -789,6 +797,9 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
     if (Math.abs(correctedTop - container.scrollTop) > 0.5) {
       container.scrollTop = correctedTop;
       lastKnownScrollTopRef.current = container.scrollTop;
+      if (Math.abs(container.scrollTop - correctedTop) > 0.5) {
+        readingAnchor.syncViewport(container.scrollTop);
+      }
       // The DOM scroll event arrives later. Fill the corrected virtual range in
       // this layout so the reader does not get a frame containing only the pin.
       virtualOffsetListener.current?.(container.scrollTop, false);
@@ -821,11 +832,32 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
 
   const stopFollowingOutputFromUserIntent = useStableEvent(() => {
     cancelPendingStickToBottom();
+    const scrollContainer = scrollContainerRef.current;
+    if (scrollContainer) {
+      // Disable native CSS scroll anchoring synchronously so Chromium cannot apply a
+      // competing adjustment before React commits `overflowAnchor: "none"`.
+      scrollContainer.style.overflowAnchor = "none";
+    }
     if (followOutputRef.current) {
       setFollowOutput(false);
     }
     rearmHistoryStartFromUserIntent();
   });
+
+  const recordAnchorOnScroll = useStableEvent(
+    (scrollContainer: HTMLElement, currentScrollTop: number, detachedNow: boolean) => {
+      if (detachedNow) {
+        const freshRows = measureRows();
+        readingAnchor.scroll(
+          currentScrollTop,
+          freshRows ?? undefined,
+          scrollContainer.clientHeight,
+        );
+        return;
+      }
+      readingAnchor.scroll(currentScrollTop);
+    },
+  );
 
   const handleDomScroll = useCallback(() => {
     const scrollContainer = scrollContainerRef.current;
@@ -844,22 +876,25 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
       (mouseGesture?.kind === "autoscroll" && mouseGesture.hasUpwardEvidence) ||
       window.performance.now() < upwardInputEvidenceUntilRef.current;
 
+    let detachedNow = false;
     if (!followOutputRef.current && isAtBottom && scrolledDown && !isJumpSettling()) {
       setFollowOutput(true);
     } else if (followOutputRef.current && scrolledUp && hasUpwardInputEvidence) {
+      detachedNow = true;
       stopFollowingOutputFromUserIntent();
     }
 
     lastKnownScrollTopRef.current = currentScrollTop;
     if (!followOutputRef.current && !isJumpSettling() && (scrolledUp || scrolledDown)) {
-      readingAnchor.scroll(currentScrollTop);
+      recordAnchorOnScroll(scrollContainer, currentScrollTop, detachedNow);
     }
     updateScrollMetrics();
     evaluateHistoryStart();
   }, [
     evaluateHistoryStart,
     isJumpSettling,
-    readingAnchor,
+    recordAnchorOnScroll,
+    setFollowOutput,
     stopFollowingOutputFromUserIntent,
     updateScrollMetrics,
   ]);
@@ -908,6 +943,7 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
     hasRouteBottomAnchorRequest,
     isActivationReady,
     scheduleStickToBottom,
+    setFollowOutput,
   ]);
 
   // Following output is a layout invariant: rows, footer, and bottom offset must
@@ -1051,6 +1087,21 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
     measureVirtualizedRows,
   ]);
 
+  const detachAtHistoryStartForOlderLoad = useStableEvent((scrollContainer: HTMLElement) => {
+    if (!followOutputRef.current || !hasOlderHistory) {
+      return;
+    }
+    cancelPendingStickToBottom();
+    scrollContainer.style.overflowAnchor = "none";
+    setFollowOutput(false);
+    const freshRows = measureRows();
+    readingAnchor.scroll(
+      scrollContainer.scrollTop,
+      freshRows ?? undefined,
+      scrollContainer.clientHeight,
+    );
+  });
+
   useLayoutEffect(() => {
     if (!isActive) {
       return;
@@ -1063,6 +1114,7 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
     const markUpwardViewportInput = () => {
       markUpwardInputEvidence();
       if (scrollContainer.scrollTop <= USER_SCROLL_DELTA_EPSILON) {
+        detachAtHistoryStartForOlderLoad(scrollContainer);
         rearmHistoryStartFromUserIntent();
       }
     };
@@ -1196,6 +1248,7 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
   }, [
     clearMouseScrollGesture,
     clearUpwardInputEvidence,
+    detachAtHistoryStartForOlderLoad,
     handleDomScroll,
     isActive,
     markUpwardInputEvidence,
@@ -1218,9 +1271,11 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
       },
       holdRow: (rowId, apply) => {
         cancelPendingStickToBottom();
+        const scrollContainer = scrollContainerRef.current;
+        if (scrollContainer) scrollContainer.style.overflowAnchor = "none";
         setFollowOutput(false);
         const row = measureRows()?.find((candidate) => candidate.id === rowId);
-        if (row) readingAnchor.pin(row);
+        if (row) readingAnchor.pin(row, scrollContainer?.scrollTop ?? 0);
         disclosurePendingRef.current = true;
         apply();
       },
@@ -1240,6 +1295,7 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
     readingAnchor,
     scheduleStickToBottom,
     scrollToMessage,
+    setFollowOutput,
     viewportRef,
   ]);
 

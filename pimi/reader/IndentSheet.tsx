@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type * as pdfjsLib from "pdfjs-dist";
 import { Eye, IndentIncrease } from "lucide-react";
 import { REFERENCE_PATTERN } from "../public/spaces-scannable.js";
-import { InlinePdfFigure, type PaperHighlight } from "./PdfCanvasViewer.js";
+import { InlinePdfFigure, type HighlightAnchor, type PaperHighlight } from "./PdfCanvasViewer.js";
 
 export interface ParsedLine {
   text: string;
@@ -42,6 +42,7 @@ interface IndentSheetProps {
   fontScale: number;
   paperTint: string;
   highlights?: PaperHighlight[];
+  onSelectHighlight?: (hl: PaperHighlight, anchor: HighlightAnchor) => void;
   jumpRequest: { sectionId?: string; page?: number; nonce: number } | null;
   onToggleFocus: () => void;
   onToggleFold: () => void;
@@ -78,10 +79,41 @@ function renderEditorialText(text: string): React.ReactNode {
   return parts.length ? parts : text;
 }
 
-function renderHighlightedText(text: string, highlights?: PaperHighlight[]): React.ReactNode {
-  if (!highlights?.length || !text) return renderEditorialText(text);
+interface HighlightMarkProps {
+  highlight: PaperHighlight;
+  text: string;
+  onClickMark?: (e: React.MouseEvent<HTMLElement>, hl: PaperHighlight) => void;
+}
+
+function HighlightMark({ highlight, text, onClickMark }: HighlightMarkProps) {
+  const handleClick = useCallback(
+    (e: React.MouseEvent<HTMLElement>) => onClickMark?.(e, highlight),
+    [highlight, onClickMark],
+  );
+  const notePreview = highlight.note?.trim();
+  const baseClass =
+    highlight.style === "underline"
+      ? `pr-hl-mark pr-hl-mark-underline pr-hl-u-${highlight.color}`
+      : `pr-hl-mark pr-hl-${highlight.color}`;
+  const markClass = notePreview ? `${baseClass} has-note` : baseClass;
+  return (
+    <mark
+      className={markClass}
+      data-highlight-id={highlight.id}
+      title={notePreview ? `Note: ${notePreview}` : "Click to edit highlight or add note"}
+      onClick={onClickMark ? handleClick : undefined}
+    >
+      {renderEditorialText(text)}
+    </mark>
+  );
+}
+
+function findHighlightSpans(
+  text: string,
+  highlights: PaperHighlight[],
+): Array<{ start: number; end: number; hl: PaperHighlight }> {
   const lower = text.toLowerCase();
-  const spans: Array<{ start: number; end: number; color: string; id: string }> = [];
+  const spans: Array<{ start: number; end: number; hl: PaperHighlight }> = [];
   for (const hl of highlights) {
     const q = hl.quote.replace(/\s+/g, " ").trim();
     if (q.length < 3) continue;
@@ -89,7 +121,6 @@ function renderHighlightedText(text: string, highlights?: PaperHighlight[]): Rea
     let idx = lower.indexOf(qLower);
     let len = qLower.length;
     if (idx < 0 && qLower.length > 18 && lower.length > 14) {
-      // Partial overlap when a highlight spans multiple clause lines.
       const trimmedLine = lower.trim();
       if (trimmedLine.length >= 12 && qLower.includes(trimmedLine)) {
         idx = lower.indexOf(trimmedLine);
@@ -99,10 +130,20 @@ function renderHighlightedText(text: string, highlights?: PaperHighlight[]): Rea
     if (idx < 0) continue;
     const end = idx + len;
     if (spans.some((s) => idx < s.end && end > s.start)) continue;
-    spans.push({ start: idx, end, color: hl.color, id: hl.id });
+    spans.push({ start: idx, end, hl });
   }
-  if (!spans.length) return renderEditorialText(text);
   spans.sort((a, b) => a.start - b.start);
+  return spans;
+}
+
+function renderHighlightedText(
+  text: string,
+  highlights?: PaperHighlight[],
+  onClickMark?: (e: React.MouseEvent<HTMLElement>, hl: PaperHighlight) => void,
+): React.ReactNode {
+  if (!highlights?.length || !text) return renderEditorialText(text);
+  const spans = findHighlightSpans(text, highlights);
+  if (!spans.length) return renderEditorialText(text);
   const out: React.ReactNode[] = [];
   let pos = 0;
   for (const span of spans) {
@@ -114,9 +155,12 @@ function renderHighlightedText(text: string, highlights?: PaperHighlight[]): Rea
       );
     }
     out.push(
-      <mark key={`h-${span.id}-${span.start}`} className={`pr-hl-mark pr-hl-${span.color}`}>
-        {renderEditorialText(text.slice(span.start, span.end))}
-      </mark>,
+      <HighlightMark
+        key={`h-${span.hl.id}-${span.start}`}
+        highlight={span.hl}
+        text={text.slice(span.start, span.end)}
+        onClickMark={onClickMark}
+      />,
     );
     pos = span.end;
   }
@@ -157,6 +201,7 @@ interface EditorialParaProps {
   isCaption?: boolean;
   focused: boolean;
   highlights?: PaperHighlight[];
+  onClickMark?: (e: React.MouseEvent<HTMLElement>, hl: PaperHighlight) => void;
   onFocusPara: (key: string) => void;
 }
 
@@ -168,6 +213,7 @@ function EditorialPara({
   isCaption,
   focused,
   highlights,
+  onClickMark,
   onFocusPara,
 }: EditorialParaProps) {
   const handleClick = useCallback(() => onFocusPara(paraKey), [paraKey, onFocusPara]);
@@ -193,7 +239,7 @@ function EditorialPara({
             (line.continuation ? " indent-cont" : "")
           }
         >
-          {renderHighlightedText(line.text, highlights)}
+          {renderHighlightedText(line.text, highlights, onClickMark)}
         </p>
       ))}
     </div>
@@ -210,6 +256,7 @@ export function IndentSheet({
   fontScale,
   paperTint,
   highlights,
+  onSelectHighlight,
   jumpRequest,
   onToggleFocus,
   onToggleFold,
@@ -261,6 +308,22 @@ export function IndentSheet({
       if (id) onActiveSectionChange?.(id, pg);
     }
   }, [onActiveSectionChange, onScrollProgress]);
+
+  const handleClickMark = useCallback(
+    (e: React.MouseEvent<HTMLElement>, hl: PaperHighlight) => {
+      if (!onSelectHighlight) return;
+      const sel = window.getSelection();
+      if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) return;
+      e.stopPropagation();
+      const box = e.currentTarget.getBoundingClientRect();
+      onSelectHighlight(hl, {
+        x: box.left + box.width / 2,
+        y: box.top,
+        bottomY: box.bottom,
+      });
+    },
+    [onSelectHighlight],
+  );
 
   const handleSmaller = useCallback(() => onChangeScale(-0.08), [onChangeScale]);
   const handleLarger = useCallback(() => onChangeScale(0.08), [onChangeScale]);
@@ -348,6 +411,7 @@ export function IndentSheet({
                     isCaption={Boolean(blk.figureLabel)}
                     focused={focusedParaKey === paraKey}
                     highlights={highlights}
+                    onClickMark={handleClickMark}
                     onFocusPara={setFocusedParaKey}
                   />
                 </React.Fragment>

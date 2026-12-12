@@ -1,11 +1,12 @@
 // Pimi. PolyForm-Noncommercial-1.0.0.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as pdfjsLib from "pdfjs-dist";
-import { Eye, Maximize2, Minimize2, ZoomIn, ZoomOut } from "lucide-react";
+import { Eye, Maximize2, Minimize2, StickyNote, ZoomIn, ZoomOut } from "lucide-react";
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
 
-export type PaperHighlightColor = "yellow" | "rose" | "mint" | "sky";
+export type PaperHighlightColor = "yellow" | "mint" | "sky" | "rose" | "purple";
+export type PaperHighlightStyle = "highlight" | "underline";
 
 export interface PaperHighlightRect {
   x: number;
@@ -18,10 +19,18 @@ export interface PaperHighlight {
   id: string;
   quote: string;
   color: PaperHighlightColor;
+  style?: PaperHighlightStyle;
   pageNumber?: number;
   note?: string;
   rects?: PaperHighlightRect[];
   createdAt?: string;
+}
+
+export interface HighlightAnchor {
+  x: number;
+  y: number;
+  bottomY: number;
+  openNote?: boolean;
 }
 
 export interface TocEntry {
@@ -292,9 +301,15 @@ export function usePdfDocument(
 function PdfHighlightRectBox({
   rect,
   color,
+  highlightStyle,
+  isActive,
+  isPulsing,
 }: {
   rect: PaperHighlightRect;
   color: PaperHighlightColor;
+  highlightStyle?: PaperHighlightStyle;
+  isActive: boolean;
+  isPulsing: boolean;
 }) {
   const style = useMemo<React.CSSProperties>(
     () => ({
@@ -305,7 +320,94 @@ function PdfHighlightRectBox({
     }),
     [rect.x, rect.y, rect.w, rect.h],
   );
-  return <span className={`pr-pdf-hl-rect pr-hl-${color}`} style={style} />;
+  const baseClass =
+    highlightStyle === "underline"
+      ? `pr-pdf-hl-rect pr-pdf-hl-underline pr-hl-u-${color}`
+      : `pr-pdf-hl-rect pr-hl-${color}`;
+  const className = baseClass + (isActive ? " is-active" : "") + (isPulsing ? " is-pulsing" : "");
+  return <span className={className} style={style} />;
+}
+
+interface MarginNotePinProps {
+  highlight: PaperHighlight;
+  topPct: number;
+  isActive: boolean;
+  onSelect: (hl: PaperHighlight, anchor: HighlightAnchor) => void;
+}
+
+function MarginNotePin({ highlight, topPct, isActive, onSelect }: MarginNotePinProps) {
+  const style = useMemo<React.CSSProperties>(() => ({ top: `${topPct}%` }), [topPct]);
+  const handleClick = useCallback(
+    (e: React.MouseEvent<HTMLButtonElement>) => {
+      e.stopPropagation();
+      const box = e.currentTarget.getBoundingClientRect();
+      onSelect(highlight, {
+        x: box.left - 8,
+        y: box.top,
+        bottomY: box.bottom,
+        openNote: true,
+      });
+    },
+    [highlight, onSelect],
+  );
+  const preview = (highlight.note ?? "").trim();
+  const title = preview ? `Note: ${preview}` : "Open note";
+  return (
+    <button
+      type="button"
+      className={`pr-pdf-margin-note pr-margin-note-${highlight.color}${isActive ? " is-active" : ""}`}
+      style={style}
+      title={title}
+      aria-label={title}
+      onClick={handleClick}
+    >
+      <StickyNote size={12.5} strokeWidth={2} />
+      {preview ? <span className="pr-pdf-margin-preview">{preview}</span> : null}
+    </button>
+  );
+}
+
+function findHitHighlight(
+  pageHighlights: PaperHighlight[],
+  nx: number,
+  ny: number,
+): { hl: PaperHighlight; rect: PaperHighlightRect } | null {
+  const padX = 0.005;
+  const padY = 0.005;
+  for (const hl of pageHighlights) {
+    if (!hl.rects?.length) continue;
+    for (const r of hl.rects) {
+      if (
+        nx >= r.x - padX &&
+        nx <= r.x + r.w + padX &&
+        ny >= r.y - padY &&
+        ny <= r.y + r.h + padY
+      ) {
+        return { hl, rect: r };
+      }
+    }
+  }
+  return null;
+}
+
+function computeMarginPins(
+  pageHighlights: PaperHighlight[],
+): Array<{ hl: PaperHighlight; topPct: number }> {
+  const noted = pageHighlights
+    .filter((hl) => Boolean(hl.note?.trim()) || !hl.rects?.length)
+    .map((hl) => ({
+      hl,
+      rawTop: hl.rects && hl.rects.length > 0 ? Math.max(2, Math.min(92, hl.rects[0].y * 100)) : 4,
+    }))
+    .sort((a, b) => a.rawTop - b.rawTop);
+  const out: Array<{ hl: PaperHighlight; topPct: number }> = [];
+  let lastTop = -10;
+  for (const item of noted) {
+    const topPct = Math.min(94, Math.max(item.rawTop, lastTop + 4.4));
+    out.push({ hl: item.hl, topPct });
+    lastTop = topPct;
+  }
+  return out;
 }
 
 interface PdfPageCanvasProps {
@@ -316,6 +418,9 @@ interface PdfPageCanvasProps {
   isActivePage: boolean;
   focusMode: boolean;
   highlights: PaperHighlight[];
+  activeHighlightId: string | null;
+  pulsingHighlightId: string | null;
+  onSelectHighlight?: (hl: PaperHighlight, anchor: HighlightAnchor) => void;
   registerPageEl: (pageNumber: number, el: HTMLDivElement | null) => void;
 }
 
@@ -327,6 +432,9 @@ const PdfPageCanvas = React.memo(function PdfPageCanvas({
   isActivePage,
   focusMode,
   highlights,
+  activeHighlightId,
+  pulsingHighlightId,
+  onSelectHighlight,
   registerPageEl,
 }: PdfPageCanvasProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -335,6 +443,7 @@ const PdfPageCanvas = React.memo(function PdfPageCanvas({
   const [visible, setVisible] = useState(pageNumber <= 3);
   const [rendered, setRendered] = useState(false);
   const [aspect, setAspect] = useState(defaultAspect);
+  const [renderedDims, setRenderedDims] = useState<{ w: number; h: number } | null>(null);
 
   const setRef = useCallback(
     (node: HTMLDivElement | null) => {
@@ -375,6 +484,8 @@ const PdfPageCanvas = React.memo(function PdfPageCanvas({
 
         const scale = targetWidth / baseViewport.width;
         const cssViewport = page.getViewport({ scale });
+        const cssW = Math.floor(cssViewport.width);
+        const cssH = Math.floor(cssViewport.height);
         const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
         const renderViewport = page.getViewport({ scale: scale * dpr });
         const canvas = canvasRef.current;
@@ -382,8 +493,9 @@ const PdfPageCanvas = React.memo(function PdfPageCanvas({
 
         canvas.width = Math.floor(renderViewport.width);
         canvas.height = Math.floor(renderViewport.height);
-        canvas.style.width = `${Math.floor(cssViewport.width)}px`;
-        canvas.style.height = `${Math.floor(cssViewport.height)}px`;
+        canvas.style.width = `${cssW}px`;
+        canvas.style.height = `${cssH}px`;
+        setRenderedDims({ w: cssW, h: cssH });
 
         const ctx = canvas.getContext("2d", { alpha: false });
         if (!ctx) return;
@@ -398,7 +510,15 @@ const PdfPageCanvas = React.memo(function PdfPageCanvas({
         const textHost = textLayerRef.current;
         if (textHost && typeof pdfjsLib.TextLayer === "function") {
           textHost.replaceChildren();
+          textHost.style.setProperty("--total-scale-factor", String(scale));
           textHost.style.setProperty("--scale-factor", String(scale));
+          textHost.style.setProperty("--user-unit", "1");
+          if (typeof pdfjsLib.setLayerDimensions === "function") {
+            pdfjsLib.setLayerDimensions(textHost, cssViewport);
+          } else {
+            textHost.style.width = `${cssW}px`;
+            textHost.style.height = `${cssH}px`;
+          }
           const textLayer = new pdfjsLib.TextLayer({
             textContentSource: page.streamTextContent(),
             container: textHost,
@@ -436,38 +556,91 @@ const PdfPageCanvas = React.memo(function PdfPageCanvas({
 
   const pageStyle = useMemo<React.CSSProperties>(
     () => ({
-      width: `${Math.floor(targetWidth)}px`,
-      minHeight: `${Math.max(240, Math.round(targetWidth * aspect))}px`,
+      width: `${renderedDims?.w ?? Math.floor(targetWidth)}px`,
+      height: `${renderedDims?.h ?? Math.max(240, Math.round(targetWidth * aspect))}px`,
     }),
-    [targetWidth, aspect],
+    [renderedDims, targetWidth, aspect],
   );
 
   const pageClass = "pr-pdf-page" + (focusMode && !isActivePage ? " is-dimmed" : "");
 
   const pageHighlights = useMemo(
-    () => highlights.filter((h) => h.pageNumber === pageNumber && h.rects && h.rects.length > 0),
+    () => highlights.filter((h) => h.pageNumber === pageNumber),
     [highlights, pageNumber],
   );
 
+  const rectHighlights = useMemo(
+    () => pageHighlights.filter((h) => h.rects && h.rects.length > 0),
+    [pageHighlights],
+  );
+
+  const marginPins = useMemo(() => computeMarginPins(pageHighlights), [pageHighlights]);
+
+  const handlePageClick = useCallback(
+    (e: React.MouseEvent<HTMLDivElement>) => {
+      if (!onSelectHighlight || rectHighlights.length === 0) return;
+      const sel = window.getSelection();
+      if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) return;
+      const el = hostRef.current;
+      if (!el) return;
+      const box = el.getBoundingClientRect();
+      if (box.width <= 10 || box.height <= 10) return;
+      const nx = (e.clientX - box.left) / box.width;
+      const ny = (e.clientY - box.top) / box.height;
+      const hit = findHitHighlight(rectHighlights, nx, ny);
+      if (!hit) return;
+      const rectTop = box.top + hit.rect.y * box.height;
+      const rectBottom = box.top + (hit.rect.y + hit.rect.h) * box.height;
+      const rectCenterX = box.left + (hit.rect.x + hit.rect.w / 2) * box.width;
+      onSelectHighlight(hit.hl, { x: rectCenterX, y: rectTop, bottomY: rectBottom });
+    },
+    [onSelectHighlight, rectHighlights],
+  );
+
   return (
-    <div ref={setRef} className={pageClass} data-page-number={pageNumber} style={pageStyle}>
-      <canvas ref={canvasRef} className={rendered ? "pr-pdf-canvas is-ready" : "pr-pdf-canvas"} />
-      {pageHighlights.length > 0 ? (
-        <div className="pr-pdf-highlights" aria-hidden="true">
-          {pageHighlights.map((hl) =>
-            hl.rects?.map((r) => (
-              <PdfHighlightRectBox
-                key={`${hl.id}-${r.x}-${r.y}-${r.w}-${r.h}`}
-                rect={r}
-                color={hl.color}
-              />
-            )),
-          )}
+    <div className="pr-pdf-page-wrap">
+      <div
+        ref={setRef}
+        className={pageClass}
+        data-page-number={pageNumber}
+        style={pageStyle}
+        onClick={handlePageClick}
+      >
+        <canvas ref={canvasRef} className={rendered ? "pr-pdf-canvas is-ready" : "pr-pdf-canvas"} />
+        {rectHighlights.length > 0 ? (
+          <div className="pr-pdf-highlights" aria-hidden="true">
+            {rectHighlights.map((hl) =>
+              hl.rects?.map((r) => (
+                <PdfHighlightRectBox
+                  key={`${hl.id}-${r.x}-${r.y}-${r.w}-${r.h}`}
+                  rect={r}
+                  color={hl.color}
+                  highlightStyle={hl.style}
+                  isActive={hl.id === activeHighlightId}
+                  isPulsing={hl.id === pulsingHighlightId}
+                />
+              )),
+            )}
+          </div>
+        ) : null}
+        <div ref={textLayerRef} className="pr-pdf-text-layer textLayer" />
+        {!rendered && <div className="pr-pdf-page-skeleton">Page {pageNumber}</div>}
+        <span className="pr-pdf-page-badge">{pageNumber}</span>
+      </div>
+
+      {marginPins.length > 0 && onSelectHighlight ? (
+        <div className="pr-pdf-margin-rail" aria-label={`Notes on page ${pageNumber}`}>
+          {marginPins.map(({ hl, topPct }) => (
+            <MarginNotePin
+              key={hl.id}
+              highlight={hl}
+              topPct={topPct}
+              isActive={hl.id === activeHighlightId}
+              onSelect={onSelectHighlight}
+            />
+          ))}
         </div>
       ) : null}
-      <div ref={textLayerRef} className="pr-pdf-text-layer textLayer" />
-      {!rendered && <div className="pr-pdf-page-skeleton">Page {pageNumber}</div>}
-      <span className="pr-pdf-page-badge">{pageNumber}</span>
     </div>
   );
 });
@@ -590,12 +763,22 @@ export const InlinePdfFigure = React.memo(function InlinePdfFigure({
   );
 });
 
+export interface PdfJumpRequest {
+  page: number;
+  highlightId?: string;
+  yRatio?: number;
+  nonce: number;
+}
+
 interface PdfCanvasViewerProps {
   docState: PdfDocumentState;
   focusMode: boolean;
   isMaximized?: boolean;
   highlights: PaperHighlight[];
-  jumpRequest: { page: number; nonce: number } | null;
+  activeHighlightId?: string | null;
+  jumpRequest: PdfJumpRequest | null;
+  onSelectHighlight?: (hl: PaperHighlight, anchor: HighlightAnchor) => void;
+  onQuickPageNote?: (pageNumber: number, anchor: HighlightAnchor) => void;
   onToggleFocus: () => void;
   onToggleMaximize?: () => void;
   onActivePageChange?: (page: number) => void;
@@ -606,7 +789,10 @@ export function PdfCanvasViewer({
   focusMode,
   isMaximized = false,
   highlights,
+  activeHighlightId = null,
   jumpRequest,
+  onSelectHighlight,
+  onQuickPageNote,
   onToggleFocus,
   onToggleMaximize,
   onActivePageChange,
@@ -619,6 +805,7 @@ export function PdfCanvasViewer({
   const [currentPage, setCurrentPage] = useState(1);
   const [containerWidth, setContainerWidth] = useState(640);
   const [zoom, setZoom] = useState(1);
+  const [pulsingHighlightId, setPulsingHighlightId] = useState<string | null>(null);
 
   const registerPageEl = useCallback((pageNumber: number, el: HTMLDivElement | null) => {
     if (el) pageElsRef.current.set(pageNumber, el);
@@ -647,9 +834,19 @@ export function PdfCanvasViewer({
     if (!scroller || !el) return;
     const sRect = scroller.getBoundingClientRect();
     const eRect = el.getBoundingClientRect();
-    const top = Math.max(0, scroller.scrollTop + eRect.top - sRect.top - 16);
+    const yOffset =
+      typeof jumpRequest.yRatio === "number"
+        ? Math.max(0, eRect.height * jumpRequest.yRatio - sRect.height * 0.28)
+        : -16;
+    const top = Math.max(0, scroller.scrollTop + eRect.top - sRect.top + yOffset);
     scroller.scrollTo({ top, behavior: "smooth" });
     setCurrentPage(jumpRequest.page);
+    if (jumpRequest.highlightId) {
+      setPulsingHighlightId(jumpRequest.highlightId);
+      const timer = window.setTimeout(() => setPulsingHighlightId(null), 1500);
+      return () => window.clearTimeout(timer);
+    }
+    return undefined;
   }, [jumpRequest]);
 
   const handleScroll = useCallback(() => {
@@ -701,8 +898,22 @@ export function PdfCanvasViewer({
   );
   const handleZoomReset = useCallback(() => setZoom(1), []);
 
-  const maxBaseWidth = isMaximized ? Math.max(980, containerWidth - 48) : 880;
-  const baseWidth = Math.max(280, Math.min(maxBaseWidth, containerWidth - 48));
+  const handleQuickPageNoteClick = useCallback(
+    (e: React.MouseEvent<HTMLButtonElement>) => {
+      if (!onQuickPageNote) return;
+      const box = e.currentTarget.getBoundingClientRect();
+      onQuickPageNote(currentPage, {
+        x: box.left + box.width / 2,
+        y: box.top - 10,
+        bottomY: box.bottom,
+        openNote: true,
+      });
+    },
+    [currentPage, onQuickPageNote],
+  );
+
+  const maxBaseWidth = isMaximized ? Math.max(980, containerWidth - 64) : 880;
+  const baseWidth = Math.max(280, Math.min(maxBaseWidth, containerWidth - 64));
   const targetWidth = Math.round(baseWidth * zoom);
   const pages = useMemo(
     () => (numPages > 0 ? Array.from({ length: numPages }, (_, i) => i + 1) : []),
@@ -727,6 +938,9 @@ export function PdfCanvasViewer({
                   isActivePage={pg === currentPage}
                   focusMode={focusMode}
                   highlights={highlights}
+                  activeHighlightId={activeHighlightId}
+                  pulsingHighlightId={pulsingHighlightId}
+                  onSelectHighlight={onSelectHighlight}
                   registerPageEl={registerPageEl}
                 />
               ))}
@@ -791,6 +1005,19 @@ export function PdfCanvasViewer({
               <Eye size={13.5} strokeWidth={1.75} />
               <span>Focus</span>
             </button>
+
+            {onQuickPageNote ? (
+              <button
+                type="button"
+                className="pr-chip-toggle"
+                data-action="pdf-quick-note"
+                title={`Add a note anchored to page ${currentPage}`}
+                onClick={handleQuickPageNoteClick}
+              >
+                <StickyNote size={13.5} strokeWidth={1.75} />
+                <span>Note</span>
+              </button>
+            ) : null}
 
             {onToggleMaximize ? (
               <button

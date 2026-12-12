@@ -809,11 +809,16 @@
   gap: 18px;
 }
 
+.pr-pdf-page-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: flex-start;
+  justify-content: center;
+}
+
 .pr-pdf-page {
   position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  display: block;
   background: #ffffff;
   border-radius: 6px;
   box-shadow:
@@ -821,6 +826,85 @@
     0 0 0 1px light-dark(rgb(0 0 0 / 0.06), rgb(255 255 255 / 0.08));
   overflow: hidden;
   transition: opacity 200ms ease;
+}
+
+.pr-pdf-page .pr-pdf-canvas {
+  display: block;
+}
+
+.pr-pdf-margin-rail {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 8px;
+  width: 24px;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.pr-pdf-margin-note {
+  position: absolute;
+  right: 0;
+  transform: translateY(-2px);
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid rgb(0 0 0 / 0.12);
+  border-radius: 7px;
+  background: #fef9c3;
+  color: #854d0e;
+  font: inherit;
+  box-shadow:
+    0 2px 6px rgb(0 0 0 / 0.14),
+    0 0 0 1px rgb(255 255 255 / 0.65) inset;
+  cursor: pointer;
+  transition:
+    transform 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.pr-pdf-margin-note:hover,
+.pr-pdf-margin-note.is-active {
+  transform: translateY(-3px) scale(1.1);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.22);
+}
+
+.pr-pdf-margin-preview {
+  display: none;
+}
+
+.pr-margin-note-yellow {
+  background: #fef08a;
+  color: #854d0e;
+  border-color: #eab308;
+}
+
+.pr-margin-note-mint {
+  background: #bbf7d0;
+  color: #166534;
+  border-color: #22c55e;
+}
+
+.pr-margin-note-sky {
+  background: #bae6fd;
+  color: #075985;
+  border-color: #0ea5e9;
+}
+
+.pr-margin-note-rose {
+  background: #fecdd3;
+  color: #9f1239;
+  border-color: #f43f5e;
+}
+
+.pr-margin-note-purple {
+  background: #e9d5ff;
+  color: #6b21a8;
+  border-color: #a855f7;
 }
 
 .pr-pdf-page.is-dimmed {
@@ -1226,7 +1310,7 @@
 }
 
 .pr-notes-inner {
-  width: 300px;
+  width: 324px;
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -1242,8 +1326,8 @@
 }
 
 .pr-drawer-notes {
-  flex: 1;
-  min-height: 220px;
+  flex: 0 0 auto;
+  min-height: 140px;
 }
 
 .pr-drawer-head {
@@ -1422,18 +1506,30 @@
   font-size: 12.5px;
 }
 
-/* ---- PDF.js Selectable Text Layer, Paper Highlights & Floating Selection Bar ---- */
+/* ---- PDF.js v6 Selectable Text Layer (exact pdf_viewer.css metrics), Apple Books Highlights & Anchored Notes ---- */
 .pr-pdf-text-layer {
+  color-scheme: only light;
   position: absolute;
+  text-align: initial;
   inset: 0;
-  overflow: hidden;
+  overflow: clip;
+  opacity: 1;
   line-height: 1;
+  letter-spacing: normal;
+  word-spacing: normal;
+  -webkit-text-size-adjust: none;
   text-size-adjust: none;
   forced-color-adjust: none;
   transform-origin: 0 0;
+  caret-color: CanvasText;
   z-index: 2;
   user-select: text;
   -webkit-user-select: text;
+  --min-font-size: 1;
+  --user-unit: 1;
+  --total-scale-factor: var(--scale-factor, 1);
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
 }
 
 .pr-pdf-text-layer :is(span, br) {
@@ -1442,10 +1538,51 @@
   white-space: pre;
   cursor: text;
   transform-origin: 0% 0%;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.pr-pdf-text-layer > :not(.markedContent),
+.pr-pdf-text-layer .markedContent span:not(.markedContent) {
+  z-index: 1;
+  --font-height: 0;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  --scale-x: 1;
+  --rotate: 0deg;
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+
+.pr-pdf-text-layer .markedContent {
+  display: contents;
+}
+
+.pr-pdf-text-layer span[role="img"] {
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+}
+
+.pr-pdf-text-layer .endOfContent {
+  display: block;
+  position: absolute;
+  inset: 100% 0 0;
+  z-index: 0;
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.pr-pdf-text-layer.selecting .endOfContent {
+  top: 0;
 }
 
 .pr-pdf-text-layer ::selection {
-  background: color-mix(in srgb, var(--accent) 32%, transparent);
+  background: rgb(56 139 253 / 0.28);
+  color: transparent;
+}
+
+.pr-pdf-text-layer br::selection {
+  background: transparent;
 }
 
 .pr-pdf-highlights {
@@ -1457,93 +1594,192 @@
 
 .pr-pdf-hl-rect {
   position: absolute;
-  border-radius: 2px;
+  border-radius: 3px;
   mix-blend-mode: multiply;
+  transition:
+    box-shadow 180ms ease,
+    filter 180ms ease;
+}
+
+.pr-pdf-hl-rect.is-active {
+  box-shadow: 0 0 0 1.5px rgb(0 0 0 / 0.24);
+  filter: saturate(1.15);
+}
+
+.pr-pdf-hl-rect.is-pulsing {
+  animation: prHighlightPulse 1.4s ease-out;
+}
+
+@keyframes prHighlightPulse {
+  0% {
+    box-shadow: 0 0 0 4px rgb(59 130 246 / 0.65);
+    filter: saturate(1.4);
+  }
+  55% {
+    box-shadow: 0 0 0 6px rgb(59 130 246 / 0.25);
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+    filter: none;
+  }
+}
+
+.pr-pdf-hl-underline {
+  background: transparent !important;
+  mix-blend-mode: normal;
+  border-radius: 0;
+  border-bottom: 2.25px solid #ef4444;
+}
+
+.pr-hl-u-yellow {
+  border-bottom-color: #eab308;
+}
+
+.pr-hl-u-mint {
+  border-bottom-color: #22c55e;
+}
+
+.pr-hl-u-sky {
+  border-bottom-color: #0ea5e9;
+}
+
+.pr-hl-u-rose {
+  border-bottom-color: #ef4444;
+}
+
+.pr-hl-u-purple {
+  border-bottom-color: #a855f7;
 }
 
 .pr-hl-yellow {
-  background: rgb(253 224 71 / 0.45);
-}
-
-.pr-hl-rose {
-  background: rgb(251 113 133 / 0.34);
+  background: rgb(254 228 76 / 0.52);
 }
 
 .pr-hl-mint {
-  background: rgb(74 222 128 / 0.34);
+  background: rgb(110 231 150 / 0.42);
 }
 
 .pr-hl-sky {
-  background: rgb(56 189 248 / 0.34);
+  background: rgb(103 204 252 / 0.42);
+}
+
+.pr-hl-rose {
+  background: rgb(253 142 162 / 0.42);
+}
+
+.pr-hl-purple {
+  background: rgb(196 155 255 / 0.42);
 }
 
 .pr-hl-mark {
   color: inherit;
   border-radius: 3px;
   padding: 0 2px;
+  cursor: pointer;
+  transition: filter 120ms ease;
+}
+
+.pr-hl-mark:hover {
+  filter: brightness(0.96);
+}
+
+.pr-hl-mark.has-note {
+  box-shadow: inset 0 -1.5px 0 rgb(0 0 0 / 0.28);
+}
+
+.pr-hl-mark-underline {
+  background: transparent !important;
+  border-radius: 0;
+  padding: 0;
+  border-bottom: 2px solid #ef4444;
 }
 
 .pr-hl-mark.pr-hl-yellow {
-  background: light-dark(rgb(253 224 71 / 0.45), rgb(250 204 21 / 0.28));
-}
-
-.pr-hl-mark.pr-hl-rose {
-  background: light-dark(rgb(251 113 133 / 0.3), rgb(251 113 133 / 0.28));
+  background: light-dark(rgb(254 228 76 / 0.5), rgb(250 204 21 / 0.3));
 }
 
 .pr-hl-mark.pr-hl-mint {
-  background: light-dark(rgb(74 222 128 / 0.3), rgb(74 222 128 / 0.24));
+  background: light-dark(rgb(110 231 150 / 0.38), rgb(74 222 128 / 0.25));
 }
 
 .pr-hl-mark.pr-hl-sky {
-  background: light-dark(rgb(56 189 248 / 0.3), rgb(56 189 248 / 0.26));
+  background: light-dark(rgb(103 204 252 / 0.38), rgb(56 189 248 / 0.26));
 }
 
-/* Floating Selection Action Bar */
-.pr-selection-bar {
+.pr-hl-mark.pr-hl-rose {
+  background: light-dark(rgb(253 142 162 / 0.38), rgb(251 113 133 / 0.28));
+}
+
+.pr-hl-mark.pr-hl-purple {
+  background: light-dark(rgb(196 155 255 / 0.38), rgb(192 132 252 / 0.28));
+}
+
+/* Apple Books Floating Selection & Inline Anchored Note Popover */
+.pr-popover-anchor {
   position: fixed;
+  z-index: 75;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  animation: prPopIn 130ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pr-popover-above {
   transform: translate(-50%, -100%);
-  z-index: 70;
+}
+
+.pr-popover-below {
+  transform: translate(-50%, 0);
+}
+
+.pr-selection-bar {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 34px;
-  padding: 0 8px;
+  height: 36px;
+  padding: 0 9px;
   border: 1px solid var(--control-line);
   border-radius: 999px;
   background: color-mix(in srgb, var(--canvas) 94%, transparent);
-  backdrop-filter: blur(14px);
-  box-shadow: var(--shadow);
-  animation: prPopIn 120ms cubic-bezier(0.22, 1, 0.36, 1);
+  backdrop-filter: blur(18px);
+  box-shadow:
+    0 10px 28px rgb(0 0 0 / 0.18),
+    0 1px 3px rgb(0 0 0 / 0.08);
 }
 
 .pr-sel-colors {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   padding: 0 2px;
 }
 
 .pr-sel-dot {
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
   padding: 0;
-  border: 1px solid rgb(0 0 0 / 0.16);
+  border: 1.5px solid rgb(0 0 0 / 0.16);
   border-radius: 50%;
   cursor: pointer;
-  transition: transform 110ms ease;
+  transition:
+    transform 110ms ease,
+    box-shadow 110ms ease;
 }
 
 .pr-sel-dot:hover {
   transform: scale(1.18);
 }
 
-.pr-sel-dot-yellow {
-  background: #fde047;
+.pr-sel-dot.is-active {
+  transform: scale(1.15);
+  box-shadow:
+    0 0 0 2px var(--canvas),
+    0 0 0 3.5px var(--text);
 }
 
-.pr-sel-dot-rose {
-  background: #fb7185;
+.pr-sel-dot-yellow {
+  background: #fde047;
 }
 
 .pr-sel-dot-mint {
@@ -1554,11 +1790,19 @@
   background: #38bdf8;
 }
 
+.pr-sel-dot-rose {
+  background: #fb7185;
+}
+
+.pr-sel-dot-purple {
+  background: #c084fc;
+}
+
 .pr-sel-btn {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 24px;
+  height: 25px;
   padding: 0 8px;
   border: 0;
   border-radius: 999px;
@@ -1569,53 +1813,243 @@
   font-weight: 550;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 110ms ease;
+  transition:
+    background-color 110ms ease,
+    color 110ms ease;
 }
 
 .pr-sel-btn:hover {
   background: var(--hover);
 }
 
+.pr-sel-btn.is-active {
+  background: var(--selected);
+  color: var(--text);
+}
+
 .pr-sel-btn-accent {
   color: var(--accent);
 }
 
+.pr-sel-underline-btn {
+  color: #ef4444;
+}
+
+.pr-sel-danger-btn:hover {
+  color: #ef4444;
+  background: rgb(239 68 68 / 0.12);
+}
+
 .pr-sel-icon-btn {
-  width: 24px;
+  width: 25px;
   padding: 0;
   justify-content: center;
+}
+
+/* Anchored Apple Books Inline Note Card */
+.pr-inline-note-card {
+  width: 356px;
+  max-width: calc(100vw - 24px);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--control-line);
+  border-top-width: 3.5px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--canvas) 97%, transparent);
+  backdrop-filter: blur(20px);
+  box-shadow:
+    0 16px 40px rgb(0 0 0 / 0.22),
+    0 2px 6px rgb(0 0 0 / 0.08);
+  overflow: hidden;
+}
+
+.pr-note-card-yellow {
+  border-top-color: #eab308;
+}
+
+.pr-note-card-mint {
+  border-top-color: #22c55e;
+}
+
+.pr-note-card-sky {
+  border-top-color: #0ea5e9;
+}
+
+.pr-note-card-rose {
+  border-top-color: #f43f5e;
+}
+
+.pr-note-card-purple {
+  border-top-color: #a855f7;
+}
+
+.pr-inline-note-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px 7px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.pr-inline-note-quote {
+  flex: 1;
+  min-width: 0;
+  font-size: 11.5px;
+  font-style: italic;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pr-inline-note-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.pr-inline-note-close:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.pr-inline-note-textarea {
+  width: 100%;
+  min-height: 92px;
+  max-height: 220px;
+  padding: 10px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.52;
+  resize: vertical;
+  outline: none;
+}
+
+.pr-inline-note-textarea::placeholder {
+  color: var(--muted);
+}
+
+.pr-inline-note-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px 7px 12px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.pr-inline-note-hint {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.pr-inline-note-done {
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--control-line);
+  border-radius: 6px;
+  background: var(--canvas);
+  color: var(--text);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pr-inline-note-done:hover {
+  background: var(--raised);
 }
 
 .pr-ask-btn {
   color: var(--text);
 }
 
-/* Highlights list inside Notes drawer */
+/* Apple Books Notebook Drawer: Filters, Highlights & Inline Notes */
+.pr-hl-filter-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.pr-hl-filter-pill {
+  height: 23px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--canvas);
+  color: var(--muted);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 550;
+  cursor: pointer;
+  transition:
+    background-color 110ms ease,
+    color 110ms ease,
+    border-color 110ms ease;
+}
+
+.pr-hl-filter-pill:hover {
+  color: var(--text);
+  border-color: var(--control-line);
+}
+
+.pr-hl-filter-pill.is-active {
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--canvas);
+}
+
+.pr-hl-filter-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+}
+
+.pr-hl-filter-dot {
+  width: 13px;
+  height: 13px;
+}
+
 .pr-hl-list {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  max-height: 220px;
-  overflow-y: auto;
 }
 
 .pr-hl-card {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 8px 10px;
+  gap: 7px;
+  padding: 9px 10px;
   border: 1px solid var(--line);
-  border-left-width: 3px;
-  border-radius: 8px;
+  border-left-width: 3.5px;
+  border-radius: 9px;
   background: var(--canvas);
+  transition: border-color 130ms ease;
+}
+
+.pr-hl-card:hover {
+  border-color: var(--control-line);
 }
 
 .pr-hl-card-yellow {
   border-left-color: #eab308;
-}
-
-.pr-hl-card-rose {
-  border-left-color: #f43f5e;
 }
 
 .pr-hl-card-mint {
@@ -1626,9 +2060,23 @@
   border-left-color: #0ea5e9;
 }
 
+.pr-hl-card-rose {
+  border-left-color: #f43f5e;
+}
+
+.pr-hl-card-purple {
+  border-left-color: #a855f7;
+}
+
+.pr-hl-card.is-underline .pr-hl-quote {
+  text-decoration: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 2px;
+}
+
 .pr-hl-quote {
   display: -webkit-box;
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: 4;
   -webkit-box-orient: vertical;
   overflow: hidden;
   width: 100%;
@@ -1644,8 +2092,57 @@
 }
 
 .pr-hl-quote:hover {
+  opacity: 0.86;
+}
+
+.pr-hl-note-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
   color: var(--text);
-  opacity: 0.88;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.46;
+  text-align: left;
+  white-space: pre-wrap;
+  word-break: break-word;
+  cursor: pointer;
+  transition: border-color 120ms ease;
+}
+
+.pr-hl-note-body svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--muted);
+}
+
+.pr-hl-note-body:hover {
+  border-color: var(--control-line);
+}
+
+.pr-hl-note-editor {
+  display: flex;
+  flex-direction: column;
+}
+
+.pr-hl-note-input {
+  width: 100%;
+  min-height: 64px;
+  padding: 7px 8px;
+  border: 1px solid var(--focus);
+  border-radius: 7px;
+  background: var(--canvas);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.46;
+  resize: vertical;
+  outline: none;
 }
 
 .pr-hl-meta {
@@ -1664,6 +2161,12 @@
   font: inherit;
   font-size: 10.5px;
   font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.pr-hl-page:hover {
+  color: var(--text);
+  border-color: var(--control-line);
 }
 
 .pr-hl-actions {

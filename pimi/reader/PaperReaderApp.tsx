@@ -5,13 +5,20 @@ import { parseScannablePaper } from "../public/spaces-scannable.js";
 import {
   PdfCanvasViewer,
   usePdfDocument,
+  type HighlightAnchor,
   type PaperHighlight,
   type PaperHighlightColor,
+  type PaperHighlightStyle,
+  type PdfJumpRequest,
   type TocEntry,
 } from "./PdfCanvasViewer.js";
 import { IndentSheet, type ParsedPaper } from "./IndentSheet.js";
 import { NonPdfOriginal, NotesDrawer, ReaderTopbar, TocSidebar } from "./ReaderPanels.js";
-import { SelectionPopover, type SelectionDraft } from "./SelectionPopover.js";
+import {
+  SelectionPopover,
+  type ActiveHighlightEdit,
+  type SelectionDraft,
+} from "./SelectionPopover.js";
 
 export type ReaderMode = "original" | "split" | "scannable";
 
@@ -178,6 +185,11 @@ export function PaperReaderApp(props: PaperReaderProps) {
   const [titleDraft, setTitleDraft] = useState(displayTitle);
   const [noteDraft, setNoteDraft] = useState(item.note ?? "");
   const [highlights, setHighlights] = useState<PaperHighlight[]>(item.highlights ?? []);
+  const [activeEditState, setActiveEditState] = useState<{
+    id: string;
+    anchor: HighlightAnchor;
+  } | null>(null);
+  const [lastHighlightColor, setLastHighlightColor] = useState<PaperHighlightColor>("yellow");
   const [noteSaveState, setNoteSaveState] = useState<"" | "Saving…" | "Saved">("");
   const [tagDraft, setTagDraft] = useState("");
   const [autoTagging, setAutoTagging] = useState(false);
@@ -192,7 +204,7 @@ export function PaperReaderApp(props: PaperReaderProps) {
   const [activeSectionId, setActiveSectionId] = useState<string>("");
   const [scrollProgress, setScrollProgress] = useState<number>(0);
 
-  const [pdfJump, setPdfJump] = useState<{ page: number; nonce: number } | null>(null);
+  const [pdfJump, setPdfJump] = useState<PdfJumpRequest | null>(null);
   const [indentJump, setIndentJump] = useState<{
     sectionId?: string;
     page?: number;
@@ -208,6 +220,7 @@ export function PaperReaderApp(props: PaperReaderProps) {
   } | null>(null);
   const splitStageRef = useRef<HTMLDivElement | null>(null);
   const noteTimerRef = useRef<number | null>(null);
+  const hlSaveTimerRef = useRef<number | null>(null);
 
   const needsClientText = !paperLoading && (!paper?.text || paper.text.trim().length < 80);
   const pdfDocState = usePdfDocument(pdfUrl, {
@@ -246,6 +259,7 @@ export function PaperReaderApp(props: PaperReaderProps) {
     setScrollProgress(0);
     setTocQuery("");
     setPdfMaximized(false);
+    setActiveEditState(null);
     preMaxLayoutRef.current = null;
     setTocOpen(window.innerWidth >= 1040 && isReadablePaper);
   }, [item.id, isReadablePaper]);
@@ -253,6 +267,7 @@ export function PaperReaderApp(props: PaperReaderProps) {
   useEffect(() => {
     return () => {
       if (noteTimerRef.current) window.clearTimeout(noteTimerRef.current);
+      if (hlSaveTimerRef.current) window.clearTimeout(hlSaveTimerRef.current);
     };
   }, []);
 
@@ -489,64 +504,160 @@ export function PaperReaderApp(props: PaperReaderProps) {
   );
 
   const formatAgentPrompt = useCallback(
-    (quote?: string, pageNumber?: number) => {
+    (quote?: string, pageNumber?: number, attachedNote?: string) => {
       const pageLabel = pageNumber ? `, p. ${pageNumber}` : "";
       if (quote) {
-        return `Regarding "${displayTitle}" (space:${item.id}${pageLabel}):\n> ${quote}\n\n`;
+        const noteBlock = attachedNote?.trim() ? `\nMy note: ${attachedNote.trim()}\n` : "";
+        return `Regarding "${displayTitle}" (space:${item.id}${pageLabel}):\n> ${quote}${noteBlock}\n\n`;
       }
       return `Regarding "${displayTitle}" (space:${item.id}${activePage ? `, p. ${activePage}` : ""}): `;
     },
     [activePage, displayTitle, item.id],
   );
 
+  const persistHighlights = useCallback(
+    (next: PaperHighlight[], debounced = false) => {
+      if (hlSaveTimerRef.current) {
+        window.clearTimeout(hlSaveTimerRef.current);
+        hlSaveTimerRef.current = null;
+      }
+      if (!debounced) {
+        void onSaveHighlights(next);
+        return;
+      }
+      hlSaveTimerRef.current = window.setTimeout(() => {
+        hlSaveTimerRef.current = null;
+        void onSaveHighlights(next);
+      }, 320);
+    },
+    [onSaveHighlights],
+  );
+
   const handleAddHighlight = useCallback(
-    (draft: SelectionDraft, color: PaperHighlightColor) => {
+    (
+      draft: SelectionDraft,
+      color: PaperHighlightColor,
+      style: PaperHighlightStyle,
+      openNoteAfter = false,
+    ) => {
+      setLastHighlightColor(color);
       const entry: PaperHighlight = {
         id: `hl-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
         quote: draft.quote,
         color,
+        ...(style === "underline" ? { style } : {}),
         ...(draft.pageNumber ? { pageNumber: draft.pageNumber } : {}),
         ...(draft.rects && draft.rects.length > 0 ? { rects: draft.rects } : {}),
         createdAt: new Date().toISOString(),
       };
       setHighlights((prev) => {
-        const next = [entry, ...prev].slice(0, 200);
-        void onSaveHighlights(next);
+        const next = [entry, ...prev].slice(0, 500);
+        persistHighlights(next, false);
+        return next;
+      });
+      if (openNoteAfter) {
+        setActiveEditState({
+          id: entry.id,
+          anchor: { x: draft.x, y: draft.y, bottomY: draft.bottomY, openNote: true },
+        });
+      }
+    },
+    [persistHighlights],
+  );
+
+  const handleQuickPageNote = useCallback(
+    (pageNumber: number, anchor: HighlightAnchor) => {
+      const entry: PaperHighlight = {
+        id: `hl-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        quote: `Page ${pageNumber} note`,
+        color: lastHighlightColor,
+        pageNumber,
+        note: "",
+        createdAt: new Date().toISOString(),
+      };
+      setHighlights((prev) => {
+        const next = [entry, ...prev].slice(0, 500);
+        persistHighlights(next, false);
+        return next;
+      });
+      setActiveEditState({
+        id: entry.id,
+        anchor: { ...anchor, openNote: true },
+      });
+    },
+    [lastHighlightColor, persistHighlights],
+  );
+
+  const handleUpdateHighlight = useCallback(
+    (id: string, patch: Partial<Pick<PaperHighlight, "color" | "style" | "note">>) => {
+      if (patch.color) setLastHighlightColor(patch.color);
+      const isNoteOnly =
+        patch.note !== undefined && patch.color === undefined && patch.style === undefined;
+      setHighlights((prev) => {
+        const next = prev.map((h) => {
+          if (h.id !== id) return h;
+          const updated: PaperHighlight = { ...h, ...patch };
+          if (updated.style === "highlight") delete updated.style;
+          if (updated.note !== undefined && updated.note.length === 0) delete updated.note;
+          return updated;
+        });
+        persistHighlights(next, isNoteOnly);
         return next;
       });
     },
-    [onSaveHighlights],
+    [persistHighlights],
   );
 
   const handleRemoveHighlight = useCallback(
     (id: string) => {
+      setActiveEditState((cur) => (cur?.id === id ? null : cur));
       setHighlights((prev) => {
         const next = prev.filter((h) => h.id !== id);
-        void onSaveHighlights(next);
+        persistHighlights(next, false);
         return next;
       });
     },
-    [onSaveHighlights],
+    [persistHighlights],
   );
+
+  const handleSelectHighlight = useCallback((hl: PaperHighlight, anchor: HighlightAnchor) => {
+    setActiveEditState({ id: hl.id, anchor });
+  }, []);
+
+  const handleCloseHighlightEdit = useCallback(() => {
+    setActiveEditState(null);
+  }, []);
+
+  const activeEdit: ActiveHighlightEdit | null = useMemo(() => {
+    if (!activeEditState) return null;
+    const hl = highlights.find((h) => h.id === activeEditState.id);
+    if (!hl) return null;
+    return { highlight: hl, anchor: activeEditState.anchor };
+  }, [activeEditState, highlights]);
 
   const handleJumpHighlight = useCallback((hl: PaperHighlight) => {
     if (!hl.pageNumber) return;
     const nonce = Date.now();
     setActivePage(hl.pageNumber);
-    setPdfJump({ page: hl.pageNumber, nonce });
+    setPdfJump({
+      page: hl.pageNumber,
+      highlightId: hl.id,
+      yRatio: hl.rects && hl.rects.length > 0 ? hl.rects[0].y : undefined,
+      nonce,
+    });
     setIndentJump({ page: hl.pageNumber, nonce });
   }, []);
 
-  const handleAskSelection = useCallback(
-    (draft: SelectionDraft) => {
-      void onAskAgent(formatAgentPrompt(draft.quote, draft.pageNumber));
+  const handleAskWithQuote = useCallback(
+    (quote: string, pageNumber?: number, attachedNote?: string) => {
+      void onAskAgent(formatAgentPrompt(quote, pageNumber, attachedNote));
     },
     [formatAgentPrompt, onAskAgent],
   );
 
   const handleAskHighlight = useCallback(
     (hl: PaperHighlight) => {
-      void onAskAgent(formatAgentPrompt(hl.quote, hl.pageNumber));
+      void onAskAgent(formatAgentPrompt(hl.quote, hl.pageNumber, hl.note));
     },
     [formatAgentPrompt, onAskAgent],
   );
@@ -554,23 +665,6 @@ export function PaperReaderApp(props: PaperReaderProps) {
   const handleAskPaper = useCallback(() => {
     void onAskAgent(formatAgentPrompt());
   }, [formatAgentPrompt, onAskAgent]);
-
-  const handleAddSelectionToNotes = useCallback(
-    (draft: SelectionDraft) => {
-      const pageSuffix = draft.pageNumber ? ` (p. ${draft.pageNumber})` : "";
-      const snippet = `> ${draft.quote}${pageSuffix}`;
-      setNoteDraft((prev) => {
-        const next = prev.trim() ? `${prev.trimEnd()}\n\n${snippet}\n` : `${snippet}\n`;
-        void Promise.resolve(onSaveNote(next)).then(() => setNoteSaveState("Saved"));
-        return next;
-      });
-      if (!notesDrawerOpen) {
-        setNotesDrawerOpen(true);
-        onToggleNotesDrawer(true);
-      }
-    },
-    [notesDrawerOpen, onSaveNote, onToggleNotesDrawer],
-  );
 
   const handleCopyClick = useCallback(() => {
     void (async () => {
@@ -671,7 +765,10 @@ export function PaperReaderApp(props: PaperReaderProps) {
                     focusMode={scanPrefs.focusMode}
                     isMaximized={pdfMaximized}
                     highlights={highlights}
+                    activeHighlightId={activeEdit?.highlight.id ?? null}
                     jumpRequest={pdfJump}
+                    onSelectHighlight={handleSelectHighlight}
+                    onQuickPageNote={handleQuickPageNote}
                     onToggleFocus={handleToggleFocus}
                     onToggleMaximize={handleTogglePdfMaximize}
                     onActivePageChange={setActivePage}
@@ -704,6 +801,7 @@ export function PaperReaderApp(props: PaperReaderProps) {
                   fontScale={scanPrefs.fontScale}
                   paperTint={scanPrefs.paperTint}
                   highlights={highlights}
+                  onSelectHighlight={handleSelectHighlight}
                   jumpRequest={indentJump}
                   onToggleFocus={handleToggleFocus}
                   onToggleFold={handleToggleFold}
@@ -731,6 +829,7 @@ export function PaperReaderApp(props: PaperReaderProps) {
             onTagKeyDown={handleTagKeyDown}
             onJumpHighlight={handleJumpHighlight}
             onAskHighlight={handleAskHighlight}
+            onUpdateHighlight={handleUpdateHighlight}
             onRemoveHighlight={handleRemoveHighlight}
             onNoteChange={handleNoteChange}
           />
@@ -738,9 +837,13 @@ export function PaperReaderApp(props: PaperReaderProps) {
 
         <SelectionPopover
           stageRef={splitStageRef}
+          activeEdit={activeEdit}
+          lastColor={lastHighlightColor}
           onHighlight={handleAddHighlight}
-          onAskAgent={handleAskSelection}
-          onAddToNotes={handleAddSelectionToNotes}
+          onUpdateHighlight={handleUpdateHighlight}
+          onRemoveHighlight={handleRemoveHighlight}
+          onCloseEdit={handleCloseHighlightEdit}
+          onAskAgent={handleAskWithQuote}
         />
       </motion.div>
     </MotionConfig>

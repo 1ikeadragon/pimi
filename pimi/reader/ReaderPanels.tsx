@@ -1,5 +1,5 @@
 // Pimi. PolyForm-Noncommercial-1.0.0.
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowLeft,
@@ -15,11 +15,13 @@ import {
   PanelRight,
   Search,
   Sparkles,
+  StickyNote,
   Trash2,
   X,
 } from "lucide-react";
-import type { PaperHighlight, TocEntry } from "./PdfCanvasViewer.js";
+import type { PaperHighlight, PaperHighlightColor, TocEntry } from "./PdfCanvasViewer.js";
 import type { ReaderMode, SpaceCardItem } from "./PaperReaderApp.js";
+import { HIGHLIGHT_COLORS } from "./SelectionPopover.js";
 
 export const STATUS_OPTIONS = [
   { value: "__none__", label: "No status", dot: "none" },
@@ -33,7 +35,7 @@ export const SPRING_PANEL = { type: "spring" as const, stiffness: 360, damping: 
 export const TOC_INITIAL = { width: 0, opacity: 0 };
 export const TOC_ANIMATE = { width: 256, opacity: 1 };
 export const NOTES_INITIAL = { width: 0, opacity: 0 };
-export const NOTES_ANIMATE = { width: 300, opacity: 1 };
+export const NOTES_ANIMATE = { width: 324, opacity: 1 };
 export const CHIP_INITIAL = { opacity: 0, scale: 0.88 };
 export const CHIP_ANIMATE = { opacity: 1, scale: 1 };
 export const CHIP_EXIT = { opacity: 0, scale: 0.85 };
@@ -525,19 +527,116 @@ function TagChip({ tag, onRemove }: TagChipProps) {
   );
 }
 
+type AnnotationFilter = "all" | "notes" | PaperHighlightColor;
+
+function formatAnnotationsMarkdown(highlights: PaperHighlight[]): string {
+  const sorted = [...highlights].sort((a, b) => (a.pageNumber ?? 9999) - (b.pageNumber ?? 9999));
+  const byPage = new Map<string, PaperHighlight[]>();
+  for (const hl of sorted) {
+    const key = hl.pageNumber ? `Page ${hl.pageNumber}` : "General";
+    const list = byPage.get(key) ?? [];
+    list.push(hl);
+    byPage.set(key, list);
+  }
+  const sections: string[] = [];
+  for (const [pageLabel, list] of byPage.entries()) {
+    const lines: string[] = [`### ${pageLabel}`];
+    for (const hl of list) {
+      lines.push(`> ${hl.quote}`);
+      if (hl.note?.trim()) lines.push(`\n${hl.note.trim()}`);
+      lines.push("");
+    }
+    sections.push(lines.join("\n").trimEnd());
+  }
+  return sections.join("\n\n");
+}
+
 interface HighlightCardProps {
   highlight: PaperHighlight;
   onJump: (highlight: PaperHighlight) => void;
   onAsk: (highlight: PaperHighlight) => void;
+  onUpdate: (id: string, patch: Partial<Pick<PaperHighlight, "color" | "style" | "note">>) => void;
   onRemove: (id: string) => void;
 }
 
-function HighlightCard({ highlight, onJump, onAsk, onRemove }: HighlightCardProps) {
+function HighlightCard({ highlight, onJump, onAsk, onUpdate, onRemove }: HighlightCardProps) {
+  const [editingNote, setEditingNote] = useState(false);
+  const [draft, setDraft] = useState(highlight.note ?? "");
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    setDraft(highlight.note ?? "");
+  }, [highlight.note]);
+
+  useEffect(() => {
+    if (editingNote) {
+      const ta = textareaRef.current;
+      if (ta) {
+        ta.focus();
+        ta.setSelectionRange(ta.value.length, ta.value.length);
+      }
+    }
+  }, [editingNote]);
+
   const handleJump = useCallback(() => onJump(highlight), [highlight, onJump]);
   const handleAsk = useCallback(() => onAsk(highlight), [highlight, onAsk]);
   const handleRemove = useCallback(() => onRemove(highlight.id), [highlight.id, onRemove]);
+  const handleOpenNote = useCallback(() => setEditingNote(true), []);
+  const handleCloseNote = useCallback(() => setEditingNote(false), []);
+  const handleNoteChange = useCallback(
+    (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+      const val = e.target.value;
+      setDraft(val);
+      onUpdate(highlight.id, { note: val });
+    },
+    [highlight.id, onUpdate],
+  );
+  const handleNoteKeyDown = useCallback((e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+      e.preventDefault();
+      setEditingNote(false);
+    } else if (e.key === "Escape") {
+      e.stopPropagation();
+      setEditingNote(false);
+    }
+  }, []);
+
+  const hasNote = Boolean(draft.trim());
+  const isUnderline = highlight.style === "underline";
+  let noteRegion: React.ReactNode = null;
+  if (editingNote) {
+    noteRegion = (
+      <div className="pr-hl-note-editor">
+        <textarea
+          ref={textareaRef}
+          className="pr-hl-note-input"
+          value={draft}
+          rows={3}
+          placeholder="Write a note on this highlight…"
+          onChange={handleNoteChange}
+          onBlur={handleCloseNote}
+          onKeyDown={handleNoteKeyDown}
+        />
+      </div>
+    );
+  } else if (hasNote) {
+    noteRegion = (
+      <button
+        type="button"
+        className="pr-hl-note-body"
+        title="Click to edit note"
+        onClick={handleOpenNote}
+      >
+        <StickyNote size={11.5} strokeWidth={1.9} />
+        <span>{draft.trim()}</span>
+      </button>
+    );
+  }
+
   return (
-    <div className={`pr-hl-card pr-hl-card-${highlight.color}`}>
+    <div
+      className={`pr-hl-card pr-hl-card-${highlight.color}${isUnderline ? " is-underline" : ""}`}
+    >
       <button
         type="button"
         className="pr-hl-quote"
@@ -546,11 +645,30 @@ function HighlightCard({ highlight, onJump, onAsk, onRemove }: HighlightCardProp
       >
         {highlight.quote}
       </button>
+
+      {noteRegion}
+
       <div className="pr-hl-meta">
-        <span className="pr-hl-page">
-          {highlight.pageNumber ? `p. ${highlight.pageNumber}` : "Highlight"}
-        </span>
+        <button
+          type="button"
+          className="pr-hl-page"
+          title={highlight.pageNumber ? `Jump to page ${highlight.pageNumber}` : undefined}
+          onClick={handleJump}
+        >
+          {highlight.pageNumber ? `p. ${highlight.pageNumber}` : "Note"}
+        </button>
         <div className="pr-hl-actions">
+          {!editingNote && !hasNote ? (
+            <button
+              type="button"
+              className="pr-hl-action-btn"
+              title="Attach a note to this highlight"
+              onClick={handleOpenNote}
+            >
+              <StickyNote size={11.5} strokeWidth={1.85} />
+              <span>Note</span>
+            </button>
+          ) : null}
           <button
             type="button"
             className="pr-hl-action-btn pr-hl-ask"
@@ -575,6 +693,73 @@ function HighlightCard({ highlight, onJump, onAsk, onRemove }: HighlightCardProp
   );
 }
 
+function ColorFilterDot({
+  id,
+  label,
+  active,
+  onToggle,
+}: {
+  id: PaperHighlightColor;
+  label: string;
+  active: boolean;
+  onToggle: (id: PaperHighlightColor) => void;
+}) {
+  const handleClick = useCallback(() => onToggle(id), [id, onToggle]);
+  return (
+    <button
+      type="button"
+      className={`pr-sel-dot pr-sel-dot-${id} pr-hl-filter-dot${active ? " is-active" : ""}`}
+      aria-label={`Filter ${label}`}
+      title={`Filter ${label}`}
+      onClick={handleClick}
+    />
+  );
+}
+
+function AnnotationFilterBar({
+  filter,
+  notedCount,
+  onSetAll,
+  onSetNotes,
+  onToggleColor,
+}: {
+  filter: AnnotationFilter;
+  notedCount: number;
+  onSetAll: () => void;
+  onSetNotes: () => void;
+  onToggleColor: (id: PaperHighlightColor) => void;
+}) {
+  return (
+    <div className="pr-hl-filter-bar" role="group" aria-label="Filter annotations">
+      <button
+        type="button"
+        className={filter === "all" ? "pr-hl-filter-pill is-active" : "pr-hl-filter-pill"}
+        onClick={onSetAll}
+      >
+        All
+      </button>
+      <button
+        type="button"
+        className={filter === "notes" ? "pr-hl-filter-pill is-active" : "pr-hl-filter-pill"}
+        onClick={onSetNotes}
+      >
+        Notes{notedCount ? ` (${notedCount})` : ""}
+      </button>
+      <div className="pr-hl-filter-dots">
+        {HIGHLIGHT_COLORS.map((c) => (
+          <ColorFilterDot
+            key={c.id}
+            id={c.id}
+            label={c.label}
+            active={filter === c.id}
+            onToggle={onToggleColor}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 interface NotesDrawerProps {
   open: boolean;
   tags: string[];
@@ -589,6 +774,10 @@ interface NotesDrawerProps {
   onTagKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => void;
   onJumpHighlight: (highlight: PaperHighlight) => void;
   onAskHighlight: (highlight: PaperHighlight) => void;
+  onUpdateHighlight: (
+    id: string,
+    patch: Partial<Pick<PaperHighlight, "color" | "style" | "note">>,
+  ) => void;
   onRemoveHighlight: (id: string) => void;
   onNoteChange: (e: React.ChangeEvent<HTMLTextAreaElement>) => void;
 }
@@ -607,22 +796,159 @@ export function NotesDrawer({
   onTagKeyDown,
   onJumpHighlight,
   onAskHighlight,
+  onUpdateHighlight,
   onRemoveHighlight,
   onNoteChange,
 }: NotesDrawerProps) {
+  const [filter, setFilter] = useState<AnnotationFilter>("all");
+  const [query, setQuery] = useState("");
+  const [exported, setExported] = useState(false);
+
+  const filteredHighlights = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return highlights.filter((hl) => {
+      if (filter === "notes" && !hl.note?.trim()) return false;
+      if (filter !== "all" && filter !== "notes" && hl.color !== filter) return false;
+      if (q) {
+        const hay = `${hl.quote} ${hl.note ?? ""}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [filter, highlights, query]);
+
+  const notedCount = useMemo(
+    () => highlights.filter((hl) => Boolean(hl.note?.trim())).length,
+    [highlights],
+  );
+
+  const handleExportMarkdown = useCallback(() => {
+    if (!highlights.length) return;
+    const md = formatAnnotationsMarkdown(highlights);
+    void (async () => {
+      try {
+        await navigator.clipboard?.writeText(md);
+        setExported(true);
+        window.setTimeout(() => setExported(false), 1500);
+      } catch {
+        // Ignore clipboard errors.
+      }
+    })();
+  }, [highlights]);
+
+  const handleSetAll = useCallback(() => setFilter("all"), []);
+  const handleSetNotes = useCallback(() => setFilter("notes"), []);
+  const handleToggleColor = useCallback(
+    (id: PaperHighlightColor) => setFilter((prev) => (prev === id ? "all" : id)),
+    [],
+  );
+
+  const handleQueryChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => setQuery(e.target.value),
+    [],
+  );
+
   return (
     <AnimatePresence initial={false}>
       {open && (
         <motion.aside
           key="notes-drawer"
           className="pr-notes-drawer"
-          aria-label="Notes and tags"
+          aria-label="Notes and highlights"
           initial={NOTES_INITIAL}
           animate={NOTES_ANIMATE}
           exit={NOTES_INITIAL}
           transition={SPRING_PANEL}
         >
           <div className="pr-notes-inner">
+            <div className="pr-drawer-section">
+              <div className="pr-drawer-head">
+                <span className="pr-drawer-label">
+                  Highlights &amp; Notes {highlights.length ? `(${highlights.length})` : ""}
+                </span>
+                {highlights.length > 0 ? (
+                  <button
+                    type="button"
+                    className="pr-autotag-btn"
+                    title="Copy all highlights & notes as Markdown"
+                    onClick={handleExportMarkdown}
+                  >
+                    {exported ? (
+                      <Check size={12.5} strokeWidth={2.2} />
+                    ) : (
+                      <Copy size={12.5} strokeWidth={1.8} />
+                    )}
+                    <span>{exported ? "Copied" : "Export MD"}</span>
+                  </button>
+                ) : null}
+              </div>
+
+              {highlights.length > 0 ? (
+                <>
+                  <AnnotationFilterBar
+                    filter={filter}
+                    notedCount={notedCount}
+                    onSetAll={handleSetAll}
+                    onSetNotes={handleSetNotes}
+                    onToggleColor={handleToggleColor}
+                  />
+
+                  {highlights.length >= 4 ? (
+                    <div className="pr-toc-search">
+                      <Search size={12.5} strokeWidth={1.8} />
+                      <input
+                        type="search"
+                        value={query}
+                        placeholder="Search highlights & notes…"
+                        aria-label="Search highlights and notes"
+                        onChange={handleQueryChange}
+                      />
+                    </div>
+                  ) : null}
+
+                  <div className="pr-hl-list">
+                    {filteredHighlights.length > 0 ? (
+                      filteredHighlights.map((hl) => (
+                        <HighlightCard
+                          key={hl.id}
+                          highlight={hl}
+                          onJump={onJumpHighlight}
+                          onAsk={onAskHighlight}
+                          onUpdate={onUpdateHighlight}
+                          onRemove={onRemoveHighlight}
+                        />
+                      ))
+                    ) : (
+                      <p className="pr-hl-empty">No matching highlights or notes.</p>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <p className="pr-hl-empty">
+                  Select any text in the PDF to highlight (1–5), underline (U), attach a note (N),
+                  or ask the agent.
+                </p>
+              )}
+            </div>
+
+            <div className="pr-drawer-divider" />
+
+            <div className="pr-drawer-section pr-drawer-notes">
+              <div className="pr-drawer-head">
+                <span className="pr-drawer-label">Paper Scratchpad</span>
+                <span className="pr-save-state">{noteSaveState}</span>
+              </div>
+              <textarea
+                id="pr-note-input"
+                className="pr-textarea"
+                value={noteDraft}
+                placeholder="Overall summary, takeaways, or follow-ups for this paper…"
+                onChange={onNoteChange}
+              />
+            </div>
+
+            <div className="pr-drawer-divider" />
+
             <div className="pr-drawer-section">
               <div className="pr-drawer-head">
                 <span className="pr-drawer-label">Tags</span>
@@ -659,48 +985,6 @@ export function NotesDrawer({
                 aria-label="Add tag"
                 onChange={onTagChange}
                 onKeyDown={onTagKeyDown}
-              />
-            </div>
-
-            <div className="pr-drawer-divider" />
-
-            <div className="pr-drawer-section">
-              <div className="pr-drawer-head">
-                <span className="pr-drawer-label">Highlights</span>
-                <span className="pr-save-state">{highlights.length || ""}</span>
-              </div>
-              {highlights.length ? (
-                <div className="pr-hl-list">
-                  {highlights.map((hl) => (
-                    <HighlightCard
-                      key={hl.id}
-                      highlight={hl}
-                      onJump={onJumpHighlight}
-                      onAsk={onAskHighlight}
-                      onRemove={onRemoveHighlight}
-                    />
-                  ))}
-                </div>
-              ) : (
-                <p className="pr-hl-empty">
-                  Select any text in the paper to highlight it or ask the agent.
-                </p>
-              )}
-            </div>
-
-            <div className="pr-drawer-divider" />
-
-            <div className="pr-drawer-section pr-drawer-notes">
-              <div className="pr-drawer-head">
-                <span className="pr-drawer-label">Notes</span>
-                <span className="pr-save-state">{noteSaveState}</span>
-              </div>
-              <textarea
-                id="pr-note-input"
-                className="pr-textarea"
-                value={noteDraft}
-                placeholder="Jot takeaways, questions, or follow-ups for this paper…"
-                onChange={onNoteChange}
               />
             </div>
           </div>
