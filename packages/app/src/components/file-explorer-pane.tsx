@@ -1,5 +1,6 @@
 import {
   createContext,
+  memo,
   useCallback,
   useContext,
   useEffect,
@@ -299,7 +300,7 @@ function ChangeMarkGlyph({ mark }: { mark: TreeChangeMark | null }) {
   );
 }
 
-function TreeRowItemBase({
+const TreeRowItemBase = memo(function TreeRowItemBase({
   changeMark,
   serverId,
   workspaceId,
@@ -328,6 +329,7 @@ function TreeRowItemBase({
 }: TreeRowItemProps) {
   const ide = useContext(IdeTreeContext);
   const [isHovered, setIsHovered] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const showNameHover = useCallback(() => setIsHovered(true), []);
   const hideNameHover = useCallback(() => setIsHovered(false), []);
   const isDirectory = entry.kind === "directory";
@@ -426,7 +428,7 @@ function TreeRowItemBase({
   }, [onDeleteEntry, entry]);
 
   return (
-    <ContextMenu>
+    <ContextMenu open={menuOpen} onOpenChange={setMenuOpen}>
       <ContextMenuTrigger
         onPress={handlePress}
         onLongPress={handleSelect}
@@ -464,30 +466,32 @@ function TreeRowItemBase({
         <ChangeMarkGlyph mark={changeMark} />
         <Slot id="fileTree.rowTrailing" context={slotContext} />
       </ContextMenuTrigger>
-      <FileActionsContextMenuContent
-        fileKind={entry.kind}
-        onOpenInEditor={isDirectory && onOpenInEditor ? handleOpenInEditor : undefined}
-        editorTargetName={editorTargetName}
-        onCopyPath={handleCopy}
-        onCopyRelativePath={handleCopyRelativePath}
-        onReveal={onRevealEntry ? handleReveal : undefined}
-        revealTargetName={revealTargetName}
-        onDownload={handleDownload}
-        onAddToChat={onAddToChat ? handleAddToChat : undefined}
-        onOpenToSide={!isDirectory && onOpenFileToSide ? handleOpenToSide : undefined}
-        onNewFile={handleNewFile}
-        onNewFolder={handleNewFolder}
-        onCollapseFolder={isDirectory && isExpanded ? handleCollapseDirectory : undefined}
-        onRename={handleRename}
-        onDuplicate={handleDuplicate}
-        onDelete={handleDelete}
-        onDeletePermanently={handleDeletePermanently}
-        testIDPrefix={testID}
-        pluginContext={menuContext}
-      />
+      {menuOpen ? (
+        <FileActionsContextMenuContent
+          fileKind={entry.kind}
+          onOpenInEditor={isDirectory && onOpenInEditor ? handleOpenInEditor : undefined}
+          editorTargetName={editorTargetName}
+          onCopyPath={handleCopy}
+          onCopyRelativePath={handleCopyRelativePath}
+          onReveal={onRevealEntry ? handleReveal : undefined}
+          revealTargetName={revealTargetName}
+          onDownload={handleDownload}
+          onAddToChat={onAddToChat ? handleAddToChat : undefined}
+          onOpenToSide={!isDirectory && onOpenFileToSide ? handleOpenToSide : undefined}
+          onNewFile={handleNewFile}
+          onNewFolder={handleNewFolder}
+          onCollapseFolder={isDirectory && isExpanded ? handleCollapseDirectory : undefined}
+          onRename={handleRename}
+          onDuplicate={handleDuplicate}
+          onDelete={handleDelete}
+          onDeletePermanently={handleDeletePermanently}
+          testIDPrefix={testID}
+          pluginContext={menuContext}
+        />
+      ) : null}
     </ContextMenu>
   );
-}
+});
 
 const TreeRowItem = overridable("files.treeRow", TreeRowItemBase, {
   toPlugin: ({ entry, depth, isExpanded }) => ({
@@ -1411,6 +1415,7 @@ function FileExplorerPaneContent(props: FileExplorerPaneContentProps) {
       <PaneContentToolbar
         style={[
           styles.paneHeader,
+          ide && styles.idePaneHeader,
           { paddingRight: paneContentToolbarTrailingPadding(isCompact, "glyph") },
         ]}
         testID="files-pane-header"
@@ -1540,8 +1545,8 @@ function FileExplorerPaneContent(props: FileExplorerPaneContentProps) {
               showsVerticalScrollIndicator={!scrollbar.enabled}
               getItemLayout={ide ? ideItemLayout : undefined}
               initialNumToRender={24}
-              maxToRenderPerBatch={40}
-              windowSize={12}
+              maxToRenderPerBatch={24}
+              windowSize={5}
             />
           )}
           {listRows.length > 0 ? scrollbar.overlay : null}
@@ -1866,6 +1871,10 @@ const styles = StyleSheet.create((theme) => ({
     alignItems: "center",
     justifyContent: "space-between",
     backgroundColor: theme.colors.surfaceChrome,
+  },
+  idePaneHeader: {
+    height: 26,
+    borderBottomWidth: 0,
   },
   sortTrigger: {
     flexDirection: "row",

@@ -15,9 +15,9 @@ import {
   type Range as VirtualRange,
   type Virtualizer,
 } from "@tanstack/react-virtual";
-import { flushSync } from "react-dom";
 import { withUnistyles } from "react-native-unistyles";
 import { useRetainedPanelActive } from "@/components/retained-panel";
+import { useIdeChatDensity } from "@/panels/ide-chat-density";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { useStableEvent } from "@/hooks/use-stable-event";
 import { getStreamItemMessageId, type StreamItem } from "@/types/stream";
@@ -589,16 +589,27 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
 
   // Measure the committed DOM rather than queued observer entries: flushSync can
   // also commit an image's pending intrinsic dimensions, invalidating those entries.
-  const virtualRowObserver = useMemo(
-    () =>
-      new ResizeObserver(() => {
+  // Coalesce bursts into one frame so split-pane resizing never runs 120Hz flushSync loops.
+  const virtualRowObserver = useMemo(() => {
+    let raf: number | null = null;
+    const observer = new ResizeObserver(() => {
+      if (!isActiveRef.current || raf !== null) return;
+      raf = window.requestAnimationFrame(() => {
+        raf = null;
         if (!isActiveRef.current) return;
-        flushSync(() => {
-          measureVirtualizedRows();
-        });
-      }),
-    [measureVirtualizedRows],
-  );
+        measureVirtualizedRows();
+      });
+    });
+    const originalDisconnect = observer.disconnect.bind(observer);
+    observer.disconnect = () => {
+      if (raf !== null) {
+        window.cancelAnimationFrame(raf);
+        raf = null;
+      }
+      originalDisconnect();
+    };
+    return observer;
+  }, [measureVirtualizedRows]);
   const measureVirtualizedRowElement = useCallback(
     (node: HTMLDivElement | null) => {
       if (!node) return;
@@ -1031,10 +1042,11 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
       updateScrollMetrics();
       evaluateHistoryStart();
     }
-    const observer = new ResizeObserver(() => {
-      flushSync(() => {
-        measureVirtualizedRows();
-      });
+    let viewportResizeRaf: number | null = null;
+    const runViewportResize = () => {
+      viewportResizeRaf = null;
+      if (!isActiveRef.current) return;
+      measureVirtualizedRows();
       const nextGeometry = getObservedViewportGeometry(scrollContainer);
       if (pendingResumeGeometryCheckRef.current) {
         pendingResumeGeometryCheckRef.current = false;
@@ -1056,9 +1068,16 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
       if (!followOutputRef.current) {
         return;
       }
-      // ResizeObserver runs before paint. Following in the next frame exposes
-      // the newly grown row at the old offset for one painted frame.
       forceStickToBottom();
+    };
+    const observer = new ResizeObserver(() => {
+      if (!isActiveRef.current) return;
+      if (followOutputRef.current) {
+        // Keep streaming growth pinned before paint without forcing a full virtualizer flushSync.
+        forceStickToBottom();
+      }
+      if (viewportResizeRaf !== null) return;
+      viewportResizeRaf = window.requestAnimationFrame(runViewportResize);
     });
     observer.observe(scrollContainer);
     if (contentNode) {
@@ -1073,6 +1092,9 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
     if (contentNode)
       contentChanges.observe(contentNode, { childList: true, characterData: true, subtree: true });
     return () => {
+      if (viewportResizeRaf !== null) {
+        window.cancelAnimationFrame(viewportResizeRaf);
+      }
       observer.disconnect();
       contentChanges.disconnect();
     };
@@ -1299,18 +1321,20 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
     viewportRef,
   ]);
 
+  const isIdeChat = useIdeChatDensity();
   const contentContainerStyle = useMemo((): CSSProperties => {
+    const horizontalPadding = isMobileBreakpoint || isIdeChat ? 8 : 16;
     return {
       display: "flex",
       flexDirection: "column",
       minHeight: "100%",
-      paddingTop: CONTENT_PADDING_TOP_PX,
-      paddingBottom: 16,
-      paddingLeft: isMobileBreakpoint ? 8 : 16,
-      paddingRight: isMobileBreakpoint ? 8 : 16,
+      paddingTop: isIdeChat ? 8 : CONTENT_PADDING_TOP_PX,
+      paddingBottom: isIdeChat ? 8 : 16,
+      paddingLeft: horizontalPadding,
+      paddingRight: horizontalPadding,
       boxSizing: "border-box",
     };
-  }, [isMobileBreakpoint]);
+  }, [isIdeChat, isMobileBreakpoint]);
   const scrollContainerStyle = useMemo((): CSSProperties => {
     const overlayScrollbarEnabled = scrollEnabled && !isMobileBreakpoint;
     return {

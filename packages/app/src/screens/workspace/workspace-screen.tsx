@@ -17,7 +17,7 @@ import type { LayoutChangeEvent } from "react-native";
 import { ExplorerSidebarDock } from "@/screens/workspace/explorer-sidebar";
 import { ForgeShorthandProvider } from "@/git/forge-shorthand";
 import { usePimiWorkbenchMode } from "@/desktop/use-pimi-workbench";
-import { ATTACK_HOLDING_PANE_ID } from "@/stores/workspace-workbench";
+import { ATTACK_HOLDING_PANE_ID, IDE_TERMINAL_PANE_ID } from "@/stores/workspace-workbench";
 import { ExplorerFrame } from "./explorer-sidebar/frame";
 import { WorkspaceTabDragScope } from "@/components/workspace-tab-drag-scope";
 import {
@@ -1807,6 +1807,8 @@ function WorkspaceScreenContent({
     handleOpenFileFromChat(request.location, parentTabId);
   });
 
+  // Tab close-button hover is tracked locally inside TabChip so this setter is no longer
+  // called on pointer hover (preventing WorkspaceScreen / SplitContainer re-render storms).
   const [hoveredCloseTabKey, setHoveredCloseTabKey] = useState<string | null>(null);
   const { handleRenameTab, renamingTab, handleRenameModalSubmit, handleRenameModalClose } =
     useWorkspaceTabRename({
@@ -1887,9 +1889,18 @@ function WorkspaceScreenContent({
       if (!persistenceKey) {
         return;
       }
-      createWorkspaceTab(persistenceKey, { kind: "new_tab" }, paneLocalPlacement(input?.paneId));
+      const isIdeChatPane =
+        editorMode &&
+        Boolean(input?.paneId) &&
+        input?.paneId !== DEFAULT_PANE_ID &&
+        input?.paneId !== IDE_TERMINAL_PANE_ID;
+      createWorkspaceTab(
+        persistenceKey,
+        isIdeChatPane ? { kind: "draft", draftId: generateDraftId() } : { kind: "new_tab" },
+        paneLocalPlacement(input?.paneId),
+      );
     },
-    [createWorkspaceTab, persistenceKey],
+    [createWorkspaceTab, editorMode, persistenceKey],
   );
 
   const launchWorkspaceTab = useCallback(
@@ -3248,6 +3259,7 @@ function WorkspaceScreenContent({
       !isResearchMode && workspaceDirectory && !workspaceActionsInBar ? (
         <WorkspaceHeaderExplorerToggle
           owner={explorerToggleOwner}
+          side={editorMode ? "left" : "right"}
           onPress={handleToggleExplorerSidebar}
           label={explorerSidebarToggleLabel}
           tooltipLabel={t("workspace.tabs.explorerSidebar.toggle")}
@@ -3256,6 +3268,7 @@ function WorkspaceScreenContent({
         />
       ) : null,
     [
+      editorMode,
       isResearchMode,
       workspaceDirectory,
       workspaceActionsInBar,
@@ -3277,6 +3290,7 @@ function WorkspaceScreenContent({
     () => (
       <WorkspaceExplorerSidebarToggle
         owner={explorerToggleOwner}
+        side={editorMode ? "left" : "right"}
         onPress={handleToggleExplorerSidebar}
         label={explorerSidebarToggleLabel}
         tooltipLabel={t("workspace.tabs.explorerSidebar.toggle")}
@@ -3284,6 +3298,7 @@ function WorkspaceScreenContent({
       />
     ),
     [
+      editorMode,
       explorerSidebarToggleAccessibilityState,
       explorerSidebarToggleLabel,
       explorerToggleOwner,

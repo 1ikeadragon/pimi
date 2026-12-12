@@ -28,14 +28,17 @@ export function Breadcrumbs({ path }: { path: string }) {
 
 const styles = StyleSheet.create((theme) => ({
   bar: {
-    height: 22,
+    height: 20,
     flexShrink: 0,
     flexDirection: "row",
     alignItems: "center",
     gap: 2,
-    paddingHorizontal: theme.spacing[3],
+    paddingHorizontal: 10,
+    borderBottomWidth: theme.borderWidth[1],
+    borderBottomColor: theme.colors.borderWindow,
+    backgroundColor: theme.colors.surfaceWindow,
     overflow: "hidden",
   },
-  segment: { color: theme.colors.foregroundMuted, fontSize: theme.fontSize.sm, flexShrink: 1 },
-  current: { color: theme.colors.foreground, fontSize: theme.fontSize.sm, flexShrink: 0 },
+  segment: { color: theme.colors.foregroundMuted, fontSize: 11, flexShrink: 1 },
+  current: { color: theme.colors.foreground, fontSize: 11, fontWeight: "500", flexShrink: 0 },
 }));

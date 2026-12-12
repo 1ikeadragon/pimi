@@ -98,11 +98,12 @@ function ChangesPanel() {
   const [changesState, setChangesState] = usePanelState(changesStateSchema, defaultChangesState);
   const { preferences } = useChangesPreferences();
   const workspaceDirectory = useWorkspaceDirectory(serverId, workspaceId);
-  const isPlainFolder = useWorkspaceFields(
+  const workspaceKind = useWorkspaceFields(
     serverId,
     workspaceId,
-    (workspace) => workspace.workspaceKind === "directory",
+    (workspace) => workspace.workspaceKind,
   );
+  const isPlainFolder = workspaceKind === "directory";
   const isActive = useRetainedPanelActive();
   const { addFile, canAddToChat } = useAddFileToChat({ serverId, workspaceId });
   invariant(
@@ -163,6 +164,10 @@ function ChangesPanel() {
 
   if (!cwd) {
     return <PanelState message={t("panels.diff.directoryMissing")} />;
+  }
+
+  if (isTree && workspaceKind === undefined) {
+    return <PanelState message={t("panels.sourceControl.loading")} />;
   }
 
   if (isPlainFolder && isTree) {

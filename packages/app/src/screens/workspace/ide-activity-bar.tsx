@@ -106,10 +106,10 @@ function ActivityItem({
 
 const styles = StyleSheet.create((theme) => ({
   bar: {
-    width: 44,
+    width: 38,
     flexShrink: 0,
     alignItems: "center",
-    paddingTop: theme.spacing[1],
+    paddingTop: 6,
     gap: 2,
     backgroundColor: theme.colors.surfaceChrome,
     borderRightWidth: theme.borderWidth[1],
@@ -119,9 +119,11 @@ const styles = StyleSheet.create((theme) => ({
   marker: {
     position: "absolute",
     left: 0,
-    top: 6,
-    bottom: 6,
+    top: 7,
+    bottom: 7,
     width: 2,
+    borderTopRightRadius: 2,
+    borderBottomRightRadius: 2,
     backgroundColor: theme.colors.accent,
   },
 }));

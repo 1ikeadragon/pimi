@@ -10,6 +10,7 @@ import {
   type RefObject,
 } from "react";
 import { useTranslation } from "@/i18n/use-translation";
+import { useIdeChatDensity } from "@/panels/ide-chat-density";
 import {
   View,
   Text,
@@ -481,7 +482,9 @@ function ControlledAgentControls({
 }: ControlledAgentControlsProps) {
   const { t } = useTranslation();
   const isCompactFormFactor = useIsCompactFormFactor();
-  const isCompact = isCompactLayout ?? isCompactFormFactor;
+  const isIdeChat = useIdeChatDensity();
+  const isCompact =
+    isIdeChat && !isCompactFormFactor ? false : (isCompactLayout ?? isCompactFormFactor);
   // Control sizes follow the window layout, as the toolbar's stylesheet does. A narrow pane in a
   // wide window (`isCompactLayout`) changes which labels show, never how large a control is.
   const toolbarSizing = controlSizingForLayout(isCompactFormFactor);

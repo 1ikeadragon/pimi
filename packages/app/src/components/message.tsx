@@ -1,4 +1,5 @@
 import { useChatAnnotate } from "@/annotations/chat-annotate";
+import { useIdeChatDensity } from "@/panels/ide-chat-density";
 import { UserMessageText } from "@/components/user-message-text";
 import { overridable } from "@/extension-points";
 import { placedChipRefs } from "@/components/user-message-text/runs";
@@ -146,10 +147,18 @@ const userMessageStylesheet = StyleSheet.create((theme) => ({
     justifyContent: "flex-end",
     ...(isWeb ? { userSelect: "text" as const } : {}),
   },
+  containerIde: {
+    justifyContent: "flex-start",
+  },
   content: {
     alignItems: "flex-end",
     maxWidth: { xs: "90%", md: "80%" },
     cursor: "auto",
+  },
+  contentIde: {
+    alignItems: "stretch",
+    width: "100%",
+    maxWidth: "100%",
   },
   containerSpacing: {
     marginBottom: theme.spacing[1],
@@ -157,8 +166,14 @@ const userMessageStylesheet = StyleSheet.create((theme) => ({
   containerFirstInGroup: {
     marginTop: theme.spacing[4],
   },
+  containerFirstInGroupIde: {
+    marginTop: theme.spacing[2],
+  },
   containerLastInGroup: {
     marginBottom: theme.spacing[4],
+  },
+  containerLastInGroupIde: {
+    marginBottom: theme.spacing[2],
   },
   bubble: {
     backgroundColor: theme.colors.surface2,
@@ -167,6 +182,15 @@ const userMessageStylesheet = StyleSheet.create((theme) => ({
     paddingVertical: theme.spacing[2] + 1,
     minWidth: 0,
     flexShrink: 1,
+  },
+  bubbleIde: {
+    backgroundColor: theme.colors.surface1,
+    borderWidth: theme.borderWidth[1],
+    borderColor: theme.colors.borderWindow,
+    borderRadius: theme.borderRadius.lg,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    width: "100%",
   },
   text: {
     color: theme.colors.foreground,
@@ -177,6 +201,10 @@ const userMessageStylesheet = StyleSheet.create((theme) => ({
           overflowWrap: "anywhere" as const,
         }
       : {}),
+  },
+  textIde: {
+    fontSize: 13,
+    ...(isWeb ? { lineHeight: 19 } : {}),
   },
   imagePreviewContainer: {
     flexDirection: "row",
@@ -205,6 +233,10 @@ const userMessageStylesheet = StyleSheet.create((theme) => ({
     height: 24,
     gap: theme.spacing[2],
     marginTop: theme.spacing[2],
+  },
+  trailingRowIde: {
+    height: 18,
+    marginTop: 4,
   },
   trailingRowHidden: {
     opacity: 0,
@@ -391,16 +423,35 @@ const UserMessageBase = memo(function UserMessage({
     [attachments, rewindMutation, standaloneItems],
   );
 
-  const containerStyle = useMemo(
-    () => [
+  const isIdeChat = useIdeChatDensity();
+  const containerStyle = useMemo(() => {
+    const firstStyle = isIdeChat
+      ? userMessageStylesheet.containerFirstInGroupIde
+      : userMessageStylesheet.containerFirstInGroup;
+    const lastStyle = isIdeChat
+      ? userMessageStylesheet.containerLastInGroupIde
+      : userMessageStylesheet.containerLastInGroup;
+    return [
       userMessageStylesheet.container,
+      isIdeChat && userMessageStylesheet.containerIde,
       !resolvedDisableOuterSpacing && [
-        isFirstInGroup ? userMessageStylesheet.containerFirstInGroup : null,
-        isLastInGroup ? userMessageStylesheet.containerLastInGroup : null,
+        isFirstInGroup ? firstStyle : null,
+        isLastInGroup ? lastStyle : null,
         !isFirstInGroup || !isLastInGroup ? userMessageStylesheet.containerSpacing : null,
       ],
-    ],
-    [resolvedDisableOuterSpacing, isFirstInGroup, isLastInGroup],
+    ];
+  }, [isIdeChat, resolvedDisableOuterSpacing, isFirstInGroup, isLastInGroup]);
+  const contentStyle = useMemo(
+    () => [userMessageStylesheet.content, isIdeChat && userMessageStylesheet.contentIde],
+    [isIdeChat],
+  );
+  const bubbleStyle = useMemo(
+    () => [userMessageStylesheet.bubble, isIdeChat && userMessageStylesheet.bubbleIde],
+    [isIdeChat],
+  );
+  const textStyle = useMemo(
+    () => [userMessageStylesheet.text, isIdeChat && userMessageStylesheet.textIde],
+    [isIdeChat],
   );
   const imagePreviewContainerStyle = useMemo(
     () => [
@@ -419,22 +470,23 @@ const UserMessageBase = memo(function UserMessage({
   const trailingRowStyle = useMemo(
     () => [
       userMessageStylesheet.trailingRow,
+      isIdeChat && userMessageStylesheet.trailingRowIde,
       showTrailingRow
         ? userMessageStylesheet.trailingRowVisible
         : userMessageStylesheet.trailingRowHidden,
     ],
-    [showTrailingRow],
+    [isIdeChat, showTrailingRow],
   );
 
   return (
     <View style={containerStyle} testID="user-message" aria-busy={isPending}>
       <View
-        style={userMessageStylesheet.content}
+        style={contentStyle}
         onPointerEnter={handlePointerEnter}
         onPointerLeave={handlePointerLeave}
       >
         {sender ? <MessageSender sender={sender} serverId={serverId} /> : null}
-        <View style={userMessageStylesheet.bubble}>
+        <View style={bubbleStyle}>
           <SentScreenshotContext.Provider value={screenshotFor}>
             <MessagePreview>
               {hasImages ? (
@@ -453,7 +505,7 @@ const UserMessageBase = memo(function UserMessage({
                 <UserMessageText
                   message={message}
                   annotations={annotationsByRef}
-                  style={userMessageStylesheet.text}
+                  style={textStyle}
                   dataSet={MESSAGE_TEXT_DATASET}
                 />
               ) : null}

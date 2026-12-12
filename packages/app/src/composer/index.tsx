@@ -1,4 +1,5 @@
 import { useHasWorkingSubagents } from "@/subagents/use-has-working-subagents";
+import { useIdeChatDensity } from "@/panels/ide-chat-density";
 import { overridable, Slot } from "@/extension-points";
 import {
   useComposerEditingSession,
@@ -3096,15 +3097,17 @@ function ComposerContentImpl({
     [githubSearchItems, selectedAttachments, handleToggleGithubItem],
   );
 
+  const isIdeChat = useIdeChatDensity();
   // Fullscreen fills the dock slot: the chain down to the input stretches and drops
   // the inline padding, which the fullscreen presentation supplies itself.
   const inputAreaContainerStyle = useMemo(
     () => [
       styles.inputAreaContainer,
+      isIdeChat && styles.inputAreaContainerIde,
       isComposerLocked && styles.inputAreaLocked,
       isFullscreen && styles.inputAreaFullscreen,
     ],
-    [isComposerLocked, isFullscreen],
+    [isComposerLocked, isFullscreen, isIdeChat],
   );
   const inputAreaContentStyle = useMemo(
     () => [styles.inputAreaContent, isFullscreen && styles.fullscreenFill],
@@ -3431,6 +3434,9 @@ const styles = StyleSheet.create((theme: Theme) => ({
     width: "100%",
     overflow: "visible",
     paddingHorizontal: theme.spacing[4],
+  },
+  inputAreaContainerIde: {
+    paddingHorizontal: theme.spacing[2],
   },
   inputAreaLocked: {
     opacity: 0.6,

@@ -1,15 +1,25 @@
 import { RangeSet, StateEffect, StateField, type EditorState } from "@codemirror/state";
-import { GutterMarker, gutter } from "@codemirror/view";
+import {
+  GutterMarker,
+  ViewPlugin,
+  gutter,
+  type EditorView,
+  type ViewUpdate,
+} from "@codemirror/view";
 import { diffLines } from "./line-diff";
 
 /**
  * Gutter markers for how the buffer differs from the file at HEAD: a bar on added lines, another on
- * modified lines, and a triangle where lines were removed. The diff runs in the editor on every
- * change to the buffer; no Git process is involved after the base arrives.
+ * modified lines, and a triangle where lines were removed. Markers remap synchronously across
+ * keystrokes while Myers line diffing is debounced off the typing transaction so large files stay
+ * 120fps while typing.
  */
 
 /** The text at HEAD; null while unknown, which shows no markers. */
 export const setChangesBase = StateEffect.define<string | null>();
+
+const setComputedMarkers = StateEffect.define<RangeSet<GutterMarker>>();
+const DIFF_DEBOUNCE_MS = 180;
 
 class ChangeMarker extends GutterMarker {
   constructor(readonly kind: "added" | "modified" | "deleted") {
@@ -72,15 +82,46 @@ const markers = StateField.define<RangeSet<GutterMarker>>({
   // The base is unknown until `setChangesBase` arrives, which shows no markers.
   create: () => RangeSet.empty,
   update(value, transaction) {
-    const baseChanged = transaction.effects.some((effect) => effect.is(setChangesBase));
-    return transaction.docChanged || baseChanged ? computeMarkers(transaction.state) : value;
+    for (const effect of transaction.effects) {
+      if (effect.is(setComputedMarkers)) return effect.value;
+    }
+    if (transaction.effects.some((effect) => effect.is(setChangesBase))) {
+      return computeMarkers(transaction.state);
+    }
+    return transaction.docChanged ? value.map(transaction.changes) : value;
   },
 });
+
+const deferredDiffPlugin = ViewPlugin.fromClass(
+  class {
+    private timer: ReturnType<typeof setTimeout> | null = null;
+
+    constructor(private readonly view: EditorView) {}
+
+    update(update: ViewUpdate) {
+      if (!update.docChanged) return;
+      if (update.state.field(baseLines) === null) return;
+      if (this.timer !== null) clearTimeout(this.timer);
+      this.timer = setTimeout(() => {
+        this.timer = null;
+        this.view.dispatch({ effects: setComputedMarkers.of(computeMarkers(this.view.state)) });
+      }, DIFF_DEBOUNCE_MS);
+    }
+
+    destroy() {
+      if (this.timer !== null) {
+        clearTimeout(this.timer);
+        this.timer = null;
+      }
+    }
+  },
+);
 
 export function changesGutter() {
   return [
     baseLines,
     markers,
+    deferredDiffPlugin,
     gutter({
       class: "cm-change-gutter",
       markers: (view) => view.state.field(markers),

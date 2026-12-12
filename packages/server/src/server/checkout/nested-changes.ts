@@ -22,8 +22,8 @@
  */
 
 import { constants } from "node:fs";
-import { lstat, open, readdir, stat } from "node:fs/promises";
-import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { lstat, open, readdir, realpath, stat } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import pLimit from "p-limit";
 import type pino from "pino";
 import { getErrorMessage } from "@pimi/protocol/error-utils";
@@ -71,11 +71,21 @@ export const NESTED_STATUS_CONCURRENCY = Math.max(
 /** One repository's status may not hold a slot longer than a watcher subscription may take. */
 const NESTED_STATUS_TIMEOUT_MS = WORKSPACE_GIT_WATCHER_SUBSCRIBE_TIMEOUT_MS;
 
-/** Poll interval while a client is subscribed. Same freshness the auxiliary Git reads accept. */
-export const NESTED_VISIBLE_POLL_MS = WORKSPACE_GIT_AUXILIARY_READ_TTL_MS;
+/** Poll interval while a client is subscribed. Watchers and edit hooks drive immediate refreshes. */
+export const NESTED_VISIBLE_POLL_MS = Math.max(45_000, WORKSPACE_GIT_AUXILIARY_READ_TTL_MS);
 
 /** Minimum time between two status runs of one repository, absorbing watcher bursts. */
 export const NESTED_STATUS_MIN_GAP_MS = WORKSPACE_GIT_INTERNAL_MIN_GAP_MS;
+
+/**
+ * Keep a folder's discovered repositories and warm status cache briefly after the last subscriber
+ * leaves so switching sidebar tabs (e.g. Files -> Source Control) renders immediately without a
+ * cold rescan.
+ */
+const NESTED_FOLDER_RETENTION_MS = 30_000;
+
+/** Cap per-repository HEAD/index watchers so 200-repo folders do not exhaust OS watch limits. */
+const MAX_GIT_FILE_OBSERVERS = 64;
 
 /** Concurrent filesystem probes, shared by every discovery walk in the process. */
 const PROBE_CONCURRENCY = 16;
@@ -85,13 +95,45 @@ const MAX_GIT_POINTER_BYTES = 1024;
 const MAX_GITMODULES_BYTES = 64 * 1024;
 
 /**
- * Dot-directories that hold linked worktrees. Every other dot-directory is skipped by the walk.
- * Hardcoded to the layouts Pimi and Claude Code create (`.worktrees/<name>`,
- * `.claude/worktrees/<name>`); a container counts as one level of depth whatever its segment count.
+ * Dot-directories that commonly hold linked worktrees. Every other dot-directory is skipped by
+ * the walk, though linked worktrees inside any repository are also discovered directly from
+ * `.git/worktrees/<name>/gitdir` regardless of path or depth.
  */
-const WORKTREE_CONTAINERS: readonly string[] = [".worktrees", ".claude/worktrees"];
+const WORKTREE_CONTAINERS: readonly string[] = [
+  ".worktrees",
+  ".worktree",
+  ".wt",
+  ".trees",
+  ".git-worktrees",
+  ".claude/worktrees",
+  ".codex/worktrees",
+  ".pimi/worktrees",
+];
 
-const SKIPPED_DIRECTORY_NAMES: ReadonlySet<string> = new Set(["node_modules"]);
+/** Non-repository cache/dependency directories never worth descending into at any depth. */
+const SKIPPED_DIRECTORY_NAMES: ReadonlySet<string> = new Set([
+  "node_modules",
+  "__pycache__",
+  "DerivedData",
+  "Pods",
+  "venv",
+  ".venv",
+  ".next",
+  ".nuxt",
+  ".turbo",
+  ".cache",
+  ".gradle",
+]);
+
+/** Build/output directories skipped below top-level children so large non-git folders cannot starve BFS. */
+const DEEP_SKIPPED_DIRECTORY_NAMES: ReadonlySet<string> = new Set([
+  "dist",
+  "build",
+  "out",
+  "target",
+  "vendor",
+  "coverage",
+]);
 
 // ---
 // Types
@@ -100,6 +142,8 @@ export interface DiscoveredRepository {
   root: string;
   name: string;
   gitDir: string;
+  /** Initial branch parsed from HEAD at discovery time (null if detached or unreadable). */
+  branch: string | null;
   isWorktree: boolean;
   usedAt: number;
   /**
@@ -132,8 +176,15 @@ async function readSmallFile(path: string, maxBytes: number): Promise<string> {
 
 interface CheckoutProbe {
   gitDir: string;
+  commonDir: string;
+  branch: string | null;
   isWorktree: boolean;
   usedAt: number;
+}
+
+function parseBranchFromHead(headText: string): string | null {
+  const match = /^ref:\s+refs\/heads\/(.+)$/m.exec(headText);
+  return match?.[1]?.trim() || null;
 }
 
 /**
@@ -158,7 +209,10 @@ export async function probeCheckout(path: string): Promise<CheckoutProbe | null>
   }
   // A Git directory has HEAD, and its repository (a linked worktree's lives in commondir) has
   // objects; an empty, unrelated or orphaned folder lacks one of them.
-  if (!(await stat(join(gitDir, "HEAD")).catch(() => null))?.isFile()) return null;
+  const headText = await readSmallFile(join(gitDir, "HEAD"), MAX_GIT_POINTER_BYTES).catch(
+    () => null,
+  );
+  if (headText === null) return null;
   const commonDir = await readSmallFile(join(gitDir, "commondir"), MAX_GIT_POINTER_BYTES).then(
     (pointer) => resolve(gitDir, pointer.trim()),
     () => null,
@@ -169,24 +223,80 @@ export async function probeCheckout(path: string): Promise<CheckoutProbe | null>
   // A repository with nothing staged yet has no index.
   const usedAt = index?.mtimeMs ?? (await stat(gitDir).catch(() => null))?.mtimeMs ?? null;
   if (usedAt === null) return null;
-  return { gitDir, isWorktree: commonDir !== null, usedAt };
+  return {
+    gitDir,
+    commonDir: repositoryDir,
+    branch: parseBranchFromHead(headText),
+    isWorktree: commonDir !== null,
+    usedAt,
+  };
+}
+
+/**
+ * Reads linked worktree checkout roots directly from `<commonGitDir>/worktrees/<entry>/gitdir`.
+ * This finds every worktree registered with a main or bare repository in milliseconds without
+ * spawning `git worktree list`, regardless of directory depth or naming convention.
+ */
+async function readLinkedWorktreeRoots(commonGitDir: string): Promise<string[]> {
+  const worktreesDir = join(commonGitDir, "worktrees");
+  const entries = await listSubdirectories(worktreesDir);
+  if (entries.length === 0) return [];
+  const roots = await Promise.all(
+    entries.map(async (entry) => {
+      const pointer = await readSmallFile(
+        join(worktreesDir, entry, "gitdir"),
+        MAX_GIT_POINTER_BYTES,
+      ).catch(() => null);
+      const trimmed = pointer?.trim();
+      if (!trimmed) return null;
+      const dotGitPath = resolve(join(worktreesDir, entry), trimmed);
+      return basename(dotGitPath) === ".git" ? dirname(dotGitPath) : dotGitPath;
+    }),
+  );
+  return roots.filter((value): value is string => value !== null);
+}
+
+/** Detects a bare Git repository (`HEAD` + `objects/` + `worktrees/`) holding linked worktrees. */
+async function probeBareRepository(path: string): Promise<string | null> {
+  const [head, objects, worktrees] = await Promise.all([
+    stat(join(path, "HEAD")).catch(() => null),
+    stat(join(path, "objects")).catch(() => null),
+    stat(join(path, "worktrees")).catch(() => null),
+  ]);
+  if (head?.isFile() && objects?.isDirectory() && worktrees?.isDirectory()) {
+    return path;
+  }
+  return null;
 }
 
 async function listSubdirectories(dir: string): Promise<string[]> {
   try {
     const entries = await readdir(dir, { withFileTypes: true });
-    return entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+    const names: string[] = [];
+    for (const entry of entries) {
+      if (entry.isDirectory()) {
+        names.push(entry.name);
+      } else if (entry.isSymbolicLink()) {
+        const target = await stat(join(dir, entry.name)).catch(() => null);
+        if (target?.isDirectory()) names.push(entry.name);
+      }
+    }
+    return names;
   } catch (error) {
-    if (isMissingOrNotDirectory(error)) return [];
+    if (isSkippableDirectoryError(error)) return [];
     throw error;
   }
 }
 
-function isMissingOrNotDirectory(error: unknown): boolean {
+function isSkippableDirectoryError(error: unknown): boolean {
   return (
     error instanceof Error &&
     "code" in error &&
-    (error.code === "ENOENT" || error.code === "ENOTDIR")
+    (error.code === "ENOENT" ||
+      error.code === "ENOTDIR" ||
+      error.code === "EACCES" ||
+      error.code === "EPERM" ||
+      error.code === "ELOOP")
   );
 }
 
@@ -196,7 +306,7 @@ async function readSubmodulePaths(repositoryRoot: string): Promise<string[]> {
   try {
     text = await readSmallFile(join(repositoryRoot, ".gitmodules"), MAX_GITMODULES_BYTES);
   } catch (error) {
-    if (isMissingOrNotDirectory(error)) return [];
+    if (isSkippableDirectoryError(error)) return [];
     throw error;
   }
   const paths: string[] = [];
@@ -210,10 +320,13 @@ async function readSubmodulePaths(repositoryRoot: string): Promise<string[]> {
 }
 
 /**
- * Finds the Git checkouts at most `depth` directory levels below `folder` (the folder itself when it
- * is a checkout), most recently used first. Descends only through plain directories: a checkout is
- * not entered except for its worktree containers and its declared submodules, so a repository's own
- * tree is never walked. Does not run Git.
+ * Finds Git checkouts and linked worktrees below `folder` (and the folder itself when it is a
+ * checkout), most recently used first.
+ *
+ * Traversal runs breadth-first by level so shallow repos and worktrees are always discovered
+ * before deep non-git directories can consume the directory budget. Every discovered repo (and
+ * bare repo) also has its `.git/worktrees/<name>/gitdir` pointers inspected so linked worktrees
+ * inside `folder` are found regardless of depth or container folder naming. Does not run Git.
  */
 export async function discoverNestedRepositories(
   folder: string,
@@ -223,8 +336,13 @@ export async function discoverNestedRepositories(
   // A missing folder is an error for the caller, unlike a missing worktree container below it.
   if (!(await stat(root)).isDirectory()) throw new Error(`${root} is not a directory`);
   const found = new Map<string, DiscoveredRepository>();
+  const visitedCommonDirs = new Set<string>();
+  const visitedRealDirs = new Set<string>();
   let scanned = 0;
   let scanTruncated = false;
+
+  const rootReal = await realpath(root).catch(() => root);
+  visitedRealDirs.add(rootReal);
 
   const nameOf = (path: string) => relative(root, path).split(sep).join("/") || basename(root);
 
@@ -238,6 +356,30 @@ export async function discoverNestedRepositories(
     return nestedProbeLimit(() => probeCheckout(path));
   };
 
+  async function visitLinkedWorktrees(commonGitDir: string, level: number): Promise<void> {
+    if (visitedCommonDirs.has(commonGitDir)) return;
+    visitedCommonDirs.add(commonGitDir);
+    const linkedRoots = await nestedProbeLimit(() => readLinkedWorktreeRoots(commonGitDir));
+    await Promise.all(
+      linkedRoots.map(async (rawWorktreeRoot) => {
+        let worktreeRoot: string | null = null;
+        if (isWithin(root, rawWorktreeRoot)) {
+          worktreeRoot = rawWorktreeRoot;
+        } else if (isWithin(rootReal, rawWorktreeRoot)) {
+          worktreeRoot = join(root, relative(rootReal, rawWorktreeRoot));
+        } else {
+          const realWorktree = await realpath(rawWorktreeRoot).catch(() => null);
+          if (realWorktree && isWithin(rootReal, realWorktree)) {
+            worktreeRoot = join(root, relative(rootReal, realWorktree));
+          }
+        }
+        if (!worktreeRoot || found.has(worktreeRoot)) return;
+        const probed = await probe(worktreeRoot);
+        if (probed) await visitRepository(worktreeRoot, probed, level + 1);
+      }),
+    );
+  }
+
   async function visitRepository(
     path: string,
     probed: CheckoutProbe,
@@ -248,20 +390,20 @@ export async function discoverNestedRepositories(
       root: path,
       name: nameOf(path),
       gitDir: probed.gitDir,
+      branch: probed.branch,
       isWorktree: probed.isWorktree,
       usedAt: probed.usedAt,
       childPaths: [],
     };
     found.set(path, repository);
-    const children: Promise<void>[] = [];
+    const children: Promise<void>[] = [visitLinkedWorktrees(probed.commonDir, level)];
     for (const declared of await nestedProbeLimit(() => readSubmodulePaths(path))) {
       const submodule = join(path, declared);
       children.push(visitSubmodule(submodule, level + 1));
     }
-    // A container is one level, so `repo/.worktrees/x` is at depth 3 whatever the container's name.
-    if (level + 2 <= options.depth) {
+    if (level + 1 <= options.depth) {
       for (const container of WORKTREE_CONTAINERS) {
-        children.push(visitWorktreeContainer(join(path, container), level + 2));
+        children.push(visitWorktreeContainer(join(path, container), level + 1));
       }
     }
     await Promise.all(children);
@@ -277,42 +419,67 @@ export async function discoverNestedRepositories(
     await Promise.all(
       names.map(async (name) => {
         const path = join(container, name);
+        if (found.has(path)) return;
         const probed = await probe(path);
         if (probed) await visitRepository(path, probed, level);
       }),
     );
   }
 
-  async function visitDirectory(path: string, level: number): Promise<void> {
-    const probed = await probe(path);
-    if (probed) {
-      await visitRepository(path, probed, level);
-      return;
-    }
-    if (level >= options.depth) return;
-    const names = await nestedProbeLimit(() => listSubdirectories(path));
-    await Promise.all(
-      names
-        .filter((name) => !name.startsWith(".") && !SKIPPED_DIRECTORY_NAMES.has(name))
-        .map((name) => visitDirectory(join(path, name), level + 1)),
-    );
-  }
-
   const rootProbe = await probe(root);
-  if (rootProbe) await visitRepository(root, rootProbe, 0);
-  else {
+  if (rootProbe) {
+    await visitRepository(root, rootProbe, 0);
+  } else {
+    const bareRoot = await nestedProbeLimit(() => probeBareRepository(root));
+    if (bareRoot) {
+      await visitLinkedWorktrees(bareRoot, 0);
+    }
     // The folder's own worktree containers hold checkouts too, one level below it like any child.
     if (options.depth >= 1) {
       await Promise.all(
         WORKTREE_CONTAINERS.map((container) => visitWorktreeContainer(join(root, container), 1)),
       );
     }
-    const names = await listSubdirectories(root);
-    await Promise.all(
-      names
-        .filter((name) => !name.startsWith(".") && !SKIPPED_DIRECTORY_NAMES.has(name))
-        .map((name) => visitDirectory(join(root, name), 1)),
-    );
+    // Breadth-first traversal by depth level so top-level repos/worktrees are never starved.
+    let frontier: string[] = [root];
+    for (let level = 1; level <= options.depth && frontier.length > 0; level += 1) {
+      const nextFrontier: string[] = [];
+      await Promise.all(
+        frontier.map(async (dir) => {
+          const names = await nestedProbeLimit(() => listSubdirectories(dir));
+          const childDirs = names
+            .filter((name) => {
+              if (name.startsWith(".") && name !== ".bare") return false;
+              if (SKIPPED_DIRECTORY_NAMES.has(name)) return false;
+              if (level >= 2 && DEEP_SKIPPED_DIRECTORY_NAMES.has(name)) return false;
+              return true;
+            })
+            .map((name) => join(dir, name));
+          await Promise.all(
+            childDirs.map(async (childPath) => {
+              const real = await realpath(childPath).catch(() => childPath);
+              if (visitedRealDirs.has(real)) return;
+              visitedRealDirs.add(real);
+              if (found.has(childPath)) return;
+              const probed = await probe(childPath);
+              if (probed) {
+                await visitRepository(childPath, probed, level);
+                return;
+              }
+              const bareDir = await nestedProbeLimit(() => probeBareRepository(childPath));
+              if (bareDir) {
+                await visitLinkedWorktrees(bareDir, level);
+                return;
+              }
+              if (level < options.depth && !childPath.endsWith(`${sep}.bare`)) {
+                nextFrontier.push(childPath);
+              }
+            }),
+          );
+        }),
+      );
+      frontier = nextFrontier;
+    }
   }
 
   const sorted = [...found.values()].sort((a, b) => b.usedAt - a.usedAt);
@@ -474,7 +641,7 @@ export async function readRepositoryChanges(
         "--porcelain=v2",
         "--branch",
         "-z",
-        "--untracked-files=all",
+        "--untracked-files=normal",
         // The submodule's own group reports its working tree; the parent keeps only a moved pointer.
         "--ignore-submodules=dirty",
       ],
@@ -590,6 +757,8 @@ interface FolderState {
   abort: AbortController;
   firstDiscovery: Promise<void> | null;
   pollTimer: NodeJS.Timeout | null;
+  closeTimer: NodeJS.Timeout | null;
+  pollTick: number;
   pass: Promise<void> | null;
   passQueued: boolean;
   closed: boolean;
@@ -608,14 +777,21 @@ export class NestedChangesService {
 
   async subscribe(
     folderPath: string,
-    options: { depth: number },
+    options: { depth: number; signal?: AbortSignal },
     onUpdate: (update: NestedChangesUpdate) => void,
   ): Promise<NestedChangesSubscription> {
     const folder = resolve(folderPath);
     // A different depth finds different repositories, so it is a different folder state.
     const key = `${options.depth}\0${folder}`;
     let state = this.folders.get(key);
-    if (!state) {
+    let wasWarm = false;
+    if (state) {
+      if (state.closeTimer) {
+        clearTimeout(state.closeTimer);
+        state.closeTimer = null;
+      }
+      wasWarm = state.repositories.size > 0;
+    } else {
       state = {
         key,
         folder,
@@ -626,6 +802,8 @@ export class NestedChangesService {
         abort: new AbortController(),
         firstDiscovery: null,
         pollTimer: null,
+        closeTimer: null,
+        pollTick: 0,
         pass: null,
         passQueued: false,
         closed: false,
@@ -635,19 +813,45 @@ export class NestedChangesService {
     const subscriber: Subscriber = { onUpdate, live: false, watched: [] };
     const folderState = state;
     folderState.subscribers.add(subscriber);
+    const callerSignal = options.signal;
     try {
       folderState.firstDiscovery ??= this.discover(folderState);
-      await folderState.firstDiscovery;
+      if (callerSignal) {
+        await new Promise<void>((resolveWait, rejectWait) => {
+          if (callerSignal.aborted) {
+            rejectWait(callerSignal.reason ?? new Error("Aborted"));
+            return;
+          }
+          const onAbort = () => rejectWait(callerSignal.reason ?? new Error("Aborted"));
+          callerSignal.addEventListener("abort", onAbort, { once: true });
+          void folderState.firstDiscovery!.then(
+            () => {
+              callerSignal.removeEventListener("abort", onAbort);
+              resolveWait();
+              return undefined;
+            },
+            (err) => {
+              callerSignal.removeEventListener("abort", onAbort);
+              rejectWait(err);
+              return undefined;
+            },
+          );
+        });
+      } else {
+        await folderState.firstDiscovery;
+      }
       if (folderState.closed) throw new Error(`Nested changes for ${folder} were closed`);
     } catch (error) {
-      folderState.firstDiscovery = null;
+      if (folderState.subscribers.size <= 1) {
+        folderState.firstDiscovery = null;
+      }
       await this.removeSubscriber(folderState, subscriber);
       throw error;
     }
     const initial = this.snapshot(folderState);
     subscriber.live = true;
-    // The first statuses stream in as updates; the snapshot returns as soon as the list is known.
-    this.startPass(folderState, { discover: false, force: true });
+    // If warm cache already has checked statuses, refresh with min-gap throttling; otherwise run immediately.
+    this.startPass(folderState, { discover: false, force: !wasWarm });
     this.armPoll(folderState);
 
     let released = false;
@@ -728,7 +932,17 @@ export class NestedChangesService {
   private async removeSubscriber(state: FolderState, subscriber: Subscriber): Promise<void> {
     state.subscribers.delete(subscriber);
     await this.applyWatchedRoots(state, subscriber, []);
-    if (state.subscribers.size === 0) await this.closeFolder(state);
+    if (state.subscribers.size === 0 && !state.closed) {
+      if (state.pollTimer) {
+        clearTimeout(state.pollTimer);
+        state.pollTimer = null;
+      }
+      // Retain warm folder state briefly so switching Explorer -> Source Control does not rescan.
+      state.closeTimer ??= setTimeout(() => {
+        state.closeTimer = null;
+        if (state.subscribers.size === 0) void this.closeFolder(state);
+      }, NESTED_FOLDER_RETENTION_MS);
+    }
   }
 
   private async closeFolder(state: FolderState): Promise<void> {
@@ -736,6 +950,8 @@ export class NestedChangesService {
     state.closed = true;
     state.abort.abort();
     if (this.folders.get(state.key) === state) this.folders.delete(state.key);
+    if (state.closeTimer) clearTimeout(state.closeTimer);
+    state.closeTimer = null;
     if (state.pollTimer) clearTimeout(state.pollTimer);
     state.pollTimer = null;
     await Promise.all([...state.repositories.values()].map((repo) => this.teardown(state, repo)));
@@ -766,7 +982,11 @@ export class NestedChangesService {
         existing.discovered = discovered;
         continue;
       }
-      const repository = this.createRepositoryState(state, discovered);
+      const repository = this.createRepositoryState(
+        state,
+        discovered,
+        state.repositories.size < MAX_GIT_FILE_OBSERVERS,
+      );
       state.repositories.set(discovered.root, repository);
       added.push(repository.latest);
     }
@@ -778,13 +998,14 @@ export class NestedChangesService {
   private createRepositoryState(
     state: FolderState,
     discovered: DiscoveredRepository,
+    attachFileObservers: boolean,
   ): RepositoryState {
     const repository: RepositoryState = {
       discovered,
       latest: {
         root: discovered.root,
         name: discovered.name,
-        branch: null,
+        branch: discovered.branch,
         isWorktree: discovered.isWorktree,
         ahead: 0,
         behind: 0,
@@ -801,7 +1022,9 @@ export class NestedChangesService {
       lastStartedAtMs: 0,
       timer: null,
     };
-    repository.fileObservers = this.observeGitFiles(state, repository);
+    if (attachFileObservers) {
+      repository.fileObservers = this.observeGitFiles(state, repository);
+    }
     return repository;
   }
 
@@ -961,11 +1184,14 @@ export class NestedChangesService {
   }
 
   private armPoll(state: FolderState): void {
-    if (state.pollTimer || state.closed) return;
+    if (state.pollTimer || state.closed || state.subscribers.size === 0) return;
     state.pollTimer = setTimeout(() => {
       state.pollTimer = null;
-      if (state.closed) return;
-      void this.runPass(state, { discover: true, force: false })
+      if (state.closed || state.subscribers.size === 0) return;
+      state.pollTick += 1;
+      // Re-run directory discovery every other poll tick (~90s) to avoid continuous FS walks on huge folders.
+      const discover = state.pollTick % 2 === 0;
+      void this.runPass(state, { discover, force: false })
         .catch((error: unknown) => {
           if (!state.closed) {
             this.deps.logger.warn(

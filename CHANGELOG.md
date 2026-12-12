@@ -2,6 +2,14 @@
 
 [Upstream release history and contributor credits](https://github.com/1ikeadragon/pimi/blob/9eb9f9e9fe879845e4c398b066ef03a60ecc74d9/CHANGELOG.md#0153---2026-11-06)
 
+## 0.18.4 - 2026-12-12
+
+- Overhaul **IDE Mode** for Cursor-grade speed, visual density, and multi-worktree reliability:
+  - **Multi-worktree folder discovery & Source Control fixes**: discover linked worktrees directly via `.git/worktrees/*/gitdir` and bare repositories (`*.git`, `.bare`) with breadth-first scanning, macOS symlink normalization, cache/build directory skipping, graceful `EACCES`/`EPERM` skips, and instant branch parsing from `HEAD`; retain `NestedChangesService` folder state for `30s` across Files ↔ Source Control switches, cancel discovery cleanly on disconnect, skip unignored 250k-entry recursive scans on non-git parent folders, settle `observeCheckoutDiff` failures into an error state instead of an infinite spinner, and render progressive Source Control rows immediately with `WT` worktree badges, clickable clean repos, and a built-in filter bar.
+  - **Editor, file tree & resize smoothness**: stop reconfiguring CodeMirror's theme compartment on every keystroke/cursor move, skip redundant local-edit `toText`/`doc.eq` round-trips, memoize `lineCount` and `SourceEditor`, debounce Myers gutter line-diffing off the typing transaction, memoize file tree rows with lazy-mounted context menus and lower `windowSize`, decouple tab close-hover from `WorkspaceScreen`, optimize `useAddFileToChat`, and rAF-coalesce explorer drag previews and chat `ResizeObserver` updates (removing per-frame `flushSync` storms).
+  - **Slim, crisp IDE chrome**: tighten IDE titlebar (`34px`), replace floating pill tabs with flat edge-to-edge `34px` IDE tabs (hairline borders + `2px` focused top accent), restore crisp `1px` split dividers, narrow `IdeActivityBar` (`38px`), align the Explorer header flush to `34px` with `PanelLeft`, slim the Explorer root bar (`26px`), shrink the editor status footer (`24px`) and breadcrumbs (`20px`), and disable `< 500px` mobile header fallbacks in IDE panes.
+  - **Redesigned right-hand IDE Chat**: add a direct `+` New Chat button opening a ready-to-type `draft` tab (and seed `draft` instead of `NewTabPanel` when empty), give IDE Chat a stepped `surfaceChrome` sidebar surface with matching dark-mode composer fade, constrain `ChatSidePanelFloater` so it never clips, switch user prompts to full-width subtle cards, tighten transcript/composer padding and `32×32` scroll button, and keep **Mode** and **Model** directly clickable on the narrow IDE composer toolbar.
+
 ## 0.18.3 - 2026-12-12
 
 - Upgrade **PDF Highlighting & Note-Taking** in Pimi Spaces to an Apple Books-grade experience:

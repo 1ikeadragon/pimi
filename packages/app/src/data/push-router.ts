@@ -1,4 +1,5 @@
 import type { OwnedSubscription } from "@pimi/client";
+import { getErrorMessage } from "@pimi/protocol/error-utils";
 import type { ProviderSnapshotEntry } from "@pimi/protocol/agent-types";
 import type { Query, QueryCacheNotifyEvent, QueryClient, QueryKey } from "@tanstack/react-query";
 import type {
@@ -365,7 +366,21 @@ function reconcileCheckoutDiffSubscriptions(input: {
         if (message.type === "checkout_diff_update") apply(message.payload);
       },
       error: (error) => {
-        if (input.active.get(key) === registration) input.active.delete(key);
+        if (input.active.get(key) === registration) {
+          setCheckoutDiffPayload({
+            activeCheckoutDiffSubscriptions: input.active,
+            queryClient: input.queryClient,
+            serverId: input.serverId,
+            subscriptionId: key,
+            payload: {
+              cwd: desired.cwd,
+              files: [],
+              error: { code: "UNKNOWN", message: getErrorMessage(error) },
+              requestId: "subscription:error",
+            },
+          });
+          input.active.delete(key);
+        }
         console.error("[server-data] observeCheckoutDiff failed", {
           serverId: input.serverId,
           cwd: desired.cwd,

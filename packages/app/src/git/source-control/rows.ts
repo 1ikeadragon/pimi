@@ -18,6 +18,7 @@ export type SourceControlRow =
   | { kind: "file"; key: string; repository: NestedChangesRepository; file: NestedChangedFile }
   | { kind: "error"; key: string; message: string }
   | { kind: "truncated"; key: string }
+  | { kind: "checking_repository"; key: string; repository: NestedChangesRepository }
   | { kind: "clean"; key: string; count: number; expanded: boolean }
   | { kind: "clean_repository"; key: string; repository: NestedChangesRepository };
 
@@ -93,23 +94,39 @@ function fileRows(repository: NestedChangesRepository): SourceControlRow[] {
   return rows;
 }
 
+function matchesFilter(repository: NestedChangesRepository, filter: string): boolean {
+  if (!filter) return true;
+  if (repository.name.toLowerCase().includes(filter)) return true;
+  if (repository.branch?.toLowerCase().includes(filter)) return true;
+  return repository.files.some((file) => file.path.toLowerCase().includes(filter));
+}
+
 export function buildSourceControlModel({
   repositories,
   expandedRoots,
   cleanExpanded,
+  filterQuery = "",
 }: {
   repositories: readonly NestedChangesRepository[];
   expandedRoots: readonly string[];
   cleanExpanded: boolean;
+  filterQuery?: string;
 }): SourceControlModel {
   const expanded = new Set(expandedRoots);
-  const changed = listChangedRepositories(repositories);
-  const clean = repositories
+  const normalizedFilter = filterQuery.trim().toLowerCase();
+  const visibleRepositories = normalizedFilter
+    ? repositories.filter((repository) => matchesFilter(repository, normalizedFilter))
+    : repositories;
+  const changed = listChangedRepositories(visibleRepositories);
+  const checking = visibleRepositories
+    .filter((repository) => !hasContent(repository) && repository.checkedAt === null)
+    .sort(byName);
+  const clean = visibleRepositories
     .filter((repository) => !hasContent(repository) && repository.checkedAt !== null)
     .sort(byName);
   const rows: SourceControlRow[] = [];
   for (const repository of changed) {
-    const isExpanded = expanded.has(repository.root);
+    const isExpanded = expanded.has(repository.root) || normalizedFilter.length > 0;
     rows.push({ kind: "group", key: repository.root, repository, expanded: isExpanded });
     if (repository.error !== null) {
       rows.push({ kind: "error", key: `${repository.root}\0error`, message: repository.error });
@@ -121,9 +138,20 @@ export function buildSourceControlModel({
       }
     }
   }
+  for (const repository of checking) {
+    rows.push({
+      kind: "checking_repository",
+      key: `${repository.root}\0checking`,
+      repository,
+    });
+  }
   if (clean.length > 0) {
-    rows.push({ kind: "clean", key: "clean", count: clean.length, expanded: cleanExpanded });
-    if (cleanExpanded) {
+    const showCleanExpanded =
+      cleanExpanded ||
+      normalizedFilter.length > 0 ||
+      (changed.length === 0 && checking.length === 0);
+    rows.push({ kind: "clean", key: "clean", count: clean.length, expanded: showCleanExpanded });
+    if (showCleanExpanded) {
       for (const repository of clean) {
         rows.push({ kind: "clean_repository", key: `${repository.root}\0clean`, repository });
       }

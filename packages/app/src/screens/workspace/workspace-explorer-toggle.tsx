@@ -1,4 +1,4 @@
-import { PanelRight } from "lucide-react-native";
+import { PanelLeft, PanelRight } from "lucide-react-native";
 import { type StyleProp, type ViewStyle } from "react-native";
 import { withUnistyles } from "react-native-unistyles";
 import { HeaderToggleButton } from "@/components/headers/header-toggle-button";
@@ -9,6 +9,7 @@ import {
   mutedIconColorMapping,
 } from "@/components/ui/icon-button-chrome";
 
+const ThemedPanelLeft = withUnistyles(PanelLeft);
 const ThemedPanelRight = withUnistyles(PanelRight);
 
 interface WorkspaceExplorerToggleProps {
@@ -17,6 +18,7 @@ interface WorkspaceExplorerToggleProps {
   tooltipLabel: string;
   accessibilityState: { expanded: boolean };
   mobile: boolean;
+  side?: "left" | "right";
   style?: StyleProp<ViewStyle>;
 }
 
@@ -39,22 +41,24 @@ export function WorkspaceExplorerToggle({
   tooltipLabel,
   accessibilityState,
   mobile,
+  side = "right",
   style,
 }: WorkspaceExplorerToggleProps) {
+  const Icon = side === "left" ? ThemedPanelLeft : ThemedPanelRight;
   return (
     <HeaderToggleButton
       testID="workspace-explorer-toggle"
       onPress={onPress}
       tooltipLabel={tooltipLabel}
       tooltipAction="toggle-right-sidebar"
-      tooltipSide="left"
+      tooltipSide={side === "left" ? "right" : "left"}
       style={style}
       accessible
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={accessibilityState}
     >
-      <ThemedPanelRight
+      <Icon
         size={iconButtonChromeGlyphSize("large")}
         strokeWidth={1.5}
         uniProps={mobile ? mutedIconColorMapping : extraMutedIconColorMapping}

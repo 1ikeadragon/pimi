@@ -128,11 +128,15 @@ export function FileEditorView({
   };
   const onCursorChangeRef = useRef(onCursorChange);
   onCursorChangeRef.current = onCursorChange;
+  const lastLocalEditRef = useRef<string | null>(null);
+  const appliedThemeKeyRef = useRef<string | null>(null);
 
   // Capture scroll before React removes the editor's DOM during pane reparenting.
   useLayoutEffect(() => {
     if (!hostRef.current) return;
     const values = initial.current;
+    appliedThemeKeyRef.current = JSON.stringify(values.theme);
+    lastLocalEditRef.current = null;
     function reportSelection(state: EditorState) {
       const head = state.selection.main.head;
       const line = state.doc.lineAt(head);
@@ -151,7 +155,9 @@ export function FileEditorView({
       EditorView.updateListener.of((update) => {
         if (update.docChanged && !update.transactions.some((tr) => tr.annotation(remoteUpdate))) {
           const { lineSeparator } = values.model.getSnapshot();
-          values.model.edit(update.state.doc.sliceString(0, undefined, lineSeparator));
+          const nextContent = update.state.doc.sliceString(0, undefined, lineSeparator);
+          lastLocalEditRef.current = nextContent;
+          values.model.edit(nextContent);
         }
         if (update.selectionSet || update.docChanged) {
           reportSelection(update.state);
@@ -192,6 +198,9 @@ export function FileEditorView({
   useEffect(() => {
     const view = viewRef.current;
     if (!view) return;
+    // Local edits from this EditorView already match the CodeMirror document; avoid O(N) re-parse.
+    if (snapshot.content === lastLocalEditRef.current) return;
+    lastLocalEditRef.current = null;
     const document = view.state.toText(snapshot.content);
     if (view.state.doc.eq(document)) return;
     const head = Math.min(view.state.selection.main.head, document.length);
@@ -249,7 +258,14 @@ export function FileEditorView({
   }, [filename]);
 
   useEffect(() => {
-    viewRef.current?.dispatch({ effects: themeCompartment.reconfigure(editorTheme(theme)) });
+    const view = viewRef.current;
+    if (!view) return;
+    // withUnistyles allocates a fresh theme object on every parent re-render (e.g. cursor moves).
+    // Only reconfigure CodeMirror's CSS/highlight compartment when theme tokens actually change.
+    const nextKey = JSON.stringify(theme);
+    if (nextKey === appliedThemeKeyRef.current) return;
+    appliedThemeKeyRef.current = nextKey;
+    view.dispatch({ effects: themeCompartment.reconfigure(editorTheme(theme)) });
   }, [theme]);
 
   useEffect(() => {

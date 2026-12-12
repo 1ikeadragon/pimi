@@ -501,11 +501,15 @@ export class CheckoutSession {
     const cwd = expandTilde(msg.cwd);
     try {
       assertAbsoluteFolder(cwd);
-      bootstrap = this.nestedChanges.subscribe(cwd, { depth: msg.depth }, (update) => {
-        if (owner.signal.aborted) return;
-        if (ready) emitUpdate(update);
-        else pending.push(update);
-      });
+      bootstrap = this.nestedChanges.subscribe(
+        cwd,
+        { depth: msg.depth, signal: owner.signal },
+        (update) => {
+          if (owner.signal.aborted) return;
+          if (ready) emitUpdate(update);
+          else pending.push(update);
+        },
+      );
       const subscription = await bootstrap;
       if (owner.signal.aborted) {
         await subscription.unsubscribe();

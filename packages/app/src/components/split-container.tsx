@@ -49,6 +49,7 @@ import { type TabDropPreview } from "@/components/split-container-tab-drop-previ
 import { SplitDropZone, type SplitDropZoneHover } from "@/components/split-drop-zone";
 import { deriveWorkspacePaneState } from "@/screens/workspace/workspace-pane-state";
 import type { WorkspacePaneContentModel } from "@/screens/workspace/workspace-pane-content";
+import { IdeChatDensityContext } from "@/panels/ide-chat-density";
 import { WorkspacePanelHost } from "@/screens/workspace/workspace-panel-host";
 import {
   WorkspaceDesktopTabsRow,
@@ -460,7 +461,6 @@ function SplitNodeView({
   renderMainHeader,
   renderCompactHeader,
 }: SplitNodeViewProps) {
-  const workbenchMode = usePimiWorkbenchMode(`${normalizedServerId}:${normalizedWorkspaceId}`);
   const [groupContainerSize, setGroupContainerSize] = useState(0);
   const groupId = node.kind === "group" ? node.group.id : null;
   const groupDirection = node.kind === "group" ? node.group.direction : null;
@@ -633,7 +633,7 @@ function SplitNodeView({
           !isSplitNodeHiddenForPresentation(child, maximizedPaneId) &&
           !isSplitNodeHiddenForPresentation(node.group.children[index + 1], maximizedPaneId) ? (
             <ResizeHandle
-              subdued={workbenchMode === "editor"}
+              subdued={false}
               testID="workspace-split-resize-handle"
               direction={node.group.direction}
               groupId={node.group.id}
@@ -920,10 +920,13 @@ const SplitPaneView = memo(function SplitPaneView({
         style={styles.pane}
         testID={`workspace-pane-${pane.id}`}
       >
-        <AdaptiveWorkspaceChrome compactHeader={compactHeader}>
+        <AdaptiveWorkspaceChrome
+          compactHeader={compactHeader}
+          disableCompact={workbenchMode === "editor"}
+        >
           <WindowChromeRegion corners={paneRegionCorners(focusModeEnabled, mainHeaderChrome)}>
             <WindowChromeSafeArea placement="inline" style={styles.paneTabs}>
-              <TitlebarDragRegion />
+              {workbenchMode === "editor" ? null : <TitlebarDragRegion />}
               <WorkspaceDesktopTabsRow
                 editorChrome={workbenchMode === "editor"}
                 paneId={pane.id}
@@ -968,17 +971,19 @@ const SplitPaneView = memo(function SplitPaneView({
 
         <View style={styles.paneContent}>
           {emptyEditor ? <EmptyEditorAction /> : null}
-          <WorkspacePanelHost
-            paneId={pane.id}
-            tabs={paneTabs}
-            activeTabId={activeTabDescriptor?.tabId ?? null}
-            normalizedServerId={normalizedServerId}
-            normalizedWorkspaceId={normalizedWorkspaceId}
-            isWorkspaceFocused={isWorkspaceFocused}
-            isPaneFocused={isFocused}
-            onFocusPane={stableOnFocusPane}
-            buildPaneContentModel={buildPaneContentModel}
-          />
+          <IdeChatDensityContext.Provider value={isIdeChatPane}>
+            <WorkspacePanelHost
+              paneId={pane.id}
+              tabs={paneTabs}
+              activeTabId={activeTabDescriptor?.tabId ?? null}
+              normalizedServerId={normalizedServerId}
+              normalizedWorkspaceId={normalizedWorkspaceId}
+              isWorkspaceFocused={isWorkspaceFocused}
+              isPaneFocused={isFocused}
+              onFocusPane={stableOnFocusPane}
+              buildPaneContentModel={buildPaneContentModel}
+            />
+          </IdeChatDensityContext.Provider>
           <SplitDropZone paneId={pane.id} active={showDropZones} preview={dropPreview} />
         </View>
       </View>

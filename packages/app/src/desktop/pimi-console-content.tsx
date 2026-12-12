@@ -154,9 +154,10 @@ function PimiTitlebar({
   projects?: ProjectPickerControls;
 }) {
   const projectsOpen = projects?.mode === "peek";
+  const isIdeBar = Boolean(projects);
   return (
     <View
-      style={[styles.historyBar, { paddingLeft: padding }]}
+      style={[styles.historyBar, isIdeBar && styles.historyBarIde, { paddingLeft: padding }]}
       testID="pimi-titlebar-history"
       dataSet={PIMI_GLASS}
     >
@@ -328,12 +329,13 @@ const PIMI_CONTENT = { "pimi-content": "" };
 const styles = StyleSheet.create((theme) => ({
   projectsButton: {
     width: "auto",
+    height: 24,
     flexDirection: "row",
-    paddingHorizontal: theme.spacing[2],
+    paddingHorizontal: theme.spacing[1.5],
     gap: theme.spacing[1],
   },
-  projectsLabel: { color: theme.colors.foreground, fontSize: theme.fontSize.sm },
-  workbenchActions: { flexDirection: "row", alignItems: "center", gap: theme.spacing[2] },
+  projectsLabel: { color: theme.colors.foreground, fontSize: 12, fontWeight: "500" },
+  workbenchActions: { flexDirection: "row", alignItems: "center", gap: theme.spacing[1.5] },
   historyBar: {
     position: "relative",
     height: HEADER_INNER_HEIGHT,
@@ -342,6 +344,13 @@ const styles = StyleSheet.create((theme) => ({
     paddingRight: theme.spacing[3],
     gap: theme.spacing[2],
     backgroundColor: theme.colors.surfaceChrome,
+  },
+  historyBarIde: {
+    height: 34,
+    paddingRight: theme.spacing[2],
+    gap: theme.spacing[1.5],
+    borderBottomWidth: theme.borderWidth[1],
+    borderBottomColor: theme.colors.borderWindow,
   },
   titlebar: {
     position: "absolute",

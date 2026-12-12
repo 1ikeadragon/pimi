@@ -1,6 +1,7 @@
 import React, { memo, useCallback, useMemo, type ReactNode } from "react";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
+import { useIdeChatDensity } from "@/panels/ide-chat-density";
 import { SPACING } from "@/styles/theme";
 import type { TurnTiming } from "@/timeline/turn-time";
 import type { StreamItem } from "@/types/stream";
@@ -170,7 +171,16 @@ function CompletedTurnFooter({
 }
 
 function TurnFooterRow({ children }: { children: ReactNode }) {
-  const rowStyle = useMemo(() => [stylesheet.streamItemWrapper, stylesheet.turnFooterRow], []);
+  const isIdeChat = useIdeChatDensity();
+  const rowStyle = useMemo(
+    () => [
+      stylesheet.streamItemWrapper,
+      isIdeChat && stylesheet.streamItemWrapperIde,
+      stylesheet.turnFooterRow,
+      isIdeChat && stylesheet.turnFooterRowIde,
+    ],
+    [isIdeChat],
+  );
   return (
     <View style={rowStyle} testID="turn-footer">
       {children}
@@ -185,12 +195,18 @@ const stylesheet = StyleSheet.create((theme) => ({
     alignSelf: "center",
     paddingHorizontal: theme.spacing[2],
   },
+  streamItemWrapperIde: {
+    paddingHorizontal: theme.spacing[1],
+  },
   // The message above drops its bottom padding for the footer (compactBottom), so this margin
   // alone sets the gap. 20 puts the footer as far below the text as the text sits below a
   // tool row: 12 message padding + 4 stream gap + 5 badge padding/border, less the footer's
   // 1px taller row.
   turnFooterRow: {
     marginTop: theme.spacing[4] + theme.spacing[1],
+  },
+  turnFooterRowIde: {
+    marginTop: theme.spacing[2],
   },
   turnFooterSlot: {
     flexDirection: "row",
