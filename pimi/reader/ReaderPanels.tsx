@@ -9,14 +9,18 @@ import {
   Columns2,
   Copy,
   ExternalLink,
+  Eye,
   FileText,
   ListTree,
+  Minus,
   PanelLeft,
   PanelRight,
+  Plus,
   Search,
   Sparkles,
   StickyNote,
   Trash2,
+  Type,
   X,
 } from "lucide-react";
 import type { PaperHighlight, PaperHighlightColor, TocEntry } from "./PdfCanvasViewer.js";
@@ -182,14 +186,205 @@ export function StatusSelect({ value, onChange }: StatusSelectProps) {
   );
 }
 
+const APPEARANCE_TINTS = [
+  {
+    id: "theme",
+    label: "Auto",
+    dotStyle: { background: "linear-gradient(135deg, #ffffff 50%, #1c1d21 50%)" },
+  },
+  { id: "paper", label: "Warm", dotStyle: { background: "#fbf7ef" } },
+  { id: "sage", label: "Sage", dotStyle: { background: "#eef4ee" } },
+  { id: "slate", label: "Mist", dotStyle: { background: "#eef2f7" } },
+  { id: "dark", label: "Night", dotStyle: { background: "#1d1f24" } },
+];
+
+function AppearanceSwatchButton({
+  tint,
+  selected,
+  onSelect,
+}: {
+  tint: (typeof APPEARANCE_TINTS)[number];
+  selected: boolean;
+  onSelect: (id: string) => void;
+}) {
+  const handleClick = useCallback(() => onSelect(tint.id), [onSelect, tint.id]);
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      className={selected ? "pr-appearance-swatch-btn is-active" : "pr-appearance-swatch-btn"}
+      onClick={handleClick}
+    >
+      <span className="pr-appearance-swatch-dot" style={tint.dotStyle} />
+      <span className="pr-appearance-swatch-label">{tint.label}</span>
+    </button>
+  );
+}
+
+interface AppearancePopoverProps {
+  mode: ReaderMode;
+  supportsScannable: boolean;
+  paperTint: string;
+  fontScale: number;
+  focusMode: boolean;
+  foldClauses: boolean;
+  onChangeTint: (tint: string) => void;
+  onChangeScale: (delta: number) => void;
+  onToggleFocus: () => void;
+  onToggleFold: () => void;
+}
+
+function AppearancePopover({
+  mode,
+  supportsScannable,
+  paperTint,
+  fontScale,
+  focusMode,
+  foldClauses,
+  onChangeTint,
+  onChangeScale,
+  onToggleFocus,
+  onToggleFold,
+}: AppearancePopoverProps) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onPointerDown = (e: PointerEvent) => {
+      if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        setOpen(false);
+      }
+    };
+    window.addEventListener("pointerdown", onPointerDown, true);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown, true);
+      window.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, [open]);
+
+  const handleToggle = useCallback(() => setOpen((prev) => !prev), []);
+  const handleDecrease = useCallback(() => onChangeScale(-0.08), [onChangeScale]);
+  const handleIncrease = useCallback(() => onChangeScale(0.08), [onChangeScale]);
+
+  return (
+    <div ref={rootRef} className="pr-appearance-wrap">
+      <button
+        type="button"
+        id="pr-appearance-trigger"
+        className={
+          open ? "pr-header-btn pr-icon-only-btn is-active" : "pr-header-btn pr-icon-only-btn"
+        }
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-label="Reader appearance"
+        title="Appearance & reading options"
+        onClick={handleToggle}
+      >
+        <Type size={14.5} strokeWidth={1.85} />
+      </button>
+
+      {open ? (
+        <div className="pr-appearance-menu" role="dialog" aria-label="Reader appearance">
+          <div className="pr-appearance-section">
+            <span className="pr-appearance-heading">Page tone</span>
+            <div className="pr-appearance-swatches" role="radiogroup" aria-label="Page tone">
+              {APPEARANCE_TINTS.map((tint) => (
+                <AppearanceSwatchButton
+                  key={tint.id}
+                  tint={tint}
+                  selected={paperTint === tint.id}
+                  onSelect={onChangeTint}
+                />
+              ))}
+            </div>
+          </div>
+
+          {supportsScannable && mode !== "original" ? (
+            <div className="pr-appearance-section">
+              <span className="pr-appearance-heading">Text size</span>
+              <div className="pr-appearance-stepper">
+                <button
+                  type="button"
+                  className="pr-appearance-step-btn"
+                  aria-label="Decrease text size"
+                  onClick={handleDecrease}
+                >
+                  <Minus size={13} strokeWidth={2} />
+                </button>
+                <span className="pr-appearance-scale">{Math.round(fontScale * 100)}%</span>
+                <button
+                  type="button"
+                  className="pr-appearance-step-btn"
+                  aria-label="Increase text size"
+                  onClick={handleIncrease}
+                >
+                  <Plus size={13} strokeWidth={2} />
+                </button>
+              </div>
+            </div>
+          ) : null}
+
+          <div className="pr-appearance-section">
+            <span className="pr-appearance-heading">Reading aids</span>
+            <div className="pr-appearance-toggles">
+              <button
+                type="button"
+                className={focusMode ? "pr-appearance-toggle is-active" : "pr-appearance-toggle"}
+                aria-pressed={focusMode}
+                onClick={onToggleFocus}
+              >
+                <Eye size={13.5} strokeWidth={1.8} />
+                <span>Focus spotlight</span>
+              </button>
+              {supportsScannable && mode !== "original" ? (
+                <button
+                  type="button"
+                  className={
+                    foldClauses ? "pr-appearance-toggle is-active" : "pr-appearance-toggle"
+                  }
+                  aria-pressed={foldClauses}
+                  onClick={onToggleFold}
+                >
+                  <ListTree size={13.5} strokeWidth={1.8} />
+                  <span>Clause breaks</span>
+                </button>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 interface TopbarQuickActionsProps {
   url?: string;
   copied: boolean;
   onCopy: () => void;
+  onOpenExternal?: (url: string) => void;
   onRemove: () => void;
 }
 
-function TopbarQuickActions({ url, copied, onCopy, onRemove }: TopbarQuickActionsProps) {
+function TopbarQuickActions({
+  url,
+  copied,
+  onCopy,
+  onOpenExternal,
+  onRemove,
+}: TopbarQuickActionsProps) {
+  const handleOpenExternal = useCallback(() => {
+    if (!url) return;
+    if (onOpenExternal) onOpenExternal(url);
+    else window.open(url, "_blank", "noopener,noreferrer");
+  }, [onOpenExternal, url]);
+
   return (
     <div className="pr-quick-actions">
       <button
@@ -204,16 +399,17 @@ function TopbarQuickActions({ url, copied, onCopy, onRemove }: TopbarQuickAction
       </button>
 
       {url ? (
-        <a
+        <button
+          type="button"
+          id="pr-open-source"
           className="pr-header-btn pr-icon-only-btn"
-          href={url}
-          target="_blank"
-          rel="noreferrer"
+          data-space-url={url}
           aria-label="Open original source"
           title="Open original source"
+          onClick={handleOpenExternal}
         >
           <ExternalLink size={14.5} strokeWidth={1.75} />
-        </a>
+        </button>
       ) : null}
 
       <button
@@ -241,6 +437,11 @@ interface ReaderTopbarProps {
   showSplitTab: boolean;
   mode: ReaderMode;
   statusValue: string;
+  paperTint: string;
+  fontScale: number;
+  focusMode: boolean;
+  foldClauses: boolean;
+  askDrawerOpen: boolean;
   notesDrawerOpen: boolean;
   hasNote: boolean;
   highlightCount: number;
@@ -250,9 +451,14 @@ interface ReaderTopbarProps {
   onTitleKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => void;
   onModeSwitch: (next: ReaderMode) => void;
   onStatusChange: (status: string) => void;
+  onChangeTint: (tint: string) => void;
+  onChangeScale: (delta: number) => void;
+  onToggleFocus: () => void;
+  onToggleFold: () => void;
   onToggleNotes: () => void;
   onAskPaper: () => void;
   onCopy: () => void;
+  onOpenExternal?: (url: string) => void;
   onRemove: () => void;
   onClose: () => void;
 }
@@ -268,6 +474,11 @@ export function ReaderTopbar({
   showSplitTab,
   mode,
   statusValue,
+  paperTint,
+  fontScale,
+  focusMode,
+  foldClauses,
+  askDrawerOpen,
   notesDrawerOpen,
   hasNote,
   highlightCount,
@@ -277,9 +488,14 @@ export function ReaderTopbar({
   onTitleKeyDown,
   onModeSwitch,
   onStatusChange,
+  onChangeTint,
+  onChangeScale,
+  onToggleFocus,
+  onToggleFold,
   onToggleNotes,
   onAskPaper,
   onCopy,
+  onOpenExternal,
   onRemove,
   onClose,
 }: ReaderTopbarProps) {
@@ -295,12 +511,13 @@ export function ReaderTopbar({
           onClick={onClose}
         >
           <ArrowLeft size={15} strokeWidth={1.85} />
-          <span>Spaces</span>
+          <span className="pr-btn-label">Spaces</span>
         </button>
 
         {showTocToggle && (
           <button
             type="button"
+            id="pr-toggle-toc"
             className={
               tocOpen
                 ? "pr-header-btn pr-icon-only-btn is-active"
@@ -357,17 +574,33 @@ export function ReaderTopbar({
           </div>
         )}
 
+        <AppearancePopover
+          mode={mode}
+          supportsScannable={supportsScannable}
+          paperTint={paperTint}
+          fontScale={fontScale}
+          focusMode={focusMode}
+          foldClauses={foldClauses}
+          onChangeTint={onChangeTint}
+          onChangeScale={onChangeScale}
+          onToggleFocus={onToggleFocus}
+          onToggleFold={onToggleFold}
+        />
+
         <StatusSelect value={statusValue} onChange={onStatusChange} />
 
         <button
           type="button"
           id="pr-ask-agent"
-          className="pr-header-btn pr-ask-btn"
-          title="Ask Pimi agent about this paper"
+          className={
+            askDrawerOpen ? "pr-header-btn pr-ask-btn is-active" : "pr-header-btn pr-ask-btn"
+          }
+          aria-pressed={askDrawerOpen}
+          title="Ask Pimi about this paper"
           onClick={onAskPaper}
         >
           <Sparkles size={14} strokeWidth={1.85} />
-          <span>Ask</span>
+          <span className="pr-btn-label">Ask</span>
         </button>
 
         <button
@@ -383,11 +616,17 @@ export function ReaderTopbar({
           onClick={onToggleNotes}
         >
           <PanelRight size={14.5} strokeWidth={1.75} />
-          <span>Notes</span>
+          <span className="pr-btn-label">Notes</span>
           {(hasNote || highlightCount > 0) && <span className="pr-notes-pip" />}
         </button>
 
-        <TopbarQuickActions url={url} copied={copied} onCopy={onCopy} onRemove={onRemove} />
+        <TopbarQuickActions
+          url={url}
+          copied={copied}
+          onCopy={onCopy}
+          onOpenExternal={onOpenExternal}
+          onRemove={onRemove}
+        />
       </div>
     </header>
   );
@@ -429,6 +668,7 @@ interface TocSidebarProps {
   paperLoading: boolean;
   onQueryChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
   onSelect: (entry: TocEntry) => void;
+  onClose?: () => void;
 }
 
 export function TocSidebar({
@@ -440,61 +680,64 @@ export function TocSidebar({
   paperLoading,
   onQueryChange,
   onSelect,
+  onClose,
 }: TocSidebarProps) {
+  if (!open) return null;
   return (
-    <AnimatePresence initial={false}>
-      {open && (
-        <motion.aside
-          key="toc-rail"
-          className="pr-toc-rail"
-          aria-label="Table of contents"
-          initial={TOC_INITIAL}
-          animate={TOC_ANIMATE}
-          exit={TOC_INITIAL}
-          transition={SPRING_PANEL}
-        >
-          <div className="pr-toc-inner">
-            <div className="pr-toc-head">
-              <span className="pr-drawer-label">
-                <ListTree size={13.5} strokeWidth={1.8} />
-                <span>Contents</span>
-              </span>
-              {totalCount > 0 && <span className="pr-toc-count">{totalCount}</span>}
-            </div>
-
-            {totalCount > 10 && (
-              <div className="pr-toc-search">
-                <Search size={13} strokeWidth={1.8} />
-                <input
-                  type="search"
-                  value={tocQuery}
-                  placeholder="Filter sections…"
-                  aria-label="Filter table of contents"
-                  onChange={onQueryChange}
-                />
-              </div>
-            )}
-
-            <nav className="pr-toc-list">
-              {entries.length === 0 ? (
-                <p className="pr-toc-empty">
-                  {paperLoading ? "Detecting sections…" : "No sections found"}
-                </p>
-              ) : (
-                entries.map((entry) => (
-                  <TocRow
-                    key={entry.id}
-                    entry={entry}
-                    isActive={entry.id === activeTocId}
-                    onSelect={onSelect}
-                  />
-                ))
-              )}
-            </nav>
+    <aside className="pr-toc-rail" aria-label="Table of contents">
+      <div className="pr-toc-inner">
+        <div className="pr-toc-head">
+          <span className="pr-drawer-label">
+            <ListTree size={13.5} strokeWidth={1.8} />
+            <span>Contents</span>
+          </span>
+          <div className="pr-toc-head-actions">
+            {totalCount > 0 && <span className="pr-toc-count">{totalCount}</span>}
+            {onClose ? (
+              <button
+                type="button"
+                className="pr-icon-btn pr-toc-close-btn"
+                aria-label="Close contents"
+                title="Hide contents"
+                onClick={onClose}
+              >
+                <X size={13} strokeWidth={1.8} />
+              </button>
+            ) : null}
           </div>
-        </motion.aside>
-      )}
-    </AnimatePresence>
+        </div>
+
+        {totalCount > 10 && (
+          <div className="pr-toc-search">
+            <Search size={13} strokeWidth={1.8} />
+            <input
+              type="search"
+              value={tocQuery}
+              placeholder="Filter sections…"
+              aria-label="Filter table of contents"
+              onChange={onQueryChange}
+            />
+          </div>
+        )}
+
+        <nav className="pr-toc-list">
+          {entries.length === 0 ? (
+            <p className="pr-toc-empty">
+              {paperLoading ? "Detecting sections…" : "No sections found"}
+            </p>
+          ) : (
+            entries.map((entry) => (
+              <TocRow
+                key={entry.id}
+                entry={entry}
+                isActive={entry.id === activeTocId}
+                onSelect={onSelect}
+              />
+            ))
+          )}
+        </nav>
+      </div>
+    </aside>
   );
 }
 
@@ -565,7 +808,9 @@ function HighlightCard({ highlight, onJump, onAsk, onUpdate, onRemove }: Highlig
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
-    setDraft(highlight.note ?? "");
+    if (document.activeElement !== textareaRef.current) {
+      setDraft(highlight.note ?? "");
+    }
   }, [highlight.note]);
 
   useEffect(() => {
@@ -848,149 +1093,138 @@ export function NotesDrawer({
     [],
   );
 
+  if (!open) return null;
   return (
-    <AnimatePresence initial={false}>
-      {open && (
-        <motion.aside
-          key="notes-drawer"
-          className="pr-notes-drawer"
-          aria-label="Notes and highlights"
-          initial={NOTES_INITIAL}
-          animate={NOTES_ANIMATE}
-          exit={NOTES_INITIAL}
-          transition={SPRING_PANEL}
-        >
-          <div className="pr-notes-inner">
-            <div className="pr-drawer-section">
-              <div className="pr-drawer-head">
-                <span className="pr-drawer-label">
-                  Highlights &amp; Notes {highlights.length ? `(${highlights.length})` : ""}
-                </span>
-                {highlights.length > 0 ? (
-                  <button
-                    type="button"
-                    className="pr-autotag-btn"
-                    title="Copy all highlights & notes as Markdown"
-                    onClick={handleExportMarkdown}
-                  >
-                    {exported ? (
-                      <Check size={12.5} strokeWidth={2.2} />
-                    ) : (
-                      <Copy size={12.5} strokeWidth={1.8} />
-                    )}
-                    <span>{exported ? "Copied" : "Export MD"}</span>
-                  </button>
-                ) : null}
-              </div>
-
-              {highlights.length > 0 ? (
-                <>
-                  <AnnotationFilterBar
-                    filter={filter}
-                    notedCount={notedCount}
-                    onSetAll={handleSetAll}
-                    onSetNotes={handleSetNotes}
-                    onToggleColor={handleToggleColor}
-                  />
-
-                  {highlights.length >= 4 ? (
-                    <div className="pr-toc-search">
-                      <Search size={12.5} strokeWidth={1.8} />
-                      <input
-                        type="search"
-                        value={query}
-                        placeholder="Search highlights & notes…"
-                        aria-label="Search highlights and notes"
-                        onChange={handleQueryChange}
-                      />
-                    </div>
-                  ) : null}
-
-                  <div className="pr-hl-list">
-                    {filteredHighlights.length > 0 ? (
-                      filteredHighlights.map((hl) => (
-                        <HighlightCard
-                          key={hl.id}
-                          highlight={hl}
-                          onJump={onJumpHighlight}
-                          onAsk={onAskHighlight}
-                          onUpdate={onUpdateHighlight}
-                          onRemove={onRemoveHighlight}
-                        />
-                      ))
-                    ) : (
-                      <p className="pr-hl-empty">No matching highlights or notes.</p>
-                    )}
-                  </div>
-                </>
-              ) : (
-                <p className="pr-hl-empty">
-                  Select any text in the PDF to highlight (1–5), underline (U), attach a note (N),
-                  or ask the agent.
-                </p>
-              )}
-            </div>
-
-            <div className="pr-drawer-divider" />
-
-            <div className="pr-drawer-section pr-drawer-notes">
-              <div className="pr-drawer-head">
-                <span className="pr-drawer-label">Paper Scratchpad</span>
-                <span className="pr-save-state">{noteSaveState}</span>
-              </div>
-              <textarea
-                id="pr-note-input"
-                className="pr-textarea"
-                value={noteDraft}
-                placeholder="Overall summary, takeaways, or follow-ups for this paper…"
-                onChange={onNoteChange}
-              />
-            </div>
-
-            <div className="pr-drawer-divider" />
-
-            <div className="pr-drawer-section">
-              <div className="pr-drawer-head">
-                <span className="pr-drawer-label">Tags</span>
-                <button
-                  type="button"
-                  id="pr-autotag"
-                  className="pr-autotag-btn"
-                  disabled={autoTagging}
-                  onClick={onAutoTag}
-                >
-                  <Sparkles
-                    size={13}
-                    strokeWidth={1.85}
-                    className={autoTagging ? "pr-spin" : undefined}
-                  />
-                  <span>{autoTagging ? "Tagging…" : "Auto-tag"}</span>
-                </button>
-              </div>
-
-              <div className="pr-tags-list">
-                <AnimatePresence initial={false}>
-                  {tags.map((tag) => (
-                    <TagChip key={tag} tag={tag} onRemove={onRemoveTag} />
-                  ))}
-                </AnimatePresence>
-              </div>
-
-              <input
-                id="pr-tag-input"
-                type="text"
-                className="pr-input"
-                value={tagDraft}
-                placeholder="Add tag & press Enter…"
-                aria-label="Add tag"
-                onChange={onTagChange}
-                onKeyDown={onTagKeyDown}
-              />
-            </div>
+    <aside className="pr-notes-drawer" aria-label="Notes and highlights">
+      <div className="pr-notes-inner">
+        <div className="pr-drawer-section">
+          <div className="pr-drawer-head">
+            <span className="pr-drawer-label">
+              Highlights &amp; Notes {highlights.length ? `(${highlights.length})` : ""}
+            </span>
+            {highlights.length > 0 ? (
+              <button
+                type="button"
+                className="pr-autotag-btn"
+                title="Copy all highlights & notes as Markdown"
+                onClick={handleExportMarkdown}
+              >
+                {exported ? (
+                  <Check size={12.5} strokeWidth={2.2} />
+                ) : (
+                  <Copy size={12.5} strokeWidth={1.8} />
+                )}
+                <span>{exported ? "Copied" : "Export MD"}</span>
+              </button>
+            ) : null}
           </div>
-        </motion.aside>
-      )}
-    </AnimatePresence>
+
+          {highlights.length > 0 ? (
+            <>
+              <AnnotationFilterBar
+                filter={filter}
+                notedCount={notedCount}
+                onSetAll={handleSetAll}
+                onSetNotes={handleSetNotes}
+                onToggleColor={handleToggleColor}
+              />
+
+              {highlights.length >= 4 ? (
+                <div className="pr-toc-search">
+                  <Search size={12.5} strokeWidth={1.8} />
+                  <input
+                    type="search"
+                    value={query}
+                    placeholder="Search highlights & notes…"
+                    aria-label="Search highlights and notes"
+                    onChange={handleQueryChange}
+                  />
+                </div>
+              ) : null}
+
+              <div className="pr-hl-list">
+                {filteredHighlights.length > 0 ? (
+                  filteredHighlights.map((hl) => (
+                    <HighlightCard
+                      key={hl.id}
+                      highlight={hl}
+                      onJump={onJumpHighlight}
+                      onAsk={onAskHighlight}
+                      onUpdate={onUpdateHighlight}
+                      onRemove={onRemoveHighlight}
+                    />
+                  ))
+                ) : (
+                  <p className="pr-hl-empty">No matching highlights or notes.</p>
+                )}
+              </div>
+            </>
+          ) : (
+            <p className="pr-hl-empty">
+              Select any text in the PDF to highlight (1–5), underline (U), attach a note (N), or
+              ask the agent.
+            </p>
+          )}
+        </div>
+
+        <div className="pr-drawer-divider" />
+
+        <div className="pr-drawer-section pr-drawer-notes">
+          <div className="pr-drawer-head">
+            <span className="pr-drawer-label">Paper Scratchpad</span>
+            <span className="pr-save-state">{noteSaveState}</span>
+          </div>
+          <textarea
+            id="pr-note-input"
+            className="pr-textarea"
+            value={noteDraft}
+            placeholder="Overall summary, takeaways, or follow-ups for this paper…"
+            onChange={onNoteChange}
+          />
+        </div>
+
+        <div className="pr-drawer-divider" />
+
+        <div className="pr-drawer-section">
+          <div className="pr-drawer-head">
+            <span className="pr-drawer-label">Tags</span>
+            <button
+              type="button"
+              id="pr-autotag"
+              className="pr-autotag-btn"
+              disabled={autoTagging}
+              onClick={onAutoTag}
+            >
+              <Sparkles
+                size={13}
+                strokeWidth={1.85}
+                className={autoTagging ? "pr-spin" : undefined}
+              />
+              <span>{autoTagging ? "Tagging…" : "Auto-tag"}</span>
+            </button>
+          </div>
+
+          <div className="pr-tags-list">
+            <AnimatePresence initial={false}>
+              {tags.map((tag) => (
+                <TagChip key={tag} tag={tag} onRemove={onRemoveTag} />
+              ))}
+            </AnimatePresence>
+          </div>
+
+          <input
+            id="pr-tag-input"
+            type="text"
+            className="pr-input"
+            value={tagDraft}
+            placeholder="Add tag & press Enter…"
+            aria-label="Add tag"
+            onChange={onTagChange}
+            onKeyDown={onTagKeyDown}
+          />
+        </div>
+      </div>
+    </aside>
   );
 }
 
@@ -998,9 +1232,21 @@ interface NonPdfOriginalProps {
   item: SpaceCardItem;
   displayTitle: string;
   arxivUrl: string | null;
+  onOpenExternal?: (url: string) => void;
 }
 
-export function NonPdfOriginal({ item, displayTitle, arxivUrl }: NonPdfOriginalProps) {
+export function NonPdfOriginal({
+  item,
+  displayTitle,
+  arxivUrl,
+  onOpenExternal,
+}: NonPdfOriginalProps) {
+  const handleOpenExternal = useCallback(() => {
+    if (!item.url) return;
+    if (onOpenExternal) onOpenExternal(item.url);
+    else window.open(item.url, "_blank", "noopener,noreferrer");
+  }, [item.url, onOpenExternal]);
+
   if (arxivUrl) {
     return (
       <iframe
@@ -1019,10 +1265,15 @@ export function NonPdfOriginal({ item, displayTitle, arxivUrl }: NonPdfOriginalP
     <div className="pr-link-doc">
       <h2 className="pr-link-doc-title">{displayTitle}</h2>
       {item.url ? (
-        <a className="pr-link-doc-url" href={item.url} target="_blank" rel="noreferrer">
+        <button
+          type="button"
+          className="pr-link-doc-url"
+          data-space-url={item.url}
+          onClick={handleOpenExternal}
+        >
           <span>{item.url}</span>
           <ExternalLink size={13} strokeWidth={1.75} />
-        </a>
+        </button>
       ) : null}
       {item.excerpt ? <p className="pr-link-doc-excerpt">{item.excerpt}</p> : null}
     </div>

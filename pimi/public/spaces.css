@@ -13,6 +13,10 @@ body:has(#spaces:not([hidden])) {
   overscroll-behavior: none;
 }
 
+body[data-workspace-chrome] #spaces:not([hidden]) {
+  top: 0;
+}
+
 .spaces-viewport {
   --spaces-dot: 17px;
   position: absolute;

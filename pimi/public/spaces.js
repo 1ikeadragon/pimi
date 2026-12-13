@@ -1113,7 +1113,27 @@ export function createSpacesView({ $, api, button, element, message }) {
       },
       onCopyReference: async () => {
         if (!current) return;
-        await navigator.clipboard.writeText("space:" + current.id);
+        const text = "space:" + current.id;
+        try {
+          await navigator.clipboard.writeText(text);
+        } catch {
+          const ta = document.createElement("textarea");
+          ta.value = text;
+          ta.style.position = "fixed";
+          ta.style.opacity = "0";
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand("copy");
+          ta.remove();
+        }
+      },
+      onOpenExternal: (url) => {
+        if (!url) return;
+        if (window.pimiWorkspace?.openSpaceLink) {
+          window.pimiWorkspace.openSpaceLink(url);
+          return;
+        }
+        window.open(url, "_blank", "noopener,noreferrer");
       },
       onRemove: () => {
         confirmRemoval();
@@ -1289,7 +1309,7 @@ export function createSpacesView({ $, api, button, element, message }) {
     layoutUnplaced();
     updateEmbedVisibility();
     startBackgroundSync();
-    if (ready && !busy && !gesture && !hasDirtyFrames())
+    if (ready && !busy && !gesture && !editor.open && !hasDirtyFrames())
       void loadCards({ poll: true }).catch(() => {});
   }
 
@@ -1311,7 +1331,7 @@ export function createSpacesView({ $, api, button, element, message }) {
   }
 
   async function run(action, errorId = "spaces-error", background = false) {
-    if (busy) return;
+    if (background ? busy : mutating) return;
     setBusy(true, background);
     message("spaces-error", "");
     message("spaces-card-error", "");
@@ -1319,7 +1339,12 @@ export function createSpacesView({ $, api, button, element, message }) {
     try {
       await action();
     } catch (error) {
-      message(editor.open ? errorId : "spaces-error", error.message);
+      if (editor.open && current && usesReactReader(current)) {
+        reactReaderError = error.message;
+        mountReactReader(current);
+      } else {
+        message(editor.open ? errorId : "spaces-error", error.message);
+      }
     } finally {
       setBusy(false);
       if (searchPending) queueSearch();
@@ -1463,7 +1488,14 @@ export function createSpacesView({ $, api, button, element, message }) {
         $("spaces-note-save-state").textContent = "Saved";
       }
     } catch (error) {
-      if (current?.id === id) message("spaces-card-error", error.message);
+      if (current?.id === id) {
+        if (editor.open && usesReactReader(current)) {
+          reactReaderError = error.message;
+          mountReactReader(current);
+        } else {
+          message("spaces-card-error", error.message);
+        }
+      }
     }
   }
 

@@ -138,6 +138,14 @@ function FontSizeRow({
   onChangeDraft,
   onCommit,
 }: FontSizeRowProps) {
+  const inputRef = useRef<EditingTextInputHandle>(null);
+
+  useEffect(() => {
+    if (inputRef.current && inputRef.current.getText() !== draft) {
+      inputRef.current.replaceText(draft);
+    }
+  }, [draft]);
+
   return (
     <SettingAnchor id={settingId} style={withBorder ? styles.rowWithBorder : settingsStyles.row}>
       <View style={settingsStyles.rowContent}>
@@ -146,6 +154,7 @@ function FontSizeRow({
       </View>
       <View style={styles.sizeField}>
         <TextInput
+          ref={inputRef}
           initialValue={draft}
           onChangeText={onChangeDraft}
           onBlur={onCommit}

@@ -1,4 +1,6 @@
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useRouter } from "expo-router";
+import { buildSettingsHostSectionRoute } from "@/utils/host-routes";
 import { overridable } from "@/extension-points";
 import { floatingActionsClearance } from "@/components/ui/floating-action-button";
 import { useState, useCallback, useMemo, type ReactElement, type ReactNode } from "react";
@@ -1267,6 +1269,31 @@ function buildForgeSetupMessage(input: {
   return input.t("workspace.git.forgeSetup.signIn", { command, brand: brandLabel });
 }
 
+function ForgeSetupBanner({
+  message,
+  showConnectGitHub,
+  serverId,
+}: {
+  message: string;
+  showConnectGitHub: boolean;
+  serverId: string;
+}) {
+  const router = useRouter();
+  const handleConnect = useCallback(() => {
+    router.push(buildSettingsHostSectionRoute(serverId, "github"));
+  }, [router, serverId]);
+  return (
+    <View style={styles.forgeSetupCallout} testID="forge-setup-callout">
+      <Text style={styles.forgeSetupCalloutText}>{message}</Text>
+      {showConnectGitHub ? (
+        <Button size="sm" variant="secondary" onPress={handleConnect}>
+          Connect GitHub
+        </Button>
+      ) : null}
+    </View>
+  );
+}
+
 function buildToggleButtonStyle(
   selected: boolean,
   baseStyles?: StyleProp<ViewStyle> | StyleProp<ViewStyle>[],
@@ -1947,9 +1974,11 @@ function ChangesSurfaceBase({
       ) : null}
 
       {forgeSetupMessage ? (
-        <View style={styles.forgeSetupCallout} testID="forge-setup-callout">
-          <Text style={styles.forgeSetupCalloutText}>{forgeSetupMessage}</Text>
-        </View>
+        <ForgeSetupBanner
+          message={forgeSetupMessage}
+          showConnectGitHub={forge === "github"}
+          serverId={serverId}
+        />
       ) : null}
 
       {prErrorMessage ? <Text style={styles.actionErrorText}>{prErrorMessage}</Text> : null}
@@ -2022,6 +2051,11 @@ const styles = StyleSheet.create((theme) => ({
     color: theme.colors.destructive,
   },
   forgeSetupCallout: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    flexWrap: "wrap",
+    gap: theme.spacing[2],
     marginHorizontal: theme.spacing[3],
     marginBottom: theme.spacing[2],
     paddingHorizontal: theme.spacing[3],
@@ -2032,6 +2066,8 @@ const styles = StyleSheet.create((theme) => ({
     backgroundColor: theme.colors.surface1,
   },
   forgeSetupCalloutText: {
+    flex: 1,
+    minWidth: 160,
     fontSize: theme.fontSize.sm,
     color: theme.colors.foregroundMuted,
   },

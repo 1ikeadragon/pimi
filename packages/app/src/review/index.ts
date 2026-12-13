@@ -26,6 +26,7 @@ export {
 export {
   getInlineReviewThreadViewportStyle,
   groupInlineReviewCommentsByTarget,
+  INLINE_REVIEW_ADD_BUTTON_SIZE,
   InlineReviewAddButton,
   InlineReviewEditor,
   InlineReviewGutterCell,

@@ -45,7 +45,9 @@ export interface ForgeDefinition {
   issueNumberPrefix: string;
   /** Icon key; the client falls back to a generic git icon for unknown values. */
   iconKind: string;
-  /** Sign-in recipe, or null when the forge has no Pimi-driven sign-in. */
+  /** True when Pimi handles authentication and API traffic natively without an external CLI. */
+  nativeAuth?: boolean;
+  /** Sign-in recipe, or null when the forge uses native Pimi auth or has no Pimi-driven sign-in. */
   signIn: ForgeSignInCommand | null;
   /**
    * Public cloud hosts this forge owns exactly. A BOUNDED list, never an
@@ -64,7 +66,8 @@ export const FORGE_DEFINITIONS: ForgeDefinition[] = [
     changeRequestNumberPrefix: "#",
     issueNumberPrefix: "#",
     iconKind: "github",
-    signIn: { cli: "gh", command: "gh auth login" },
+    nativeAuth: true,
+    signIn: null,
     cloudHosts: ["github.com", "ssh.github.com"],
   },
   {

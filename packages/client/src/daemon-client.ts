@@ -119,6 +119,12 @@ import type {
   ForgeChangeRequestListFilesResponse,
   ReviewWalkthroughGetResponse,
   ReviewWalkthroughSource,
+  ScmGitHubConnectPatResponse,
+  ScmGitHubImportLocalResponse,
+  ScmGitHubRemoveAccountResponse,
+  ScmGitHubStatusResponse,
+  ScmGitHubTestAccountResponse,
+  ScmGitHubUpdateAccountResponse,
   ForgeChangeRequestGetFileDiffsRequest,
   ForgeChangeRequestGetFileDiffsResponse,
   ForgeChangeRequestGetTimelineResponse,
@@ -658,6 +664,12 @@ type ForgeChangeRequestGetStatusPayload = ForgeChangeRequestGetStatusResponse["p
 type ForgeChangeRequestListCommitsPayload = ForgeChangeRequestListCommitsResponse["payload"];
 type ForgeChangeRequestListFilesPayload = ForgeChangeRequestListFilesResponse["payload"];
 export type ReviewWalkthroughPayload = ReviewWalkthroughGetResponse["payload"];
+export type ScmGitHubStatusResponsePayload = ScmGitHubStatusResponse["payload"];
+export type ScmGitHubConnectPatResponsePayload = ScmGitHubConnectPatResponse["payload"];
+export type ScmGitHubUpdateAccountResponsePayload = ScmGitHubUpdateAccountResponse["payload"];
+export type ScmGitHubRemoveAccountResponsePayload = ScmGitHubRemoveAccountResponse["payload"];
+export type ScmGitHubImportLocalResponsePayload = ScmGitHubImportLocalResponse["payload"];
+export type ScmGitHubTestAccountResponsePayload = ScmGitHubTestAccountResponse["payload"];
 type ForgeChangeRequestGetFileDiffsPayload = ForgeChangeRequestGetFileDiffsResponse["payload"];
 type ForgeChangeRequestGetTimelinePayload = ForgeChangeRequestGetTimelineResponse["payload"];
 type ForgeChangeRequestGetCheckDetailsPayload =
@@ -5794,6 +5806,122 @@ export class DaemonClient {
         ...(input.refresh ? { refresh: true } : {}),
       },
       timeout: 90000,
+    });
+  }
+
+  async getScmGitHubStatus(requestId?: string): Promise<ScmGitHubStatusResponsePayload> {
+    return this.sendNamespacedCorrelatedSessionRequest<"scm.github.status.response">({
+      requestId,
+      message: { type: "scm.github.status.request" },
+      timeout: 15000,
+    });
+  }
+
+  async connectScmGitHubPat(
+    input: { host?: string; token: string; owners?: string[]; setAsDefault?: boolean },
+    requestId?: string,
+  ): Promise<ScmGitHubConnectPatResponsePayload> {
+    return this.sendNamespacedCorrelatedSessionRequest<"scm.github.connect_pat.response">({
+      requestId,
+      message: {
+        type: "scm.github.connect_pat.request",
+        token: input.token,
+        ...(input.host ? { host: input.host } : {}),
+        ...(input.owners ? { owners: input.owners } : {}),
+        ...(input.setAsDefault !== undefined ? { setAsDefault: input.setAsDefault } : {}),
+      },
+      timeout: 20000,
+    });
+  }
+
+  async updateScmGitHubAccount(
+    input: {
+      accountId?: string;
+      owners?: string[];
+      setAsDefault?: boolean;
+      cloneProtocol?: "https" | "ssh";
+    },
+    requestId?: string,
+  ): Promise<ScmGitHubUpdateAccountResponsePayload> {
+    return this.sendNamespacedCorrelatedSessionRequest<"scm.github.update_account.response">({
+      requestId,
+      message: {
+        type: "scm.github.update_account.request",
+        ...(input.accountId ? { accountId: input.accountId } : {}),
+        ...(input.owners !== undefined ? { owners: input.owners } : {}),
+        ...(input.setAsDefault !== undefined ? { setAsDefault: input.setAsDefault } : {}),
+        ...(input.cloneProtocol ? { cloneProtocol: input.cloneProtocol } : {}),
+      },
+      timeout: 15000,
+    });
+  }
+
+  async removeScmGitHubAccount(
+    input: { accountId: string },
+    requestId?: string,
+  ): Promise<ScmGitHubRemoveAccountResponsePayload> {
+    return this.sendNamespacedCorrelatedSessionRequest<"scm.github.remove_account.response">({
+      requestId,
+      message: {
+        type: "scm.github.remove_account.request",
+        accountId: input.accountId,
+      },
+      timeout: 15000,
+    });
+  }
+
+  async importScmGitHubLocal(requestId?: string): Promise<ScmGitHubImportLocalResponsePayload> {
+    return this.sendNamespacedCorrelatedSessionRequest<"scm.github.import_local.response">({
+      requestId,
+      message: { type: "scm.github.import_local.request" },
+      timeout: 25000,
+    });
+  }
+
+  async testScmGitHubAccount(
+    input: { accountId: string },
+    requestId?: string,
+  ): Promise<ScmGitHubTestAccountResponsePayload> {
+    return this.sendNamespacedCorrelatedSessionRequest<"scm.github.test_account.response">({
+      requestId,
+      message: {
+        type: "scm.github.test_account.request",
+        accountId: input.accountId,
+      },
+      timeout: 20000,
+    });
+  }
+
+  async askAgentBtw(
+    input: {
+      turnId: string;
+      agentId: string;
+      question: string;
+      history?: Array<{ role: "user" | "assistant"; text: string }>;
+    },
+    requestId?: string,
+  ) {
+    return this.sendNamespacedCorrelatedSessionRequest<"agent.btw.ask.response">({
+      requestId,
+      message: {
+        type: "agent.btw.ask.request",
+        turnId: input.turnId,
+        agentId: input.agentId,
+        question: input.question,
+        ...(input.history && input.history.length > 0 ? { history: input.history } : {}),
+      },
+      timeout: 15000,
+    });
+  }
+
+  async cancelAgentBtw(turnId: string, requestId?: string) {
+    return this.sendNamespacedCorrelatedSessionRequest<"agent.btw.cancel.response">({
+      requestId,
+      message: {
+        type: "agent.btw.cancel.request",
+        turnId,
+      },
+      timeout: 10000,
     });
   }
 

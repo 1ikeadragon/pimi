@@ -5,14 +5,11 @@ import {
   parseGitHubRemoteUrl,
   parseGitRemoteLocation,
 } from "@pimi/protocol/git-remote";
-import { findExecutable } from "../executable-resolution/executable-resolution.js";
 import { runGitCommand } from "../utils/run-git-command.js";
 import {
   buildForkLocalBranchName,
   buildPullHeadCheckoutRefs,
 } from "../utils/change-request-checkout.js";
-import { execCommand } from "../utils/spawn.js";
-import { NETWORK_PURPOSE } from "@pimi/protocol/network-activity";
 import { resolveSshHostname } from "../utils/ssh-hostname.js";
 import {
   CLI_AUTH_PROBE_TIMEOUT_MS,
@@ -20,10 +17,16 @@ import {
   ForgeAuthenticationError,
   ForgeCliMissingError,
   parseCliJsonOutput,
-  probeHostViaCliAuthStatus,
   ForgeCommandError,
   type ForgeCommandFailureParams,
 } from "./forge-cli-command.js";
+import { getDefaultGitHubCredentialStore } from "./scm/github-credentials.js";
+import {
+  getDefaultGitHubHttpClient,
+  GitHubHttpError,
+  GitHubMissingTokenError,
+} from "./scm/github-http-client.js";
+import { createNativeGitHubRunner } from "./scm/github-native-runner.js";
 import {
   ChangeRequestReadError,
   computeChecksStatus,
@@ -1019,7 +1022,7 @@ export class GitHubCliMissingError extends ForgeCliMissingError {
 
 export class GitHubAuthenticationError extends ForgeAuthenticationError {
   constructor(params: { stderr: string }) {
-    super("GitHub CLI authentication failed", params);
+    super("GitHub authentication failed. Connect GitHub in Settings → GitHub.", params);
     this.name = "GitHubAuthenticationError";
   }
 }
@@ -1183,6 +1186,14 @@ export function createGitHubService(options: CreateGitHubServiceOptions = {}): G
   >();
   const pollPausedUntilByHost = new Map<string, number>();
   const rateLimitResetLoads = new Map<string, Promise<number | null>>();
+  const unsubscribeCredentials = options.runner
+    ? () => {}
+    : getDefaultGitHubCredentialStore().onDidChange(() => {
+        cache.clear();
+        inFlight.clear();
+        repoHostByCwd.clear();
+        pollPausedUntilByHost.clear();
+      });
   let githubPollTimer: NodeJS.Timeout | null = null;
   let api!: GitHubService;
 
@@ -2619,11 +2630,12 @@ export function createGitHubService(options: CreateGitHubServiceOptions = {}): G
         { cwd: input.cwd },
         z.object({
           url: z.string(),
+          html_url: z.string().optional(),
           number: z.number(),
         }),
         "{}",
       );
-      return parsed;
+      return { url: parsed.html_url ?? parsed.url, number: parsed.number };
     },
 
     async mergePullRequest(input) {
@@ -2758,6 +2770,7 @@ export function createGitHubService(options: CreateGitHubServiceOptions = {}): G
     },
 
     dispose() {
+      unsubscribeCredentials();
       if (githubPollTimer) {
         clearTimeout(githubPollTimer);
         githubPollTimer = null;
@@ -2889,13 +2902,17 @@ function isGitHubStatusPending(status: CurrentPullRequestStatus | null): boolean
   return status.checks.some((check) => check.status === "pending");
 }
 
+/**
+ * Native GitHub HTTP transport is always available (zero `gh` binary dependency).
+ * Retained as a dependency hook so unit tests can still inject a mock CLI resolver.
+ */
 async function resolveGhPath(): Promise<string | null> {
-  return findExecutable("gh");
+  return "native";
 }
 
 /**
- * Detect whether a self-hosted host is GitHub Enterprise Server by asking the
- * local gh CLI whether it is already authenticated to that exact hostname.
+ * Detect whether a self-hosted host is GitHub Enterprise Server by checking whether Pimi has a
+ * configured/imported GitHub token for that host that validates against its `/api/v3/user` API.
  * Cloud github.com short-circuits via the registry's host match before this runs.
  */
 export async function probeGitHubHost(host: string): Promise<boolean> {
@@ -2903,30 +2920,41 @@ export async function probeGitHubHost(host: string): Promise<boolean> {
 }
 
 async function probeGitHubAuthStatus(host: string): Promise<boolean> {
-  return probeHostViaCliAuthStatus({
-    cli: "gh",
-    host,
-    envOverlay: { ...GITHUB_ENV, GH_PROMPT_DISABLED: "1" },
-  });
+  const store = getDefaultGitHubCredentialStore();
+  if (!(await store.hasAnyTokenForHostAsync(host))) {
+    return false;
+  }
+  try {
+    await getDefaultGitHubHttpClient().restRaw("user", {
+      host,
+      timeoutMs: CLI_AUTH_PROBE_TIMEOUT_MS,
+    });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 async function probeGitHubAuthStatusForRouting(host: string): Promise<boolean> {
-  const ghPath = await findExecutable("gh");
-  if (!ghPath) {
-    throw new GitHubCliMissingError();
+  const store = getDefaultGitHubCredentialStore();
+  if (!(await store.hasAnyTokenForHostAsync(host))) {
+    return false;
   }
-
-  const args = ["auth", "status", "--hostname", host];
   try {
-    await execCommand(ghPath, args, {
-      envOverlay: { ...GITHUB_ENV, GH_PROMPT_DISABLED: "1" },
-      timeout: CLI_AUTH_PROBE_TIMEOUT_MS,
-      networkPurpose: NETWORK_PURPOSE.githubCli,
+    await getDefaultGitHubHttpClient().restRaw("user", {
+      host,
+      timeoutMs: CLI_AUTH_PROBE_TIMEOUT_MS,
     });
     return true;
   } catch (error) {
+    if (error instanceof GitHubMissingTokenError) {
+      return false;
+    }
+    if (error instanceof GitHubHttpError && error.isAuth) {
+      return false;
+    }
     const normalized = githubCliRunner.normalizeError(error, {
-      args,
+      args: ["auth", "status", "--hostname", host],
       cwd: process.cwd(),
       timeoutMs: CLI_AUTH_PROBE_TIMEOUT_MS,
     });
@@ -2952,14 +2980,16 @@ const githubCliRunner = createForgeCliRunner({
   },
 });
 
+const nativeGitHubRunner = createNativeGitHubRunner();
+
 async function runGhCommand(
   args: string[],
   options: GitHubCommandRunnerOptions,
 ): Promise<GitHubCommandResult> {
-  return githubCliRunner.run(args, options);
+  return nativeGitHubRunner(args, options);
 }
 
-/** Runs `gh` with the daemon's GitHub environment and returns stdout. */
+/** Runs a GitHub SCM operation via Pimi's native HTTP client (zero `gh` CLI subprocess). */
 export async function runGitHubCli(args: string[], options: { cwd: string }): Promise<string> {
   return (await runGhCommand(args, options)).stdout;
 }
@@ -4328,7 +4358,9 @@ function toChangeRequestReadError(error: unknown, forgeHost: string): ChangeRequ
   if (error instanceof GitHubAuthenticationError) {
     return new ChangeRequestReadError(
       "unauthenticated",
-      `GitHub authentication is unavailable for ${forgeHost}. Run gh auth login --hostname ${forgeHost}.`,
+      forgeHost === "github.com"
+        ? "No GitHub account connected. Connect GitHub in Settings → GitHub."
+        : `No GitHub account connected for ${forgeHost}. Connect it in Settings → GitHub.`,
     );
   }
   const stderr = error instanceof GitHubCommandError ? error.stderr : "";

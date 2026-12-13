@@ -2,9 +2,24 @@
 
 [Upstream release history and contributor credits](https://github.com/1ikeadragon/pimi/blob/9eb9f9e9fe879845e4c398b066ef03a60ecc74d9/CHANGELOG.md#0153---2026-11-06)
 
+## 0.18.5 - 2026-12-13
+
+- **First-class native GitHub SCM (zero `gh` CLI dependency)**:
+  - Replaced all `gh` CLI binary dependencies with a native Node `fetch` REST + GraphQL client (`github.com` and GitHub Enterprise hosts), private `0600` multi-account credential store (`$PIMI_HOME/scm-credentials.json`) with per-org/owner auto-routing, cross-origin redirect token stripping for Actions job logs, and GraphQL partial-error salvage.
+  - Added **Settings -> GitHub** for connecting multiple Personal Access Tokens, 1-click local credential import, live token & rate-limit testing, per-host default switching, per-owner routing rules, and HTTPS/SSH clone protocol configuration, plus direct **Connect GitHub** actions across Onboarding, Changes, and Review Inbox.
+- **Add `/btw` (By-the-Way) side-question mode & PDF Reader `Ask Pimi` agent sidebar**:
+  - Added `/btw [question]` (alias `/aside`) and a top-right `/btw` toggle in chat panels that opens a docked right sidebar running fast, ephemeral, tool-free side questions grounded in live chat context — works even while the main agent is actively mid-turn without queuing or polluting the main thread.
+  - Upgraded the PDF Reader Ask action (topbar, text selection, and highlight cards) to open a mirrored right-hand **Ask Pimi** sidebar right beside the PDF with live streaming answers grounded in the paper, active page, and quoted passage, plus one-click **Save to notes** and **Open in Agent Console** handoff.
+- **PDF Reader & IDE UI/UX polish**:
+  - Fixed top-right controls when viewing a PDF: made Electron titlebar `Agent` / `IDE` / `Attack` / `Agents` / `Back` buttons properly dismiss Spaces, fixed Open original source links in Electron, made the reader topbar responsive so Copy / Open Source / Remove never clip off-screen, and surfaced error banners properly.
+  - Fixed Table of Contents (`Contents`) reliability across main-sidebar toggles with viewport-reactive layout, explicit CSS rail widths, a close button, and heading-first outline matching; prevented `spacesView.resume()` from polling while a PDF is open.
+  - Added a unified **Appearance (`T`)** popover in the PDF topbar working across `Original`, `Split`, and `Reader` modes with 5 page tones (including **Night** dark-reading mode for PDFs), font-size controls, and reading aids; fixed `FontSizeRow` input sync in Settings -> Appearance.
+  - Fixed typing clobber & caret jumps in Notes/Highlight Notes during debounced saves, eliminated `PdfPageCanvas` double-renders, fixed zoomed PDF left-edge scroll clipping, moved margin sticky pins cleanly outside the page text, and fixed selection popover scroll detachment and cross-page selections.
+  - Refined the IDE diff view line-comment `+` button to a compact `15x15px` on-brand surface control that fits cleanly inside the line height without overlapping code text.
+
 ## 0.18.4 - 2026-12-12
 
-- Overhaul **IDE Mode** for Cursor-grade speed, visual density, and multi-worktree reliability:
+- Overhaul **IDE Mode** for native speed, visual density, and multi-worktree reliability:
   - **Multi-worktree folder discovery & Source Control fixes**: discover linked worktrees directly via `.git/worktrees/*/gitdir` and bare repositories (`*.git`, `.bare`) with breadth-first scanning, macOS symlink normalization, cache/build directory skipping, graceful `EACCES`/`EPERM` skips, and instant branch parsing from `HEAD`; retain `NestedChangesService` folder state for `30s` across Files ↔ Source Control switches, cancel discovery cleanly on disconnect, skip unignored 250k-entry recursive scans on non-git parent folders, settle `observeCheckoutDiff` failures into an error state instead of an infinite spinner, and render progressive Source Control rows immediately with `WT` worktree badges, clickable clean repos, and a built-in filter bar.
   - **Editor, file tree & resize smoothness**: stop reconfiguring CodeMirror's theme compartment on every keystroke/cursor move, skip redundant local-edit `toText`/`doc.eq` round-trips, memoize `lineCount` and `SourceEditor`, debounce Myers gutter line-diffing off the typing transaction, memoize file tree rows with lazy-mounted context menus and lower `windowSize`, decouple tab close-hover from `WorkspaceScreen`, optimize `useAddFileToChat`, and rAF-coalesce explorer drag previews and chat `ResizeObserver` updates (removing per-frame `flushSync` storms).
   - **Slim, crisp IDE chrome**: tighten IDE titlebar (`34px`), replace floating pill tabs with flat edge-to-edge `34px` IDE tabs (hairline borders + `2px` focused top accent), restore crisp `1px` split dividers, narrow `IdeActivityBar` (`38px`), align the Explorer header flush to `34px` with `PanelLeft`, slim the Explorer root bar (`26px`), shrink the editor status footer (`24px`) and breadcrumbs (`20px`), and disable `< 500px` mobile header fallbacks in IDE panes.
@@ -12,9 +27,9 @@
 
 ## 0.18.3 - 2026-12-12
 
-- Upgrade **PDF Highlighting & Note-Taking** in Pimi Spaces to an Apple Books-grade experience:
+- Upgrade **PDF Highlighting & Note-Taking** in Pimi Spaces to a rich native reading experience:
   - Fix PDF.js v6 `TextLayer` sub-pixel alignment (`setLayerDimensions` + `--total-scale-factor` + exact canvas metrics) and normalize multi-span selection rectangles into smooth continuous highlighter ribbons.
-  - Add 5 Apple Books highlight colors (**Yellow**, **Green**, **Blue**, **Pink**, **Purple**) plus **Underline (`U`)** and quick keyboard shortcuts (`1`–`5`, `U`, `N`), synced across both `Original` PDF and `Reader` modes.
+  - Add 5 highlight colors (**Yellow**, **Green**, **Blue**, **Pink**, **Purple**) plus **Underline (`U`)** and quick keyboard shortcuts (`1`–`5`, `U`, `N`), synced across both `Original` PDF and `Reader` modes.
   - Add an anchored frosted-glass **Inline Note Card** directly on any highlighted passage (open by clicking an existing highlight or color-matched **Margin Sticky-Note Pin** in the PDF right margin, with `⌘+Enter` save, `Esc` dismiss, and exact-coordinate jump + pulse ring).
   - Upgrade the **Notes** drawer into a filterable **Notebook** (`All`, `Notes`, 5 color filter dots, full-text search, inline click-to-edit notes on every card, one-click `Export MD`, plus Paper Scratchpad) and include attached notes in **Ask Agent** prompts.
 - Fix **macOS chat thread scroll-up jump bug** where a small upward trackpad swipe jumped far up the thread:
@@ -31,7 +46,7 @@
   - Renders a deterministic **Sugiyama layered DAG** interactive canvas (with pan, zoom, fit, node reveal, and smooth cubic Bézier semantic dataflow curves) featuring `Symbols & Schemas | Files` granularity, `Current Step | Full PR` scoping, `All / Schemas / Signatures / Breaking` filters, a collapsible topologically ordered **Walkthrough Steps** rail, and a right-hand **Inspector** showing **What Goes In**, **What Comes Out**, schema field diffs, and one-click **Open diff** jumping straight to the file and line in GitHub Mode.
 - Refine **Spaces Canvas** architecture icons, curved connectors, and drawing focus:
   - Stamp, drag-drop, and swap architecture vector icons as compact `76×76` label-less tiles (keeping the legend/picker for names, with double-click still available for optional captions).
-  - Render directional port-dragged and shape-bound arrows as smooth Obsidian Canvas-style cubic Bézier curves with `startPort`/`endPort` tangents and arrival-tangent arrowheads across both live DOM/SVG and server PNG renders.
+  - Render directional port-dragged and shape-bound arrows as smooth cubic Bézier curves with `startPort`/`endPort` tangents and arrival-tangent arrowheads across both live DOM/SVG and server PNG renders.
   - Keep `.spaces-frame` borderless while selecting cards or drawing continuously with the Pen tool so borders never interrupt sketching.
 - Add a searchable **Show Ask Pimi icon** toggle (`settings.pimiVoiceButton`) across **Settings > General**, **Settings > Voice** (above Ask Pimi history), and **Settings > Chat**, and clarify the floating icon tooltip (`Ask Pimi · Start/Stop listening`).
 
@@ -246,7 +261,7 @@
 - Agent work: live steps above the status line with output, thought and diff previews; a work log with step counts, durations and failures; permission waits are marked clearly. Shell output streams live for Claude Code, Codex and OpenCode.
 - Prompt suggestions: the composer suggests your next prompt from habits it learns per project; press Tab to accept. On by default, with a small extra model call; turn it off in Settings.
 - Diagrams: Pimi draws flows natively, with routed edges. A flow picks left-to-right or top-down from its shape, and long chains shrink slightly to stay left-to-right. Dense graphs no longer freeze the chat and very deep trees no longer crash it. Mermaid fits the column and follows the theme.
-- IDE Mode works more like Cursor: an activity bar for Explorer, Search and Source Control, preview tabs, breadcrumbs, the language and branch in the footer, and inline blame that never shows another line's author. File menu: Open File, Open Recent, Open Folder and project switching.
+- IDE Mode overhaul: an activity bar for Explorer, Search and Source Control, preview tabs, breadcrumbs, the language and branch in the footer, and inline blame that never shows another line's author. File menu: Open File, Open Recent, Open Folder and project switching.
 - Action items come before Review. The header button opens the card even when there are no items, done items can be reopened, and Cmd+I opens the card.
 - Shortcuts: Cmd+/ opens the shortcuts sheet, go-to chords, list keys for the chat list, chat scroll keys, Cmd+Shift+C copies the last reply, and g n jumps to the next chat that needs you. Focus mode is now Cmd+Shift+. and Actual Size is Cmd+Option+0. F6 goes to a focused terminal.
 - Providers: an out-of-date provider CLI gets an Update button that uses the provider's own installer, and the button is disabled while that provider's agents are running. Providers that are missing or signed out, including Copilot, stay quiet on first run.
@@ -619,7 +634,7 @@
 
 ## 0.17.27 - 2026-11-12
 
-- Search across the workspace like VS Code: Cmd/Ctrl+Shift+F opens the Search view with case, whole-word and regex toggles, include and exclude globs, and replace with a preview. Replace all skips files with unsaved edits and says so.
+- Workspace-wide search: Cmd/Ctrl+Shift+F opens the Search view with case, whole-word and regex toggles, include and exclude globs, and replace with a preview. Replace all skips files with unsaved edits and says so.
 - Find works in every pane: editor (with replace, Cmd+G, Cmd+D, Cmd+Shift+L, Ctrl+G go to line), terminal, chat, git diffs and the in-app browser.
 - New Review screen, opened from the sidebar, chat cards and PR links:
   - A pull request inbox with search and an All / To review filter. Paste a PR URL to open it.
@@ -642,7 +657,7 @@ Update every device together: desktop, Android and any other computer running Pi
   - Sign-ins inside the in-app browser do not carry over; sign in again.
 - Tasks, Spaces, Memory and Review open again. Since 0.17.24 their server failed to start because of a missing image.
 - Command palette: Cmd/Ctrl+K searches commands, settings and slash commands. Cmd/Ctrl+Shift+P opens commands directly; type `>` for commands or `%` for settings. A settings result opens the page with the field highlighted, and Settings has its own search field.
-- VS Code-style keys for find, the palette and the editor. Focus mode moved to Cmd/Ctrl+Shift+M, and Pin chat to Cmd+Alt+P (Ctrl+Alt+P). The workspace search view is not in this release yet, so Cmd/Ctrl+Shift+F does nothing.
+- Standard IDE keybindings for find, the palette and the editor. Focus mode moved to Cmd/Ctrl+Shift+M, and Pin chat to Cmd+Alt+P (Ctrl+Alt+P). The workspace search view is not in this release yet, so Cmd/Ctrl+Shift+F does nothing.
 - Review drops File tour and Explain changes.
 - Saved data is cached in memory and flushed safely to disk, and old receipts and finished Attack runs are pruned.
 - Attack: a run that stalls is flagged, and findings stay readable in narrow windows.

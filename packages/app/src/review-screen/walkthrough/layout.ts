@@ -155,7 +155,7 @@ function buildCurvedEdgeGeometry(
     cp2x = bx;
     cp2y = by + dir * arch;
   } else {
-    // Classic Obsidian / Sugiyama left-to-right smooth horizontal S-curve
+    // Classic Sugiyama left-to-right smooth horizontal S-curve
     ax = from.x + from.w + 2;
     ay = from.y + from.h / 2 + fromPortOffset;
     bx = to.x - 4;

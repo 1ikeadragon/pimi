@@ -3,7 +3,9 @@
 // URL), or the host's worktrees in Worktrees mode. Rows come from the live inbox query, else from
 // the last inbox this host answered, so the page is never blank on a revisit.
 import { useCallback, useMemo, useState } from "react";
+import { useRouter } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
+import { buildSettingsHostSectionRoute } from "@/utils/host-routes";
 import { FlatList, Text, View } from "react-native";
 import { GitBranch } from "lucide-react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
@@ -174,6 +176,7 @@ function PullRequestInbox({
           />
         </View>
         <InboxNotices
+          serverId={serverId}
           connected={inbox.connected}
           error={data?.error ?? null}
           sources={data?.sources ?? EMPTY_SOURCES}
@@ -195,7 +198,7 @@ function PullRequestInbox({
         ) : null}
       </Column>
     ),
-    [t, options, filter, inbox.connected, data, pasted, openPasted],
+    [t, options, filter, serverId, inbox.connected, data, pasted, openPasted],
   );
 
   const loading = inbox.connected && data === undefined && inbox.query.isPending;
@@ -247,15 +250,21 @@ function errorCopy(
 
 /** Whole-inbox failure and a host that is not connected are alerts; one failed source is a banner. */
 function InboxNotices({
+  serverId,
   connected,
   error,
   sources,
 }: {
+  serverId: string;
   connected: boolean;
   error: ChangeRequestInbox["error"];
   sources: ChangeRequestInbox["sources"];
 }) {
   const { t } = useTranslation();
+  const router = useRouter();
+  const handleConnectGitHub = useCallback(() => {
+    router.push(buildSettingsHostSectionRoute(serverId, "github"));
+  }, [router, serverId]);
   const failed = sources.filter((source) => source.status === "error");
   if (!connected) {
     return (
@@ -265,9 +274,16 @@ function InboxNotices({
     );
   }
   if (error) {
+    const needsAuth = error.code === "unauthenticated" || error.code === "cli_missing";
     return (
       <View style={styles.notice}>
-        <Alert variant="warning" description={errorCopy(error, t)} testID="review-inbox-error" />
+        <Alert variant="warning" description={errorCopy(error, t)} testID="review-inbox-error">
+          {needsAuth ? (
+            <Button size="sm" variant="secondary" onPress={handleConnectGitHub}>
+              Connect GitHub
+            </Button>
+          ) : null}
+        </Alert>
       </View>
     );
   }

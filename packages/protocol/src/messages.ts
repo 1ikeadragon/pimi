@@ -3617,6 +3617,66 @@ export const ReviewWalkthroughGetRequestSchema = z.object({
   refresh: z.boolean().optional(),
 });
 
+export const ScmGitHubStatusRequestSchema = z.object({
+  type: z.literal("scm.github.status.request"),
+  requestId: z.string(),
+});
+
+export const ScmGitHubConnectPatRequestSchema = z.object({
+  type: z.literal("scm.github.connect_pat.request"),
+  requestId: z.string(),
+  host: z.string().max(255).optional(),
+  token: z.string().min(1).max(2048),
+  owners: z.array(z.string().max(128)).max(100).optional(),
+  setAsDefault: z.boolean().optional(),
+});
+
+export const ScmGitHubUpdateAccountRequestSchema = z.object({
+  type: z.literal("scm.github.update_account.request"),
+  requestId: z.string(),
+  accountId: z.string().min(1).max(512).optional(),
+  owners: z.array(z.string().max(128)).max(100).optional(),
+  setAsDefault: z.boolean().optional(),
+  cloneProtocol: z.enum(["https", "ssh"]).optional(),
+});
+
+export const ScmGitHubRemoveAccountRequestSchema = z.object({
+  type: z.literal("scm.github.remove_account.request"),
+  requestId: z.string(),
+  accountId: z.string().min(1).max(512),
+});
+
+export const ScmGitHubImportLocalRequestSchema = z.object({
+  type: z.literal("scm.github.import_local.request"),
+  requestId: z.string(),
+});
+
+export const ScmGitHubTestAccountRequestSchema = z.object({
+  type: z.literal("scm.github.test_account.request"),
+  requestId: z.string(),
+  accountId: z.string().min(1).max(512),
+});
+
+export const BtwHistoryEntrySchema = z.object({
+  role: z.enum(["user", "assistant"]),
+  text: z.string().max(16_000),
+});
+
+export const AgentBtwAskRequestSchema = z.object({
+  type: z.literal("agent.btw.ask.request"),
+  requestId: z.string(),
+  turnId: z.string().min(1).max(128),
+  agentId: z.string().min(1).max(256),
+  question: z.string().trim().min(1).max(16_000),
+  history: z.array(BtwHistoryEntrySchema).max(24).optional(),
+});
+
+export const AgentBtwCancelRequestSchema = z.object({
+  type: z.literal("agent.btw.cancel.request"),
+  requestId: z.string(),
+  turnId: z.string().min(1).max(128),
+});
+
 export const ForgeChangeRequestCreateCommentRequestSchema = z.object({
   type: z.literal("forge.change_request.create_comment.request"),
   ...ChangeRequestWriteFields,
@@ -4579,6 +4639,14 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   ForgeChangeRequestSetThreadResolvedRequestSchema,
   ForgeChangeRequestSubmitReviewRequestSchema,
   ReviewWalkthroughGetRequestSchema,
+  ScmGitHubStatusRequestSchema,
+  ScmGitHubConnectPatRequestSchema,
+  ScmGitHubUpdateAccountRequestSchema,
+  ScmGitHubRemoveAccountRequestSchema,
+  ScmGitHubImportLocalRequestSchema,
+  ScmGitHubTestAccountRequestSchema,
+  AgentBtwAskRequestSchema,
+  AgentBtwCancelRequestSchema,
   CheckoutPrStatusRequestSchema,
   PullRequestTimelineRequestSchema,
   CheckoutSwitchBranchRequestSchema,
@@ -7449,6 +7517,135 @@ export const ReviewWalkthroughGetResponseSchema = z.object({
   }),
 });
 
+export const ScmGitHubAccountSchema = z.object({
+  id: z.string(),
+  host: z.string(),
+  login: z.string(),
+  name: z.string().nullable(),
+  avatarUrl: z.string().nullable(),
+  source: z.enum(["pat", "oauth", "imported"]),
+  scopes: z.array(z.string()),
+  owners: z.array(z.string()),
+  isDefault: z.boolean(),
+  tokenPreview: z.string(),
+  updatedAt: z.string(),
+});
+
+export const ScmGitHubStatusPayloadSchema = z.object({
+  accounts: z.array(ScmGitHubAccountSchema),
+  defaultAccountByHost: z.record(z.string(), z.string()),
+  cloneProtocol: z.enum(["https", "ssh"]),
+  envFallbackHosts: z.array(z.string()),
+});
+
+export const ScmGitHubStatusResponseSchema = z.object({
+  type: z.literal("scm.github.status.response"),
+  payload: ScmGitHubStatusPayloadSchema.extend({
+    error: z.string().nullable(),
+    requestId: z.string(),
+  }),
+});
+
+export const ScmGitHubConnectPatResponseSchema = z.object({
+  type: z.literal("scm.github.connect_pat.response"),
+  payload: z.object({
+    account: ScmGitHubAccountSchema.nullable(),
+    status: ScmGitHubStatusPayloadSchema.nullable(),
+    error: z.string().nullable(),
+    requestId: z.string(),
+  }),
+});
+
+export const ScmGitHubUpdateAccountResponseSchema = z.object({
+  type: z.literal("scm.github.update_account.response"),
+  payload: z.object({
+    status: ScmGitHubStatusPayloadSchema.nullable(),
+    error: z.string().nullable(),
+    requestId: z.string(),
+  }),
+});
+
+export const ScmGitHubRemoveAccountResponseSchema = z.object({
+  type: z.literal("scm.github.remove_account.response"),
+  payload: z.object({
+    removed: z.boolean(),
+    status: ScmGitHubStatusPayloadSchema.nullable(),
+    error: z.string().nullable(),
+    requestId: z.string(),
+  }),
+});
+
+export const ScmGitHubImportLocalResponseSchema = z.object({
+  type: z.literal("scm.github.import_local.response"),
+  payload: z.object({
+    importedCount: z.number().int().min(0),
+    status: ScmGitHubStatusPayloadSchema.nullable(),
+    error: z.string().nullable(),
+    requestId: z.string(),
+  }),
+});
+
+export const ScmGitHubTestAccountResponseSchema = z.object({
+  type: z.literal("scm.github.test_account.response"),
+  payload: z.object({
+    ok: z.boolean(),
+    login: z.string().nullable(),
+    scopes: z.array(z.string()),
+    rateLimitRemaining: z.number().nullable(),
+    rateLimitLimit: z.number().nullable(),
+    error: z.string().nullable(),
+    requestId: z.string(),
+  }),
+});
+
+export const AgentBtwAskResponseSchema = z.object({
+  type: z.literal("agent.btw.ask.response"),
+  payload: z.object({
+    requestId: z.string(),
+    turnId: z.string(),
+    agentId: z.string(),
+    error: z.string().nullable(),
+  }),
+});
+
+export const AgentBtwCancelResponseSchema = z.object({
+  type: z.literal("agent.btw.cancel.response"),
+  payload: z.object({
+    requestId: z.string(),
+    turnId: z.string(),
+    canceled: z.boolean(),
+  }),
+});
+
+export const AgentBtwDeltaEventSchema = z.object({
+  type: z.literal("agent.btw.delta"),
+  payload: z.object({
+    turnId: z.string(),
+    agentId: z.string(),
+    text: z.string(),
+  }),
+});
+
+export const AgentBtwDoneEventSchema = z.object({
+  type: z.literal("agent.btw.done"),
+  payload: z.object({
+    turnId: z.string(),
+    agentId: z.string(),
+    finalText: z.string(),
+    provider: z.string(),
+    model: z.string().nullable(),
+  }),
+});
+
+export const AgentBtwErrorEventSchema = z.object({
+  type: z.literal("agent.btw.error"),
+  payload: z.object({
+    turnId: z.string(),
+    agentId: z.string(),
+    error: z.string(),
+  }),
+});
+
 const ChangeRequestTimelineItemBaseFields = {
   id: z.string(),
   author: z.string(),
@@ -8997,6 +9194,17 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   ForgeChangeRequestSetThreadResolvedResponseSchema,
   ForgeChangeRequestSubmitReviewResponseSchema,
   ReviewWalkthroughGetResponseSchema,
+  ScmGitHubStatusResponseSchema,
+  ScmGitHubConnectPatResponseSchema,
+  ScmGitHubUpdateAccountResponseSchema,
+  ScmGitHubRemoveAccountResponseSchema,
+  ScmGitHubImportLocalResponseSchema,
+  ScmGitHubTestAccountResponseSchema,
+  AgentBtwAskResponseSchema,
+  AgentBtwCancelResponseSchema,
+  AgentBtwDeltaEventSchema,
+  AgentBtwDoneEventSchema,
+  AgentBtwErrorEventSchema,
   CheckoutPrStatusResponseSchema,
   PullRequestTimelineResponseSchema,
   CheckoutSwitchBranchResponseSchema,
@@ -9677,6 +9885,28 @@ export type ForgeChangeRequestGetTimelineResponse = z.infer<
 export type ReviewWalkthroughSource = z.infer<typeof ReviewWalkthroughSourceSchema>;
 export type ReviewWalkthroughGetRequest = z.infer<typeof ReviewWalkthroughGetRequestSchema>;
 export type ReviewWalkthroughGetResponse = z.infer<typeof ReviewWalkthroughGetResponseSchema>;
+export type ScmGitHubAccount = z.infer<typeof ScmGitHubAccountSchema>;
+export type ScmGitHubStatusPayload = z.infer<typeof ScmGitHubStatusPayloadSchema>;
+export type ScmGitHubStatusRequest = z.infer<typeof ScmGitHubStatusRequestSchema>;
+export type ScmGitHubStatusResponse = z.infer<typeof ScmGitHubStatusResponseSchema>;
+export type ScmGitHubConnectPatRequest = z.infer<typeof ScmGitHubConnectPatRequestSchema>;
+export type ScmGitHubConnectPatResponse = z.infer<typeof ScmGitHubConnectPatResponseSchema>;
+export type ScmGitHubUpdateAccountRequest = z.infer<typeof ScmGitHubUpdateAccountRequestSchema>;
+export type ScmGitHubUpdateAccountResponse = z.infer<typeof ScmGitHubUpdateAccountResponseSchema>;
+export type ScmGitHubRemoveAccountRequest = z.infer<typeof ScmGitHubRemoveAccountRequestSchema>;
+export type ScmGitHubRemoveAccountResponse = z.infer<typeof ScmGitHubRemoveAccountResponseSchema>;
+export type ScmGitHubImportLocalRequest = z.infer<typeof ScmGitHubImportLocalRequestSchema>;
+export type ScmGitHubImportLocalResponse = z.infer<typeof ScmGitHubImportLocalResponseSchema>;
+export type ScmGitHubTestAccountRequest = z.infer<typeof ScmGitHubTestAccountRequestSchema>;
+export type ScmGitHubTestAccountResponse = z.infer<typeof ScmGitHubTestAccountResponseSchema>;
+export type BtwHistoryEntry = z.infer<typeof BtwHistoryEntrySchema>;
+export type AgentBtwAskRequest = z.infer<typeof AgentBtwAskRequestSchema>;
+export type AgentBtwCancelRequest = z.infer<typeof AgentBtwCancelRequestSchema>;
+export type AgentBtwAskResponse = z.infer<typeof AgentBtwAskResponseSchema>;
+export type AgentBtwCancelResponse = z.infer<typeof AgentBtwCancelResponseSchema>;
+export type AgentBtwDeltaEvent = z.infer<typeof AgentBtwDeltaEventSchema>;
+export type AgentBtwDoneEvent = z.infer<typeof AgentBtwDoneEventSchema>;
+export type AgentBtwErrorEvent = z.infer<typeof AgentBtwErrorEventSchema>;
 export type ForgeChangeRequestGetCheckDetailsRequest = z.infer<
   typeof ForgeChangeRequestGetCheckDetailsRequestSchema
 >;

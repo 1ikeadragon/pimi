@@ -194,6 +194,11 @@ const BARE_CLAUDE_OPTIONS: Pick<
   strictMcpConfig: true,
 };
 
+function resolveBareClaudeOptions(systemPrompt?: string) {
+  const trimmed = systemPrompt?.trim();
+  return trimmed ? { ...BARE_CLAUDE_OPTIONS, systemPrompt: trimmed } : BARE_CLAUDE_OPTIONS;
+}
+
 function readNonEmptyString(value: unknown): string | null {
   return typeof value === "string" && value.trim().length > 0 ? value : null;
 }
@@ -4009,7 +4014,7 @@ class ClaudeAgentSession implements AgentSession {
       canUseTool: this.handlePermissionRequest,
       pathToClaudeCodeExecutable: claudeBinary,
       ...(bare
-        ? BARE_CLAUDE_OPTIONS
+        ? resolveBareClaudeOptions(this.config.systemPrompt)
         : {
             agents: this.defaults?.agents,
             // Use Claude Code preset system prompt and load CLAUDE.md files

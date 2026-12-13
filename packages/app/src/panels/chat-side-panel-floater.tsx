@@ -1,4 +1,4 @@
-import { FileDiff } from "lucide-react-native";
+import { FileDiff, Sparkles } from "lucide-react-native";
 import { memo, useCallback, useEffect, useRef, type ReactElement } from "react";
 import { Text, View, type PressableStateCallbackType } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
@@ -19,6 +19,7 @@ import { isWeb } from "@/constants/platform";
 import { useTranslation } from "@/i18n/use-translation";
 import { useOverlayRegistration, type KeyboardInputEvent } from "@/keyboard";
 import { useGlobalOverlayLayer } from "@/lib/overlay-root";
+import { buildBtwThreadKey, useBtwStore, useBtwThread } from "@/stores/btw-store";
 import { findPaneById } from "@/stores/workspace-layout-actions";
 import {
   selectExplorerSidebarPaneId,
@@ -31,6 +32,7 @@ import { buildDeterministicWorkspaceTabId } from "@/workspace-tabs/identity";
 import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
 
 const ThemedFileDiff = withUnistyles(FileDiff);
+const ThemedSparkles = withUnistyles(Sparkles);
 const ThemedActionItemsIcon = withUnistyles(ActionItemsIcon);
 const accentMapping = (theme: Theme) => ({ color: theme.colors.accent });
 const CHANGES_TAB_ID = buildDeterministicWorkspaceTabId({ kind: "changes_tree" });
@@ -99,9 +101,9 @@ function Floater({
   const hasReview = !ide && (hasDiff || reviewShown);
   const { config } = useDaemonConfig(serverId);
   const hasActionItems = config?.metadataGeneration.actionItems !== false;
-  if (!hasReview && !hasActionItems) return null;
   return (
     <View style={styles.floater} pointerEvents="box-none" testID="chat-side-panel-floater">
+      <BtwToggleButton serverId={serverId} agentId={agentId} />
       {hasReview ? <ReviewButton workspaceKey={workspaceKey} shown={reviewShown} /> : null}
       {hasActionItems ? (
         <ActionItemsNote
@@ -111,6 +113,33 @@ function Floater({
           iconOnly={ide}
         />
       ) : null}
+    </View>
+  );
+}
+
+function BtwToggleButton({ serverId, agentId }: { serverId: string; agentId: string }) {
+  const thread = useBtwThread(serverId, agentId);
+  const handlePress = useCallback(() => {
+    useBtwStore.getState().toggleBtw(buildBtwThreadKey(serverId, agentId));
+  }, [agentId, serverId]);
+  return (
+    <View style={styles.round}>
+      <HeaderToggleButton
+        size="small"
+        active={thread.open}
+        onPress={handlePress}
+        tooltipLabel="By the way (/btw)"
+        tooltipSide="bottom"
+        accessibilityRole="button"
+        accessibilityLabel="Toggle /btw side question panel"
+        accessibilityState={thread.open ? EXPANDED : COLLAPSED}
+        testID="composer-btw-button"
+      >
+        <ThemedSparkles
+          size={ICON_SIZE.sm}
+          uniProps={thread.open ? accentMapping : mutedIconColorMapping}
+        />
+      </HeaderToggleButton>
     </View>
   );
 }

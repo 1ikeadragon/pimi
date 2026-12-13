@@ -217,6 +217,29 @@ export async function startPimi({
     ...(appearance.save ? [["/api/appearance", appearance.save]] : []),
   ]);
 
+  async function respondSpaceAsk(request, response) {
+    const body = await jsonInput(request, 2 * 1024 * 1024);
+    const abort = new AbortController();
+    request.on("close", () => abort.abort());
+    response.writeHead(200, {
+      "content-type": "application/x-ndjson; charset=utf-8",
+      "cache-control": "no-cache",
+    });
+    const emitLine = (payload) => {
+      if (!response.writableEnded) response.write(`${JSON.stringify(payload)}\n`);
+    };
+    try {
+      await pimi.askSpace(body, emitLine, abort.signal);
+    } catch (error) {
+      emitLine({
+        type: "error",
+        error: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      if (!response.writableEnded) response.end();
+    }
+  }
+
   const postBodyLimits = new Map([["/api/spaces", PIMI_SPACE_REQUEST_BYTES]]);
   async function respondSpaceImage(request, response, id) {
     if (request.headers["sec-fetch-site"] !== "same-origin") {
@@ -313,6 +336,10 @@ export async function startPimi({
       if (request.method === "POST") {
         if (request.headers.origin !== origin)
           throw new RequestError("Invalid request origin.", 403);
+        if (url.pathname === "/api/spaces/ask") {
+          await respondSpaceAsk(request, response);
+          return;
+        }
         const handler = postRoutes.get(url.pathname);
         if (handler) {
           const body = await jsonInput(request, postBodyLimits.get(url.pathname));
