@@ -5971,7 +5971,9 @@ export class CodexAppServerAgentSession implements AgentSession {
         : {}),
       ...(sandbox && this.providerOptions.sandbox_mode === undefined ? { sandbox } : {}),
       ...(developerInstructions ? { developerInstructions } : {}),
-      ...(this.config.bare ? { baseInstructions: BARE_CODEX_BASE_INSTRUCTIONS } : {}),
+      ...(this.config.bare
+        ? { baseInstructions: this.config.systemPrompt?.trim() || BARE_CODEX_BASE_INSTRUCTIONS }
+        : {}),
       ...(innerConfig ? { config: innerConfig } : {}),
       ...(this.ephemeral ? { ephemeral: true } : {}),
     };

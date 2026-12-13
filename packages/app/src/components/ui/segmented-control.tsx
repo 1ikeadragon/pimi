@@ -33,8 +33,9 @@ export interface SegmentedControlOption<T extends string> {
 
 interface SegmentedControlProps<T extends string> {
   options: SegmentedControlOption<T>[];
-  value: T;
+  value: T | null;
   onValueChange: (value: T) => void;
+  allowReselect?: boolean;
   size?: ControlSize;
   hideLabels?: boolean;
   appearance?: "ghost" | "track";
@@ -82,6 +83,7 @@ export function SegmentedControl<T extends string>({
   options,
   value,
   onValueChange,
+  allowReselect = false,
   size: sizeProp,
   hideLabels = false,
   appearance = "ghost",
@@ -141,6 +143,7 @@ export function SegmentedControl<T extends string>({
             segmentSizeStyle={segmentSizeStyle}
             labelSizeStyle={labelSizeStyle}
             currentValue={value}
+            allowReselect={allowReselect}
             onValueChange={onValueChange}
           />
         );
@@ -160,6 +163,7 @@ function SegmentItem<T extends string>({
   segmentSizeStyle,
   labelSizeStyle,
   currentValue,
+  allowReselect,
   onValueChange,
 }: {
   index: number;
@@ -171,7 +175,8 @@ function SegmentItem<T extends string>({
   hasTrack: boolean;
   segmentSizeStyle: StyleProp<ViewStyle>;
   labelSizeStyle: StyleProp<TextStyle>;
-  currentValue: T;
+  currentValue: T | null;
+  allowReselect: boolean;
   onValueChange: (value: T) => void;
 }) {
   const labelStyle = useMemo(
@@ -179,11 +184,11 @@ function SegmentItem<T extends string>({
     [labelSizeStyle, isSelected],
   );
   const handlePress = useCallback(() => {
-    if (!option.disabled && option.value !== currentValue) {
+    if (!option.disabled && (allowReselect || option.value !== currentValue)) {
       if (isNative) void Haptics.selectionAsync().catch(() => {});
       onValueChange(option.value);
     }
-  }, [option.disabled, option.value, currentValue, onValueChange]);
+  }, [allowReselect, option.disabled, option.value, currentValue, onValueChange]);
   const pressableStyle = useCallback(
     ({
       hovered,

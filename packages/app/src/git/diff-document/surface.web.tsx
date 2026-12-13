@@ -11,7 +11,7 @@ import {
 } from "@/components/ui/context-menu";
 import { useToast } from "@/contexts/toast-context";
 import { useStableEvent } from "@/hooks/use-stable-event";
-import { InlineReviewAddButton, InlineReviewThread } from "@/review";
+import { INLINE_REVIEW_ADD_BUTTON_SIZE, InlineReviewAddButton, InlineReviewThread } from "@/review";
 import { copyToClipboard } from "@/utils/copy-to-clipboard";
 import type { ReviewableDiffTarget } from "@/utils/diff-layout";
 import { DocumentFileHeader } from "./document-file-header";
@@ -685,8 +685,12 @@ export function DiffSurface(props: DiffSurfaceProps) {
             hasHoveredAffordanceRef.current = true;
             setHoveredAffordance({
               hit,
-              left: gutterBorder - 12,
-              top: row.top - scrollTopRef.current + (modelRef.current!.lineHeight - 22) / 2,
+              left: gutterBorder - 9,
+              top: Math.round(
+                row.top -
+                  scrollTopRef.current +
+                  (modelRef.current!.lineHeight - INLINE_REVIEW_ADD_BUTTON_SIZE) / 2,
+              ),
             });
           } else {
             hasHoveredAffordanceRef.current = false;

@@ -1,6 +1,7 @@
 // Pimi. PolyForm-Noncommercial-1.0.0.
 import {
   createContext,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -91,12 +92,24 @@ const WORKBENCH_OPTIONS: SegmentedControlOption<WorkbenchMode>[] = [
 
 // The agent grid is one press away from every screen, beside the mode switch.
 function AgentsTitlebarButton() {
-  const open = usePathname() === PIMI_AGENT_GRID_ROUTE;
+  const section = usePimiWorkspaceSection();
+  const pathname = usePathname();
+  const covered = section !== null;
+  const open = !covered && pathname === PIMI_AGENT_GRID_ROUTE;
+  const handlePress = useCallback(() => {
+    if (covered) {
+      getDesktopHost()?.dismissPimiWorkspace?.();
+      openPimiAgentGrid();
+      return;
+    }
+    if (open) closePimiAgentGrid();
+    else openPimiAgentGrid();
+  }, [covered, open]);
   return (
     <ToolbarButton
       label="Agents"
       selected={open}
-      onPress={open ? closePimiAgentGrid : openPimiAgentGrid}
+      onPress={handlePress}
       testID="pimi-titlebar-agents"
     >
       <DensityIcon icon={LayoutGrid} size="sm" color={open ? "foreground" : "foregroundMuted"} />
@@ -107,6 +120,8 @@ function AgentsTitlebarButton() {
 function PimiWorkbenchToggle() {
   const { t } = useTranslation();
   const { mode, select, available } = usePimiWorkbench();
+  const section = usePimiWorkspaceSection();
+  const covered = section !== null;
   const { settings } = useAppSettings();
   const isResearchMode = settings.workspaceMode === "research";
   const options = useMemo<SegmentedControlOption<WorkbenchMode>[]>(
@@ -122,6 +137,13 @@ function PimiWorkbenchToggle() {
     ],
     [t],
   );
+  const handleSelectMode = useCallback(
+    (next: WorkbenchMode) => {
+      if (covered) getDesktopHost()?.dismissPimiWorkspace?.();
+      select(next);
+    },
+    [covered, select],
+  );
   return (
     <WindowChromeRegion corners="top-right">
       <WindowChromeSafeArea placement="inline" style={styles.workbenchActions}>
@@ -129,8 +151,9 @@ function PimiWorkbenchToggle() {
         {available && !isResearchMode ? (
           <SegmentedControl
             options={options}
-            value={mode}
-            onValueChange={select}
+            value={covered ? null : mode}
+            allowReselect={covered}
+            onValueChange={handleSelectMode}
             size="sm"
             appearance="track"
             accessibilityLabel={t("ideMode.modeSwitcher")}
@@ -266,7 +289,7 @@ export function PimiConsoleContent({
       observer.disconnect();
       window.removeEventListener("resize", measure);
     };
-  }, [macTitlebar, publishBounds, sidebar, topInset]);
+  }, [hasHistoryBar, macTitlebar, publishBounds, sidebar, topInset]);
 
   useLayoutEffect(() => {
     if (!publishBounds) return;

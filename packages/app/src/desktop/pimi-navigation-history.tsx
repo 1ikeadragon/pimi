@@ -1,6 +1,6 @@
 import { router, useUnstableGlobalHref, type Href } from "expo-router";
 import { ChevronLeft, ChevronRight } from "lucide-react-native";
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { create } from "zustand";
@@ -201,8 +201,17 @@ export function usePimiNavigationHistoryTracker(
   }, [pathname, section, visit, visitKey]);
 }
 
+const subscribeWorkspaceSection = (listener: () => void) =>
+  getDesktopHost()?.pimiWorkspaceSection?.subscribe(listener) ?? (() => {});
+const getWorkspaceSectionSnapshot = () => getDesktopHost()?.pimiWorkspaceSection?.get() ?? null;
+
 export function PimiNavigationHistory() {
-  const canGoBack = usePimiNavigationHistoryStore((state) => state.index > 0);
+  const section = useSyncExternalStore(
+    subscribeWorkspaceSection,
+    getWorkspaceSectionSnapshot,
+    () => null,
+  );
+  const canGoBack = usePimiNavigationHistoryStore((state) => state.index > 0) || section !== null;
   const canGoForward = usePimiNavigationHistoryStore(
     (state) => state.index >= 0 && state.index < state.entries.length - 1,
   );

@@ -120,6 +120,10 @@ function readPageNumber(el: Element | null): number | undefined {
   return Number.isInteger(raw) && raw > 0 ? raw : undefined;
 }
 
+function nodeToElement(node: Node): Element | null {
+  return node.nodeType === Node.ELEMENT_NODE ? (node as Element) : node.parentElement;
+}
+
 function extractSelectionDraft(stage: HTMLElement): SelectionDraft | null {
   const sel = window.getSelection();
   if (!sel || sel.isCollapsed || sel.rangeCount === 0) return null;
@@ -127,19 +131,18 @@ function extractSelectionDraft(stage: HTMLElement): SelectionDraft | null {
   if (quote.length < 2) return null;
 
   const range = sel.getRangeAt(0);
-  const common = range.commonAncestorContainer;
-  const anchorEl =
-    common.nodeType === Node.ELEMENT_NODE ? (common as Element) : common.parentElement;
+  const commonEl = nodeToElement(range.commonAncestorContainer);
+  const startEl = nodeToElement(range.startContainer);
+  const anchorEl = commonEl && stage.contains(commonEl) ? commonEl : startEl;
   if (!anchorEl || !stage.contains(anchorEl)) return null;
 
   const rect = range.getBoundingClientRect();
   if (rect.width === 0 && rect.height === 0) return null;
 
-  const pdfPage = anchorEl.closest(".pr-pdf-page");
-  const pageNumber =
-    pdfPage instanceof HTMLElement
-      ? readPageNumber(pdfPage)
-      : readPageNumber(anchorEl.closest("[data-page-number]"));
+  const pdfPage = anchorEl.closest(".pr-pdf-page") ?? startEl?.closest(".pr-pdf-page") ?? null;
+  const pageHost =
+    pdfPage ?? anchorEl.closest("[data-page-number]") ?? startEl?.closest("[data-page-number]");
+  const pageNumber = readPageNumber(pageHost);
   const rects = pdfPage instanceof HTMLElement ? normalizePdfRects(range, pdfPage) : undefined;
 
   const x = Math.max(168, Math.min(window.innerWidth - 168, rect.left + rect.width / 2));
@@ -377,31 +380,41 @@ export function SelectionPopover({
   const [copied, setCopied] = useState(false);
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const editingIdRef = useRef<string | null>(null);
+
+  const activeHighlightId = activeEdit?.highlight.id ?? null;
+  const activeAnchorOpenNote = Boolean(activeEdit?.anchor.openNote);
+  const activeHighlightNote = activeEdit?.highlight.note ?? "";
 
   useEffect(() => {
-    if (activeEdit) {
-      setDraft(null);
-      setNoteText(activeEdit.highlight.note ?? "");
-      setNoteOpen(Boolean(activeEdit.anchor.openNote || activeEdit.highlight.note?.trim()));
-      setCopied(false);
-    } else {
+    if (!activeHighlightId) {
+      editingIdRef.current = null;
       setNoteOpen(false);
+      return;
     }
-  }, [activeEdit]);
+    const isNewTarget = editingIdRef.current !== activeHighlightId;
+    if (isNewTarget) {
+      editingIdRef.current = activeHighlightId;
+      setDraft(null);
+      setNoteText(activeHighlightNote);
+      setNoteOpen(Boolean(activeAnchorOpenNote || activeHighlightNote.trim()));
+      setCopied(false);
+    } else if (activeAnchorOpenNote) {
+      setNoteOpen(true);
+    }
+  }, [activeAnchorOpenNote, activeHighlightId, activeHighlightNote]);
 
   useEffect(() => {
-    if (activeEdit && noteOpen) {
-      const t = window.setTimeout(() => {
-        const ta = textareaRef.current;
-        if (ta) {
-          ta.focus();
-          ta.setSelectionRange(ta.value.length, ta.value.length);
-        }
-      }, 24);
-      return () => window.clearTimeout(t);
-    }
-    return undefined;
-  }, [activeEdit, noteOpen]);
+    if (!activeHighlightId || !noteOpen) return undefined;
+    const t = window.setTimeout(() => {
+      const ta = textareaRef.current;
+      if (ta && document.activeElement !== ta) {
+        ta.focus();
+        ta.setSelectionRange(ta.value.length, ta.value.length);
+      }
+    }, 24);
+    return () => window.clearTimeout(t);
+  }, [activeHighlightId, noteOpen]);
 
   useEffect(() => {
     const refresh = () => {
@@ -431,13 +444,19 @@ export function SelectionPopover({
       const sel = window.getSelection();
       if (!sel || sel.isCollapsed) setDraft(null);
     };
+    const onStageScroll = () => {
+      setDraft(null);
+    };
+    const stageEl = stageRef.current;
     document.addEventListener("mouseup", onMouseUp);
     document.addEventListener("keyup", onKeyUp);
     document.addEventListener("selectionchange", onSelectionChange);
+    stageEl?.addEventListener("scroll", onStageScroll, true);
     return () => {
       document.removeEventListener("mouseup", onMouseUp);
       document.removeEventListener("keyup", onKeyUp);
       document.removeEventListener("selectionchange", onSelectionChange);
+      stageEl?.removeEventListener("scroll", onStageScroll, true);
     };
   }, [onCloseEdit, stageRef]);
 

@@ -23,6 +23,8 @@ import { useStoreWithEqualityFn } from "zustand/traditional";
 import { useAgentStreamTail } from "@/agent-stream/use-agent-stream-tail";
 import { AgentStreamView, type AgentStreamViewHandle } from "@/agent-stream/view";
 import { ChatSidePanelFloater } from "@/panels/chat-side-panel-floater";
+import { BtwDrawer } from "@/panels/btw-drawer";
+import { buildBtwThreadKey, useBtwStore } from "@/stores/btw-store";
 import { ArchivedAgentCallout } from "@/components/archived-agent-callout";
 import { VaultRequestSlot } from "@/components/vault/vault-request-slot";
 import { useProviderIcon } from "@/components/provider-icons";
@@ -1308,8 +1310,24 @@ const ChatAgentReadyContent = memo(function ChatAgentReadyContent({
     [setDraftAttachments],
   );
 
+  const handleSendBtwToMainChat = useCallback(
+    (text: string) => {
+      const existing = agentInputDraft.textSource.getSnapshot();
+      const next = existing.trim() ? `${existing.trimEnd()}\n\n${text}` : text;
+      agentInputDraft.replaceText(next);
+    },
+    [agentInputDraft],
+  );
+
   const isIdeChat = useIdeChatDensity();
   const rootStyle = useMemo(() => [styles.root, isIdeChat && styles.ideSurface], [isIdeChat]);
+  const archivingOverlay = isArchivingCurrentAgent ? (
+    <View style={styles.archivingOverlay} testID="agent-archiving-overlay">
+      <ThemedLoadingSpinner size="large" uniProps={foregroundColorMapping} />
+      <Text style={styles.archivingTitle}>{t("agentPanel.states.archivingTitle")}</Text>
+      <Text style={styles.archivingSubtitle}>{t("agentPanel.states.archivingSubtitle")}</Text>
+    </View>
+  ) : null;
   const content = (
     <RewindComposerRestoreProvider
       textSource={agentInputDraft.textSource}
@@ -1320,14 +1338,14 @@ const ChatAgentReadyContent = memo(function ChatAgentReadyContent({
     >
       <View style={rootStyle}>
         {dock}
-
-        {isArchivingCurrentAgent ? (
-          <View style={styles.archivingOverlay} testID="agent-archiving-overlay">
-            <ThemedLoadingSpinner size="large" uniProps={foregroundColorMapping} />
-            <Text style={styles.archivingTitle}>{t("agentPanel.states.archivingTitle")}</Text>
-            <Text style={styles.archivingSubtitle}>{t("agentPanel.states.archivingSubtitle")}</Text>
-          </View>
+        {!draft ? (
+          <BtwDrawer
+            serverId={serverId}
+            agentId={agentId}
+            onSendToMainChat={handleSendBtwToMainChat}
+          />
         ) : null}
+        {archivingOverlay}
       </View>
     </RewindComposerRestoreProvider>
   );
@@ -1729,6 +1747,16 @@ function ActiveAgentComposer({
 
   const handleClientSlashCommand = useCallback(
     async (command: ClientSlashCommand, args: string) => {
+      if (command.kind === "open-btw") {
+        const key = buildBtwThreadKey(serverId, agentId);
+        const question = args.trim();
+        if (question) {
+          useBtwStore.getState().openBtw(key, question);
+        } else {
+          useBtwStore.getState().toggleBtw(key);
+        }
+        return;
+      }
       if (command.kind === "open-goal") {
         const current = resolveChatAgentFromSession(useSessionStore.getState(), serverId, agentId);
         let agentSpec: string | undefined;
@@ -1920,6 +1948,8 @@ const animatedStaticStyles = RNStyleSheet.create({
 const styles = StyleSheet.create((theme) => ({
   root: {
     flex: 1,
+    flexDirection: "row",
+    minWidth: 0,
     backgroundColor: theme.colors.surfaceWindow,
   },
   container: {

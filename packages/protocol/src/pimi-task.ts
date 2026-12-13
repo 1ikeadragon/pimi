@@ -59,6 +59,7 @@ export type PimiWorkspaceSection = "memory" | "spaces";
 export type PimiActivitySection = "review";
 
 export const PIMI_VOICE_COMMAND_ROUTE = "/api/pimi/voice-command";
+export const PIMI_SPACE_ASK_ROUTE = "/api/pimi/spaces/ask";
 export const PimiVoiceCommandInput = z.strictObject({
   transcript: z.string().trim().min(1),
   agentId: z.string().min(1).max(256).optional(),

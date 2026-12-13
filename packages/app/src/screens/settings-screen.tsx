@@ -34,6 +34,7 @@ import {
   Info,
   Plus,
   FolderGit2,
+  GitBranch,
   SquareTerminal,
   Code2,
   Sparkles,
@@ -54,6 +55,7 @@ import { AppearanceSection } from "@/screens/settings/appearance/appearance-sect
 import { OpenLocationSection } from "@/screens/settings/open-location/open-location-section";
 import { LinksSection } from "@/screens/settings/open-location/links-section";
 import { TerminalSection } from "@/screens/settings/terminal/terminal-section";
+import { HostGitHubPage } from "@/screens/settings/github-section";
 import { ChatSection } from "@/screens/settings/chat/chat-section";
 import { SidebarNavSection } from "@/screens/settings/sidebar/sidebar-nav-section";
 import { PushNotificationsSection } from "@/screens/settings/general/notifications-section";
@@ -277,6 +279,7 @@ const HOST_SECTION_ICONS: Record<HostSectionSlug, SettingsIcon> = {
   agents: Bot,
   voice: Mic,
   projects: FolderGit2,
+  github: GitBranch,
   terminals: SquareTerminal,
   plugins: Blocks,
   vault: KeyRound,
@@ -296,6 +299,8 @@ function renderHostSettingsContent(
   switch (view.section) {
     case "projects":
       return <ProjectsScreen serverId={view.serverId} />;
+    case "github":
+      return <HostGitHubPage serverId={view.serverId} />;
     case "agents":
       return <HostAgentsPage serverId={view.serverId} />;
     case "metadata":

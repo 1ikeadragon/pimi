@@ -158,6 +158,7 @@ const CLIENT_COMMAND_ICONS = {
   "open-browser": "browser",
   "annotate-page": "browser",
   "open-goal": "goal",
+  "open-btw": "skill",
 } as const satisfies Record<ClientSlashCommand["kind"], AutocompleteOption["icon"]>;
 
 interface CommandOptionContext {

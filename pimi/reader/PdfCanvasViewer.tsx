@@ -443,6 +443,7 @@ const PdfPageCanvas = React.memo(function PdfPageCanvas({
   const [visible, setVisible] = useState(pageNumber <= 3);
   const [rendered, setRendered] = useState(false);
   const [aspect, setAspect] = useState(defaultAspect);
+  const aspectRef = useRef(defaultAspect);
   const [renderedDims, setRenderedDims] = useState<{ w: number; h: number } | null>(null);
 
   const setRef = useCallback(
@@ -480,7 +481,10 @@ const PdfPageCanvas = React.memo(function PdfPageCanvas({
         if (cancelled) return;
         const baseViewport = page.getViewport({ scale: 1 });
         const nextAspect = baseViewport.height / baseViewport.width;
-        if (Math.abs(nextAspect - aspect) > 0.01) setAspect(nextAspect);
+        if (Math.abs(nextAspect - aspectRef.current) > 0.01) {
+          aspectRef.current = nextAspect;
+          setAspect(nextAspect);
+        }
 
         const scale = targetWidth / baseViewport.width;
         const cssViewport = page.getViewport({ scale });
@@ -552,7 +556,7 @@ const PdfPageCanvas = React.memo(function PdfPageCanvas({
         // Ignore cancellation errors.
       }
     };
-  }, [pdfDoc, pageNumber, targetWidth, visible, aspect]);
+  }, [pdfDoc, pageNumber, targetWidth, visible]);
 
   const pageStyle = useMemo<React.CSSProperties>(
     () => ({
@@ -773,6 +777,7 @@ export interface PdfJumpRequest {
 interface PdfCanvasViewerProps {
   docState: PdfDocumentState;
   focusMode: boolean;
+  paperTint?: string;
   isMaximized?: boolean;
   highlights: PaperHighlight[];
   activeHighlightId?: string | null;
@@ -787,6 +792,7 @@ interface PdfCanvasViewerProps {
 export function PdfCanvasViewer({
   docState,
   focusMode,
+  paperTint = "paper",
   isMaximized = false,
   highlights,
   activeHighlightId = null,
@@ -825,6 +831,7 @@ export function PdfCanvasViewer({
 
   useEffect(() => {
     setCurrentPage(1);
+    setZoom(1);
   }, [pdfDoc]);
 
   useEffect(() => {
@@ -898,6 +905,27 @@ export function PdfCanvasViewer({
   );
   const handleZoomReset = useCallback(() => setZoom(1), []);
 
+  useEffect(() => {
+    if (!pdfDoc) return undefined;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
+      if (e.key === "=" || e.key === "+") {
+        e.preventDefault();
+        handleZoomIn();
+      } else if (e.key === "-") {
+        e.preventDefault();
+        handleZoomOut();
+      } else if (e.key === "0") {
+        e.preventDefault();
+        handleZoomReset();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [handleZoomIn, handleZoomOut, handleZoomReset, pdfDoc]);
+
   const handleQuickPageNoteClick = useCallback(
     (e: React.MouseEvent<HTMLButtonElement>) => {
       if (!onQuickPageNote) return;
@@ -927,7 +955,7 @@ export function PdfCanvasViewer({
           {loading && <div className="pr-sheet-status">Rendering paper…</div>}
           {error && <div className="pr-sheet-status">Could not display PDF: {error}</div>}
           {pdfDoc && (
-            <div className="pr-pdf-stack">
+            <div className="pr-pdf-stack" data-pdf-tint={paperTint}>
               {pages.map((pg) => (
                 <PdfPageCanvas
                   key={pg}

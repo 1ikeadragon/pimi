@@ -1,8 +1,6 @@
-import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { promisify } from "node:util";
 import { LRUCache } from "lru-cache";
 import type pino from "pino";
 import { normalizeHost } from "@pimi/protocol/git-remote";
@@ -12,14 +10,13 @@ import type {
 } from "@pimi/protocol/review-walkthrough";
 import type { ReviewWalkthroughSource } from "../messages.js";
 import type { WorkspaceGitService } from "../workspace-git-service.js";
+import { getDefaultGitHubHttpClient } from "../../services/scm/github-http-client.js";
 import { getCheckoutDiff } from "../../utils/checkout-git.js";
 import { readGitFileContents } from "../../utils/git-file-contents.js";
 import { runGitCommand } from "../../utils/run-git-command.js";
 import { parseDiff } from "../utils/diff-highlighter.js";
 import { buildReviewWalkthroughGraph } from "./graph-builder.js";
 import type { FileChangeInput, WalkthroughDiffInput } from "./types.js";
-
-const execFileAsync = promisify(execFile);
 
 const MAX_ANALYZED_FILES = 64;
 const MAX_BLOB_BYTES = 300 * 1024;
@@ -219,23 +216,14 @@ async function fetchGitHubBlobs(
       )
       .join("\n    ");
     const query = `query($owner: String!, $name: String!) {\n  repository(owner: $owner, name: $name) {\n    ${fields}\n  }\n}`;
-    const args = ["api", "graphql"];
-    if (host !== "github.com") args.push("--hostname", host);
-    args.push("-f", `query=${query}`, "-F", `owner=${owner}`, "-F", `name=${name}`);
 
     try {
-      const { stdout } = await execFileAsync("gh", args, {
-        maxBuffer: 24 * 1024 * 1024,
-        timeout: 25_000,
-      });
-      const parsed = JSON.parse(stdout) as {
-        data?: {
-          repository?: Record<
-            string,
-            { text?: string; byteSize?: number; isBinary?: boolean } | null
-          >;
-        };
-      };
+      const parsed = await getDefaultGitHubHttpClient().graphql<{
+        repository?: Record<
+          string,
+          { text?: string; byteSize?: number; isBinary?: boolean } | null
+        >;
+      }>(query, { owner, name }, { host, owner, timeoutMs: 25_000, allowPartialErrors: true });
       const repo = parsed.data?.repository ?? {};
       for (const t of batch) {
         const blob = repo[t.alias];

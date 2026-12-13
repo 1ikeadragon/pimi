@@ -2,6 +2,21 @@
 
 [Upstream release history and contributor credits](https://github.com/1ikeadragon/pimi/blob/9eb9f9e9fe879845e4c398b066ef03a60ecc74d9/CHANGELOG.md#0153---2026-11-06)
 
+## 0.18.5 - 2026-12-13
+
+- **First-class native GitHub SCM (zero `gh` CLI dependency)**:
+  - Replaced all `gh` CLI binary dependencies with a native Node `fetch` REST + GraphQL client (`github.com` and GitHub Enterprise hosts), private `0600` multi-account credential store (`$PIMI_HOME/scm-credentials.json`) with per-org/owner auto-routing, cross-origin redirect token stripping for Actions job logs, and GraphQL partial-error salvage.
+  - Added **Settings -> GitHub** for connecting multiple Personal Access Tokens, 1-click local credential import, live token & rate-limit testing, per-host default switching, per-owner routing rules, and HTTPS/SSH clone protocol configuration, plus direct **Connect GitHub** actions across Onboarding, Changes, and Review Inbox.
+- **Add `/btw` (By-the-Way) side-question mode & PDF Reader `Ask Pimi` agent sidebar**:
+  - Added `/btw [question]` (alias `/aside`) and a top-right `/btw` toggle in chat panels that opens a docked right sidebar running fast, ephemeral, tool-free side questions grounded in live chat context — works even while the main agent is actively mid-turn without queuing or polluting the main thread.
+  - Upgraded the PDF Reader Ask action (topbar, text selection, and highlight cards) to open a mirrored right-hand **Ask Pimi** sidebar right beside the PDF with live streaming answers grounded in the paper, active page, and quoted passage, plus one-click **Save to notes** and **Open in Agent Console** handoff.
+- **PDF Reader & IDE UI/UX polish**:
+  - Fixed top-right controls when viewing a PDF: made Electron titlebar `Agent` / `IDE` / `Attack` / `Agents` / `Back` buttons properly dismiss Spaces, fixed Open original source links in Electron, made the reader topbar responsive so Copy / Open Source / Remove never clip off-screen, and surfaced error banners properly.
+  - Fixed Table of Contents (`Contents`) reliability across main-sidebar toggles with viewport-reactive layout, explicit CSS rail widths, a close button, and heading-first outline matching; prevented `spacesView.resume()` from polling while a PDF is open.
+  - Added a unified **Appearance (`T`)** popover in the PDF topbar working across `Original`, `Split`, and `Reader` modes with 5 page tones (including **Night** dark-reading mode for PDFs), font-size controls, and reading aids; fixed `FontSizeRow` input sync in Settings -> Appearance.
+  - Fixed typing clobber & caret jumps in Notes/Highlight Notes during debounced saves, eliminated `PdfPageCanvas` double-renders, fixed zoomed PDF left-edge scroll clipping, moved margin sticky pins cleanly outside the page text, and fixed selection popover scroll detachment and cross-page selections.
+  - Refined the IDE diff view line-comment `+` button to a compact `15x15px` on-brand surface control that fits cleanly inside the line height without overlapping code text.
+
 ## 0.18.4 - 2026-12-12
 
 - Overhaul **IDE Mode** for Cursor-grade speed, visual density, and multi-worktree reliability:

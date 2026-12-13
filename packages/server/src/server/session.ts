@@ -170,6 +170,7 @@ import { buildStoredAgentPayload, toAgentPayload } from "./agent/agent-projectio
 import { stripToolCallBodies } from "@pimi/protocol/tool-call-body";
 import { parsePluginClientId } from "./plugins/plugin-session-identity.js";
 import { buildAgentPrompt } from "./agent/prompt-attachments.js";
+import { BtwService } from "./agent/btw-service.js";
 import type { StructuredGenerationDaemonConfig } from "./agent/structured-generation-providers.js";
 import {
   getAgentStreamEventTurnId,
@@ -217,6 +218,7 @@ import {
 import { VoiceSessions } from "./session/voice/index.js";
 import { CheckoutSession } from "./session/checkout/checkout-session.js";
 import { getReviewWalkthrough } from "./review-walkthrough/index.js";
+import { handleScmGitHubRequest } from "./session/scm-github-handlers.js";
 import { ChangeRequestSession } from "./session/forge/change-request-session.js";
 import {
   createWorkspaceGitObserverService,
@@ -837,6 +839,7 @@ export class Session {
   private readonly workspaceDirectory: WorkspaceDirectory;
   private readonly voiceSessions: VoiceSessions;
   private readonly checkoutSession: CheckoutSession;
+  private btwService: BtwService | null = null;
   private readonly changeRequestSession: ChangeRequestSession;
   private readonly automationSession: AutomationSession;
   private readonly vaultSession: VaultSession;
@@ -3425,6 +3428,17 @@ export class Session {
         return this.changeRequestSession.handleGetCheckDetailsRequest(msg);
       case "review.walkthrough.get.request":
         return this.handleReviewWalkthroughGetRequest(msg);
+      case "scm.github.status.request":
+      case "scm.github.connect_pat.request":
+      case "scm.github.update_account.request":
+      case "scm.github.remove_account.request":
+      case "scm.github.import_local.request":
+      case "scm.github.test_account.request":
+        return handleScmGitHubRequest(msg, (outbound) => this.emit(outbound));
+      case "agent.btw.ask.request":
+        return this.handleAgentBtwAskRequest(msg);
+      case "agent.btw.cancel.request":
+        return this.handleAgentBtwCancelRequest(msg);
       case "checkout_pr_status_request":
         return this.checkoutSession.handleCheckoutPrStatusRequest(msg);
       case "pull_request_timeline_request":
@@ -5616,6 +5630,62 @@ export class Session {
     }
   }
 
+  private getBtwService(): BtwService {
+    this.btwService ??= new BtwService({
+      agentManager: this.agentManager,
+      providerSnapshotManager: this.providerSnapshotManager,
+      readConfig: () => this.daemonConfigStore.get(),
+    });
+    return this.btwService;
+  }
+
+  private async handleAgentBtwAskRequest(
+    msg: Extract<SessionInboundMessage, { type: "agent.btw.ask.request" }>,
+  ): Promise<void> {
+    const { requestId, turnId, agentId, question, history } = msg;
+    this.emit({
+      type: "agent.btw.ask.response",
+      payload: { requestId, turnId, agentId, error: null },
+    });
+    const service = this.getBtwService();
+    void service.runAgentSideQuestion({
+      turnId,
+      agentId,
+      question,
+      history,
+      callbacks: {
+        onDelta: (text) => {
+          this.emit({
+            type: "agent.btw.delta",
+            payload: { turnId, agentId, text },
+          });
+        },
+        onDone: ({ finalText, provider, model }) => {
+          this.emit({
+            type: "agent.btw.done",
+            payload: { turnId, agentId, finalText, provider, model },
+          });
+        },
+        onError: (error) => {
+          this.emit({
+            type: "agent.btw.error",
+            payload: { turnId, agentId, error },
+          });
+        },
+      },
+    });
+  }
+
+  private async handleAgentBtwCancelRequest(
+    msg: Extract<SessionInboundMessage, { type: "agent.btw.cancel.request" }>,
+  ): Promise<void> {
+    const canceled = await this.getBtwService().cancelTurn(msg.turnId);
+    this.emit({
+      type: "agent.btw.cancel.response",
+      payload: { requestId: msg.requestId, turnId: msg.turnId, canceled },
+    });
+  }
+
   private async handleReviewWalkthroughGetRequest(
     msg: Extract<SessionInboundMessage, { type: "review.walkthrough.get.request" }>,
   ): Promise<void> {
@@ -7598,7 +7668,7 @@ export class Session {
       if (missing) {
         message = "GitHub CLI (gh) is not installed or not in PATH";
       } else if (unauthenticated) {
-        message = "GitHub CLI is not authenticated. Run gh auth login on the host.";
+        message = "No GitHub account connected. Connect GitHub in Settings → GitHub.";
       } else if (commandError) {
         message = commandError;
       } else {

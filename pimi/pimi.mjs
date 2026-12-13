@@ -4,6 +4,7 @@ import { DaemonClient } from "@pimi/client/internal/daemon-client";
 import {
   PIMI_ASK_STREAM_TYPE,
   PIMI_SPACES_ROUTE,
+  PIMI_SPACE_ASK_ROUTE,
   PIMI_VOICE_COMMAND_ROUTE,
   PimiAskEvent,
 } from "@pimi/protocol/pimi-task";
@@ -295,7 +296,7 @@ export function createPimiConnection(settingsSource = {}) {
     return { serverId, workspaceId: workspace.id, agentId: agent.id };
   }
 
-  async function localRequest(route, feature, input, timeoutMs) {
+  async function localRequest(route, feature, input, timeoutMs, externalSignal) {
     const settings = await settingsSource.connection?.();
     if (!settingsSource.native || !settings?.localDataCredential) {
       throw new RequestError(`Connect Pimi to its local agent host to open ${feature}.`, 503);
@@ -303,6 +304,10 @@ export function createPimiConnection(settingsSource = {}) {
     const url = localAgentUrl(settings);
     url.protocol = "http:";
     url.pathname = route;
+    const timeoutSignal = AbortSignal.timeout(timeoutMs);
+    const signal = externalSignal
+      ? AbortSignal.any([timeoutSignal, externalSignal])
+      : timeoutSignal;
     try {
       return await fetch(url, {
         method: "POST",
@@ -312,9 +317,10 @@ export function createPimiConnection(settingsSource = {}) {
         },
         body: JSON.stringify(input),
         redirect: "error",
-        signal: AbortSignal.timeout(timeoutMs),
+        signal,
       });
     } catch {
+      if (externalSignal?.aborted) throw new RequestError("Canceled.", 499);
       throw new RequestError(`Couldn’t reach ${feature} on the local host. Try again.`, 503);
     }
   }
@@ -360,6 +366,39 @@ export function createPimiConnection(settingsSource = {}) {
     throw lost;
   }
 
+  async function askSpace(input, onEvent, signal) {
+    const feature = "Paper Ask";
+    const response = await localRequest(
+      PIMI_SPACE_ASK_ROUTE,
+      feature,
+      input ?? {},
+      150_000,
+      signal,
+    );
+    const contentType = response.headers.get("content-type") ?? "";
+    if (!response.ok || !response.body) {
+      const payload = contentType.startsWith("application/json")
+        ? await response.json().catch(() => ({}))
+        : {};
+      throw new RequestError(payload.error || `${feature} is unavailable.`, response.status);
+    }
+    const decoder = new TextDecoder();
+    let buffered = "";
+    for await (const chunk of response.body) {
+      buffered += decoder.decode(chunk, { stream: true });
+      let end;
+      while ((end = buffered.indexOf("\n")) >= 0) {
+        const line = buffered.slice(0, end);
+        buffered = buffered.slice(end + 1);
+        if (!line.trim()) continue;
+        onEvent?.(JSON.parse(line));
+      }
+    }
+    if (buffered.trim()) {
+      onEvent?.(JSON.parse(buffered));
+    }
+  }
+
   return {
     workspaceDirectory,
     observeWorkspaces: async () => {
@@ -375,6 +414,7 @@ export function createPimiConnection(settingsSource = {}) {
     },
     // Allow for provider discovery and startup as well as the classification turn.
     askPimi,
+    askSpace,
     startVoiceChat,
     subscribe(listener) {
       changeListeners.add(listener);

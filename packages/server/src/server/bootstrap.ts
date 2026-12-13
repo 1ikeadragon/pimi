@@ -8,6 +8,7 @@ import {
   PIMI_ASK_MCP_ROUTE,
 } from "./agent/pimi-ask-mcp.js";
 import { createPimiVoiceCommandHandler } from "./agent/pimi-voice-command.js";
+import { BtwService } from "./agent/btw-service.js";
 import { createIdleRuntimeCleanup } from "./agent/idle-runtime-cleanup/index.js";
 import {
   createFinishSubscriptions,
@@ -197,6 +198,7 @@ import { createPimiSpacesHandler } from "./pimi-spaces-route.js";
 import {
   PIMI_SPACES_ROUTE,
   PIMI_SPACE_REQUEST_BYTES,
+  PIMI_SPACE_ASK_ROUTE,
   PIMI_VOICE_COMMAND_ROUTE,
 } from "@pimi/protocol/pimi-task";
 import {
@@ -1446,6 +1448,91 @@ export async function createPimiDaemon(
       logger,
     }),
   );
+  const spaceBtwService = new BtwService({
+    agentManager,
+    providerSnapshotManager,
+    readConfig: () => daemonConfigStore.get(),
+    spaces: pimiSpaces,
+  });
+  app.post(PIMI_SPACE_ASK_ROUTE, requireLocalPimi("Spaces"), (req, res) => {
+    const body = (req.body ?? {}) as {
+      itemId?: unknown;
+      title?: unknown;
+      question?: unknown;
+      quote?: unknown;
+      pageNumber?: unknown;
+      note?: unknown;
+      fallbackPaperText?: unknown;
+      fallbackPages?: unknown;
+      history?: unknown;
+    };
+    const itemId = typeof body.itemId === "string" ? body.itemId.trim() : "";
+    const question = typeof body.question === "string" ? body.question.trim() : "";
+    if (!itemId || !question) {
+      res.status(400).json({ error: "itemId and question are required." });
+      return;
+    }
+    const turnId = `space-ask-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+    const abort = new AbortController();
+    req.on("close", () => abort.abort());
+    res.setHeader("Content-Type", "application/x-ndjson; charset=utf-8");
+    res.setHeader("Cache-Control", "no-cache");
+    res.flushHeaders();
+    const writeEvent = (payload: Record<string, unknown>) => {
+      if (!res.writableEnded) res.write(`${JSON.stringify(payload)}\n`);
+    };
+    const history = Array.isArray(body.history)
+      ? body.history
+          .filter(
+            (e): e is { role: "user" | "assistant"; text: string } =>
+              Boolean(e) &&
+              typeof e === "object" &&
+              ((e as { role?: unknown }).role === "user" ||
+                (e as { role?: unknown }).role === "assistant") &&
+              typeof (e as { text?: unknown }).text === "string",
+          )
+          .slice(-20)
+      : undefined;
+    const fallbackPages = Array.isArray(body.fallbackPages)
+      ? body.fallbackPages.filter((p): p is string => typeof p === "string")
+      : undefined;
+    void spaceBtwService
+      .runSpaceItemSideQuestion({
+        turnId,
+        itemId,
+        title: typeof body.title === "string" ? body.title : undefined,
+        question,
+        quote: typeof body.quote === "string" ? body.quote : undefined,
+        pageNumber:
+          typeof body.pageNumber === "number" && Number.isFinite(body.pageNumber)
+            ? body.pageNumber
+            : undefined,
+        note: typeof body.note === "string" ? body.note : undefined,
+        fallbackPaperText:
+          typeof body.fallbackPaperText === "string" ? body.fallbackPaperText : undefined,
+        fallbackPages,
+        history,
+        signal: abort.signal,
+        callbacks: {
+          onDelta: (text) => writeEvent({ type: "delta", text }),
+          onDone: (result) => {
+            writeEvent({ type: "done", ...result });
+            if (!res.writableEnded) res.end();
+          },
+          onError: (error) => {
+            writeEvent({ type: "error", error });
+            if (!res.writableEnded) res.end();
+          },
+        },
+      })
+      .catch((error: unknown) => {
+        writeEvent({
+          type: "error",
+          error: error instanceof Error ? error.message : String(error),
+        });
+        if (!res.writableEnded) res.end();
+      });
+  });
   const syncPluginProviders = () => {
     agentManager.updateProviderRegistry(
       providerSnapshotManager.replacePluginProviders(pluginRuntime.getProviderRegistrations()),

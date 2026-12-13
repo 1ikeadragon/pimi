@@ -69,11 +69,10 @@ function getWebTextInputElement(input: EditingTextInputHandle | null): HTMLEleme
 }
 
 export const SMALL_ACTION_HIT_SLOP = 8;
+export const INLINE_REVIEW_ADD_BUTTON_SIZE = 15;
+const foregroundIconColorMapping = (theme: Theme) => ({ color: theme.colors.foreground });
 const foregroundMutedIconColorMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
 const destructiveIconColorMapping = (theme: Theme) => ({ color: theme.colors.destructive });
-const accentForegroundIconColorMapping = (theme: Theme) => ({
-  color: theme.colors.accentForeground,
-});
 const ThemedPencil = withUnistyles(Pencil);
 const ThemedPlus = withUnistyles(Plus);
 const ThemedTrash2 = withUnistyles(Trash2);
@@ -81,7 +80,7 @@ const ThemedTrash2 = withUnistyles(Trash2);
 function InlineReviewAddIcon({ style, testID }: { style?: StyleProp<ViewStyle>; testID?: string }) {
   return (
     <View style={[styles.gutterActionVisual, style]} testID={testID}>
-      <ThemedPlus size={16} strokeWidth={2.4} uniProps={accentForegroundIconColorMapping} />
+      <ThemedPlus size={10} strokeWidth={2} uniProps={foregroundMutedIconColorMapping} />
     </View>
   );
 }
@@ -94,15 +93,37 @@ export function InlineReviewAddButton({
   style?: StyleProp<ViewStyle>;
 }) {
   const { t } = useTranslation();
+  const [hovered, setHovered] = useState(false);
+  const [pressed, setPressed] = useState(false);
+  const active = hovered || pressed;
+
+  const handleHoverIn = useCallback(() => setHovered(true), []);
+  const handleHoverOut = useCallback(() => setHovered(false), []);
+  const handlePressIn = useCallback(() => setPressed(true), []);
+  const handlePressOut = useCallback(() => setPressed(false), []);
+
+  const buttonStyle = useMemo<StyleProp<ViewStyle>>(
+    () => [styles.gutterActionVisual, active && styles.gutterActionVisualActive, style],
+    [active, style],
+  );
+
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={t("review.comment.add")}
-      hitSlop={SMALL_ACTION_HIT_SLOP}
+      hitSlop={4}
       onPress={onPress}
-      style={[styles.gutterActionVisual, style]}
+      onHoverIn={handleHoverIn}
+      onHoverOut={handleHoverOut}
+      onPressIn={handlePressIn}
+      onPressOut={handlePressOut}
+      style={buttonStyle}
     >
-      <ThemedPlus size={16} strokeWidth={2.4} uniProps={accentForegroundIconColorMapping} />
+      <ThemedPlus
+        size={10}
+        strokeWidth={2}
+        uniProps={active ? foregroundIconColorMapping : foregroundMutedIconColorMapping}
+      />
     </Pressable>
   );
 }
@@ -250,7 +271,10 @@ export function InlineReviewGutterCell({
   const actionIconStyle = useMemo<StyleProp<ViewStyle>>(
     () => [
       styles.gutterActionIcon,
-      lineHeight !== undefined && inlineUnistylesStyle({ top: Math.floor((lineHeight - 22) / 2) }),
+      lineHeight !== undefined &&
+        inlineUnistylesStyle({
+          top: Math.floor((lineHeight - INLINE_REVIEW_ADD_BUTTON_SIZE) / 2),
+        }),
     ],
     [lineHeight],
   );
@@ -656,18 +680,24 @@ const styles = StyleSheet.create((theme) => ({
   },
   gutterActionIcon: {
     position: "absolute",
-    right: -10,
-    top: Math.floor((theme.lineHeight.diff - 22) / 2),
+    right: -Math.floor(INLINE_REVIEW_ADD_BUTTON_SIZE / 2),
+    top: Math.floor((theme.lineHeight.diff - INLINE_REVIEW_ADD_BUTTON_SIZE) / 2),
   },
   gutterActionVisual: {
-    width: 22,
-    height: 22,
-    borderRadius: theme.borderRadius.md,
+    width: INLINE_REVIEW_ADD_BUTTON_SIZE,
+    height: INLINE_REVIEW_ADD_BUTTON_SIZE,
+    borderRadius: theme.borderRadius.sm,
+    borderWidth: theme.borderWidth[1],
+    borderColor: theme.colors.borderAccent,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: theme.colors.accent,
+    backgroundColor: theme.colors.surface2,
     zIndex: 10,
     elevation: 10,
+  },
+  gutterActionVisualActive: {
+    backgroundColor: theme.colors.surface3,
+    borderColor: theme.colors.foregroundMuted,
   },
   placeholderColor: {
     color: theme.colors.foregroundMuted,

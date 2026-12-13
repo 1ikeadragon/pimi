@@ -163,6 +163,12 @@ export const HOST_SETTINGS_PAGES = [
     keywords: ["repositories", "repos", "folders"],
   },
   {
+    id: "github",
+    titleKey: "settings.hostSections.github",
+    group: "workspace",
+    keywords: ["github", "scm", "git", "token", "pat", "pull requests", "pr", "enterprise"],
+  },
+  {
     id: "terminals",
     titleKey: "settings.hostSections.terminals",
     group: "workspace",

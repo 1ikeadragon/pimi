@@ -1,9 +1,12 @@
 import { getForgeDefinitionOrNeutral } from "@pimi/protocol/forge-manifest";
+import { getErrorMessage } from "@pimi/protocol/error-utils";
 import * as Clipboard from "expo-clipboard";
+import { useRouter } from "expo-router";
 import { Check, Copy, RotateCw } from "lucide-react-native";
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { Text, View } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
+import { Button } from "@/components/ui/button";
 import { ExternalLink } from "@/components/ui/external-link";
 import { ToolbarButton } from "@/components/ui/pane-content-toolbar";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -12,18 +15,20 @@ import { useFetchQuery } from "@/data/query";
 import { getDesktopHost, type PimiGitAuthStatus, type PimiGitProvider } from "@/desktop/host";
 import { buildForgeSignInCommand } from "@/git/forge";
 import { ForgeBrandIcon, getForgeBrandColorMapping } from "@/git/forge-icon";
+import { useHostRuntimeClient, useHosts } from "@/runtime/host-runtime";
 import { settingsStyles } from "@/styles/settings";
 import type { Theme } from "@/styles/theme";
+import { buildSettingsHostSectionRoute } from "@/utils/host-routes";
 
 const GIT_PROVIDER_DOCS = {
-  github: "https://cli.github.com/",
+  github: "https://github.com/settings/tokens/new?description=Pimi&scopes=repo,read:org",
   gitlab: "https://docs.gitlab.com/cli/",
 } satisfies Record<PimiGitProvider, string>;
 
 const GIT_STATUS_LABELS = {
   connected: "Connected",
   "cli-missing": "CLI needed",
-  unverified: "Sign-in unverified",
+  unverified: "Not connected",
 } satisfies Record<PimiGitAuthStatus, string>;
 
 const ThemedCheck = withUnistyles(Check);
@@ -35,16 +40,28 @@ const connectedIcon = <ThemedCheck size={12} uniProps={foregroundMuted} />;
 
 export function GitProvidersStep() {
   const getStatus = getDesktopHost()?.getPimiGitAuthStatus;
+  const hosts = useHosts();
+  const primaryServerId = hosts[0]?.serverId ?? "";
+  const client = useHostRuntimeClient(primaryServerId);
   const { data, isFetching, refetch } = useFetchQuery({
-    queryKey: ["pimi", "git-provider-status"],
+    queryKey: ["pimi", "git-provider-status", primaryServerId],
     dataShape: "value",
     staleTimeMs: 0,
     queryFn: async () => {
-      const [github, gitlab] = await Promise.all([
-        getStatus?.("github").catch(() => "unverified" as const),
+      const [githubStatus, gitlab] = await Promise.all([
+        primaryServerId && client
+          ? client
+              .getScmGitHubStatus()
+              .then((res) =>
+                res.accounts.length > 0 || res.envFallbackHosts.length > 0
+                  ? ("connected" as const)
+                  : ("unverified" as const),
+              )
+              .catch(() => "unverified" as const)
+          : Promise.resolve("unverified" as const),
         getStatus?.("gitlab").catch(() => "unverified" as const),
       ]);
-      return { github, gitlab };
+      return { github: githubStatus, gitlab };
     },
     refetchOnWindowFocus: true,
   });
@@ -56,21 +73,99 @@ export function GitProvidersStep() {
     <View style={styles.container}>
       <View style={styles.heading}>
         <Text style={styles.note}>
-          Run the sign-in command in Terminal. Pimi uses that session.
+          Connect GitHub directly in Pimi (no gh CLI needed), or sign in to GitLab via Terminal.
         </Text>
         <ToolbarButton
           label="Recheck Git provider connections"
-          disabled={isFetching || !getStatus}
+          disabled={isFetching}
           onPress={recheck}
         >
           <ThemedRotateCw size={14} uniProps={foregroundMuted} />
         </ToolbarButton>
       </View>
       <View style={settingsStyles.card}>
-        <GitProviderRow provider="github" status={data?.github} checking={isFetching} />
+        <GitHubNativeRow
+          serverId={primaryServerId}
+          status={data?.github}
+          checking={isFetching}
+          onChanged={recheck}
+        />
         <GitProviderRow provider="gitlab" status={data?.gitlab} checking={isFetching} divider />
       </View>
       <Text style={styles.note}>You can continue setup and connect a provider later.</Text>
+    </View>
+  );
+}
+
+function GitHubNativeRow({
+  serverId,
+  status,
+  checking,
+  onChanged,
+}: {
+  serverId: string;
+  status?: PimiGitAuthStatus;
+  checking: boolean;
+  onChanged: () => void;
+}) {
+  const toast = useToast();
+  const router = useRouter();
+  const client = useHostRuntimeClient(serverId);
+  const [importing, setImporting] = useState(false);
+  const forge = getForgeDefinitionOrNeutral("github");
+  const connected = status === "connected";
+  const label = checking ? "Checking…" : GIT_STATUS_LABELS[status ?? "unverified"];
+
+  const handleImport = useCallback(async () => {
+    if (!client) return;
+    setImporting(true);
+    try {
+      const res = await client.importScmGitHubLocal();
+      if (res.importedCount > 0) {
+        toast.show(`Connected ${res.importedCount} GitHub account(s)`, { variant: "success" });
+        onChanged();
+      } else {
+        toast.error(res.error ?? "No local GitHub credentials found.");
+      }
+    } catch (error) {
+      toast.error(getErrorMessage(error));
+    } finally {
+      setImporting(false);
+    }
+  }, [client, onChanged, toast]);
+
+  const handleOpenSettings = useCallback(() => {
+    if (!serverId) return;
+    router.push(buildSettingsHostSectionRoute(serverId, "github"));
+  }, [router, serverId]);
+
+  return (
+    <View style={styles.provider}>
+      <View style={styles.providerHeader}>
+        <ForgeBrandIcon
+          iconKind={forge.iconKind}
+          size={20}
+          uniProps={getForgeBrandColorMapping(forge.iconKind) ?? foreground}
+        />
+        <Text style={styles.providerName}>{forge.displayName}</Text>
+        <View accessibilityLiveRegion="polite">
+          <StatusBadge label={label} leading={connected && !checking ? connectedIcon : undefined} />
+        </View>
+      </View>
+      {!connected ? (
+        <View style={styles.githubActions}>
+          {client ? (
+            <Button size="sm" variant="secondary" disabled={importing} onPress={handleImport}>
+              Import local credentials
+            </Button>
+          ) : null}
+          {serverId ? (
+            <Button size="sm" variant="primary" onPress={handleOpenSettings}>
+              Connect in Settings
+            </Button>
+          ) : null}
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -146,32 +241,45 @@ const styles = StyleSheet.create((theme) => ({
     justifyContent: "space-between",
   },
   note: {
-    flexShrink: 1,
+    flex: 1,
     color: theme.colors.foregroundMuted,
     fontSize: theme.fontSize.sm,
-    lineHeight: theme.fontSize.sm * 1.5,
   },
-  provider: { gap: theme.spacing[2], padding: theme.spacing[3] },
-  providerHeader: { alignItems: "center", flexDirection: "row", gap: theme.spacing[3] },
+  provider: {
+    padding: theme.spacing[3],
+    gap: theme.spacing[2],
+  },
+  providerHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[2],
+  },
   providerName: {
     flex: 1,
     color: theme.colors.foreground,
     fontSize: theme.fontSize.base,
     fontWeight: theme.fontWeight.medium,
   },
+  githubActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[2],
+    flexWrap: "wrap",
+  },
   command: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
     gap: theme.spacing[2],
-    borderRadius: theme.borderRadius.md,
     backgroundColor: theme.colors.surface2,
-    paddingHorizontal: theme.spacing[2],
+    borderRadius: theme.borderRadius.md,
+    paddingLeft: theme.spacing[2],
+    paddingRight: theme.spacing[1],
+    paddingVertical: theme.spacing[1],
   },
   commandText: {
-    flexShrink: 1,
-    color: theme.colors.foreground,
+    flex: 1,
     fontFamily: theme.fontFamily.mono,
-    fontSize: theme.fontSize.code,
+    fontSize: theme.fontSize.sm,
+    color: theme.colors.foreground,
   },
 }));

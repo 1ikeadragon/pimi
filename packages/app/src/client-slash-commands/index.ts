@@ -7,7 +7,8 @@ export type ClientSlashCommandKind =
   | "replace-agent-with-draft"
   | "open-browser"
   | "annotate-page"
-  | "open-goal";
+  | "open-goal"
+  | "open-btw";
 export type ClientSlashCommandExecution = "immediate" | "insert";
 
 export interface ClientSlashCommand {
@@ -19,7 +20,8 @@ export interface ClientSlashCommand {
     | "composer.clientCommands.freshDraft"
     | "composer.clientCommands.openBrowser"
     | "composer.clientCommands.annotatePage"
-    | "composer.clientCommands.openGoal";
+    | "composer.clientCommands.openGoal"
+    | "composer.clientCommands.openBtw";
   argumentHint: string;
   kind: ClientSlashCommandKind;
   execution: ClientSlashCommandExecution;
@@ -96,6 +98,19 @@ const CLIENT_SLASH_COMMANDS: readonly ClientSlashCommand[] = [
     execution: "immediate",
     acceptsArgs: true,
     availableInDrafts: true,
+    desktopOnly: false,
+    keepsAttachments: true,
+  },
+  {
+    name: "btw",
+    aliases: ["aside"],
+    description: "Ask a quick side question without interrupting the main chat",
+    descriptionKey: "composer.clientCommands.openBtw",
+    argumentHint: "[question]",
+    kind: "open-btw",
+    execution: "immediate",
+    acceptsArgs: true,
+    availableInDrafts: false,
     desktopOnly: false,
     keepsAttachments: true,
   },

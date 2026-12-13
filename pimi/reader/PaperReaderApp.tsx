@@ -13,6 +13,7 @@ import {
   type TocEntry,
 } from "./PdfCanvasViewer.js";
 import { IndentSheet, type ParsedPaper } from "./IndentSheet.js";
+import { AskDrawer, type PaperAskContext } from "./AskDrawer.js";
 import { NonPdfOriginal, NotesDrawer, ReaderTopbar, TocSidebar } from "./ReaderPanels.js";
 import {
   SelectionPopover,
@@ -79,6 +80,7 @@ export interface PaperReaderProps {
   onSaveHighlights: (highlights: PaperHighlight[]) => Promise<void> | void;
   onAskAgent: (prompt: string) => Promise<void> | void;
   onCopyReference: () => Promise<void> | void;
+  onOpenExternal?: (url: string) => void;
   onRemove: () => void;
   onClose: () => void;
 }
@@ -92,14 +94,18 @@ const EMPTY_TAGS: string[] = [];
 
 function buildTocEntries(pdfOutline: TocEntry[], parsedPaper: ParsedPaper): TocEntry[] {
   if (pdfOutline.length > 0) {
+    const explicitSections = parsedPaper.sections.filter((sec) => !sec.implicit);
     return pdfOutline.map((entry) => {
-      const matchSec = parsedPaper.sections.find(
-        (sec) =>
-          !sec.implicit &&
-          ((entry.pageNumber && sec.pageNumber === entry.pageNumber) ||
-            sec.heading.toLowerCase().includes(entry.title.toLowerCase().slice(0, 18))),
-      );
-      return { ...entry, sectionId: matchSec?.id };
+      const needle = entry.title.trim().toLowerCase().slice(0, 24);
+      const matchByHeading =
+        needle.length >= 3
+          ? explicitSections.find((sec) => sec.heading.toLowerCase().includes(needle))
+          : undefined;
+      const matchByPage =
+        !matchByHeading && entry.pageNumber
+          ? explicitSections.find((sec) => sec.pageNumber === entry.pageNumber)
+          : undefined;
+      return { ...entry, sectionId: (matchByHeading ?? matchByPage)?.id };
     });
   }
   return parsedPaper.sections
@@ -134,14 +140,19 @@ function resolveActiveTocId(
   return tocEntries[0]?.id ?? "";
 }
 
+function needsClientTextExtraction(paperLoading: boolean, paper: PaperContent | null): boolean {
+  return !paperLoading && (!paper?.text || paper.text.trim().length < 80);
+}
+
 function buildReaderViewFlags(
   mode: ReaderMode,
   isReadablePaper: boolean,
   supportsScannable: boolean,
   tocCount: number,
+  viewportWidth: number,
 ) {
-  const showTocToggle = isReadablePaper || tocCount > 1;
-  const showSplitTab = isReadablePaper && window.innerWidth >= 960;
+  const showTocToggle = isReadablePaper || tocCount > 0;
+  const showSplitTab = isReadablePaper && viewportWidth >= 900;
   const showOriginal = mode === "original" || mode === "split";
   const showIndent = supportsScannable && (mode === "scannable" || mode === "split");
   const showSplitHandle = mode === "split" && showOriginal && showIndent;
@@ -175,13 +186,23 @@ export function PaperReaderApp(props: PaperReaderProps) {
     onSaveHighlights,
     onAskAgent,
     onCopyReference,
+    onOpenExternal,
     onRemove,
     onClose,
   } = props;
 
+  const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const notePendingRef = useRef(false);
+  const hlPendingRef = useRef(false);
+  const lastHighlightsItemRef = useRef(item.id);
+  const lastItemIdRef = useRef(item.id);
+
   const [mode, setMode] = useState<ReaderMode>(initialMode);
   const [scanPrefs, setScanPrefs] = useState(initialScanPrefs);
   const [notesDrawerOpen, setNotesDrawerOpen] = useState(initialNotesDrawerOpen);
+  const [askDrawerOpen, setAskDrawerOpen] = useState(false);
+  const [askAttachment, setAskAttachment] = useState<PaperAskContext | null>(null);
   const [titleDraft, setTitleDraft] = useState(displayTitle);
   const [noteDraft, setNoteDraft] = useState(item.note ?? "");
   const [highlights, setHighlights] = useState<PaperHighlight[]>(item.highlights ?? []);
@@ -222,7 +243,7 @@ export function PaperReaderApp(props: PaperReaderProps) {
   const noteTimerRef = useRef<number | null>(null);
   const hlSaveTimerRef = useRef<number | null>(null);
 
-  const needsClientText = !paperLoading && (!paper?.text || paper.text.trim().length < 80);
+  const needsClientText = needsClientTextExtraction(paperLoading, paper);
   const pdfDocState = usePdfDocument(pdfUrl, {
     extractTextIfNeeded: needsClientText,
     onOutlineLoaded: setPdfOutline,
@@ -231,16 +252,48 @@ export function PaperReaderApp(props: PaperReaderProps) {
   });
 
   useEffect(() => {
+    const syncWidth = () => {
+      const next = rootRef.current?.clientWidth || window.innerWidth;
+      if (next > 0) setViewportWidth(next);
+    };
+    syncWidth();
+    window.addEventListener("resize", syncWidth);
+    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(syncWidth) : null;
+    if (ro && rootRef.current) ro.observe(rootRef.current);
+    return () => {
+      window.removeEventListener("resize", syncWidth);
+      ro?.disconnect();
+    };
+  }, []);
+
+  useEffect(() => {
     setTitleDraft(displayTitle);
   }, [displayTitle, item.id]);
 
   useEffect(() => {
-    setNoteDraft(item.note ?? "");
-    setNoteSaveState("");
+    const itemChanged = lastItemIdRef.current !== item.id;
+    if (itemChanged) {
+      lastItemIdRef.current = item.id;
+      notePendingRef.current = false;
+      setNoteDraft(item.note ?? "");
+      setNoteSaveState("");
+      return;
+    }
+    if (!notePendingRef.current && !noteTimerRef.current) {
+      setNoteDraft(item.note ?? "");
+    }
   }, [item.id, item.note]);
 
   useEffect(() => {
-    setHighlights(item.highlights ?? []);
+    if (lastHighlightsItemRef.current !== item.id) {
+      lastHighlightsItemRef.current = item.id;
+      hlPendingRef.current = false;
+      setHighlights(item.highlights ?? []);
+      return;
+    }
+    if (!hlPendingRef.current && !hlSaveTimerRef.current) {
+      setHighlights(item.highlights ?? []);
+    }
   }, [item.id, item.highlights]);
 
   useEffect(() => {
@@ -260,6 +313,7 @@ export function PaperReaderApp(props: PaperReaderProps) {
     setTocQuery("");
     setPdfMaximized(false);
     setActiveEditState(null);
+    setAskAttachment(null);
     preMaxLayoutRef.current = null;
     setTocOpen(window.innerWidth >= 1040 && isReadablePaper);
   }, [item.id, isReadablePaper]);
@@ -344,6 +398,9 @@ export function PaperReaderApp(props: PaperReaderProps) {
     }
   }, [mode, notesDrawerOpen, onModeChange, onToggleNotesDrawer, pdfMaximized, tocOpen]);
 
+  const handleCloseToc = useCallback(() => {
+    setTocOpen(false);
+  }, []);
   const handleToggleToc = useCallback(() => {
     setPdfMaximized(false);
     setTocOpen((v) => !v);
@@ -352,6 +409,7 @@ export function PaperReaderApp(props: PaperReaderProps) {
     setPdfMaximized(false);
     setNotesDrawerOpen((prev) => {
       const next = !prev;
+      if (next) setAskDrawerOpen(false);
       onToggleNotesDrawer(next);
       return next;
     });
@@ -491,13 +549,22 @@ export function PaperReaderApp(props: PaperReaderProps) {
   const handleNoteChange = useCallback(
     (e: React.ChangeEvent<HTMLTextAreaElement>) => {
       const val = e.target.value;
+      notePendingRef.current = true;
       setNoteDraft(val);
       setNoteSaveState("Saving…");
       if (noteTimerRef.current) window.clearTimeout(noteTimerRef.current);
       noteTimerRef.current = window.setTimeout(() => {
-        void Promise.resolve(onSaveNote(val))
-          .then(() => setNoteSaveState("Saved"))
-          .catch(() => setNoteSaveState(""));
+        noteTimerRef.current = null;
+        void (async () => {
+          try {
+            await onSaveNote(val);
+            if (!noteTimerRef.current) notePendingRef.current = false;
+            setNoteSaveState("Saved");
+          } catch {
+            notePendingRef.current = false;
+            setNoteSaveState("");
+          }
+        })();
       }, 450);
     },
     [onSaveNote],
@@ -517,17 +584,23 @@ export function PaperReaderApp(props: PaperReaderProps) {
 
   const persistHighlights = useCallback(
     (next: PaperHighlight[], debounced = false) => {
+      hlPendingRef.current = true;
       if (hlSaveTimerRef.current) {
         window.clearTimeout(hlSaveTimerRef.current);
         hlSaveTimerRef.current = null;
       }
+      const flush = () => {
+        void Promise.resolve(onSaveHighlights(next)).finally(() => {
+          if (!hlSaveTimerRef.current) hlPendingRef.current = false;
+        });
+      };
       if (!debounced) {
-        void onSaveHighlights(next);
+        flush();
         return;
       }
       hlSaveTimerRef.current = window.setTimeout(() => {
         hlSaveTimerRef.current = null;
-        void onSaveHighlights(next);
+        flush();
       }, 320);
     },
     [onSaveHighlights],
@@ -648,29 +721,78 @@ export function PaperReaderApp(props: PaperReaderProps) {
     setIndentJump({ page: hl.pageNumber, nonce });
   }, []);
 
+  const openAskSidebar = useCallback(
+    (context: PaperAskContext | null) => {
+      setPdfMaximized(false);
+      if (notesDrawerOpen) {
+        setNotesDrawerOpen(false);
+        onToggleNotesDrawer(false);
+      }
+      if (context) setAskAttachment(context);
+      setAskDrawerOpen(true);
+    },
+    [notesDrawerOpen, onToggleNotesDrawer],
+  );
+
   const handleAskWithQuote = useCallback(
     (quote: string, pageNumber?: number, attachedNote?: string) => {
-      void onAskAgent(formatAgentPrompt(quote, pageNumber, attachedNote));
+      openAskSidebar({ quote, pageNumber, note: attachedNote });
     },
-    [formatAgentPrompt, onAskAgent],
+    [openAskSidebar],
   );
 
   const handleAskHighlight = useCallback(
     (hl: PaperHighlight) => {
-      void onAskAgent(formatAgentPrompt(hl.quote, hl.pageNumber, hl.note));
+      openAskSidebar({ quote: hl.quote, pageNumber: hl.pageNumber, note: hl.note });
+    },
+    [openAskSidebar],
+  );
+
+  const handleAskPaper = useCallback(() => {
+    if (askDrawerOpen) {
+      setAskDrawerOpen(false);
+      return;
+    }
+    openAskSidebar(null);
+  }, [askDrawerOpen, openAskSidebar]);
+
+  const handleCloseAskDrawer = useCallback(() => setAskDrawerOpen(false), []);
+  const handleClearAskAttachment = useCallback(() => setAskAttachment(null), []);
+  const handleSaveAskAnswerToNotes = useCallback(
+    (markdown: string) => {
+      const next = noteDraft.trim() ? `${noteDraft.trimEnd()}\n\n${markdown}` : markdown;
+      notePendingRef.current = true;
+      setNoteDraft(next);
+      setNoteSaveState("Saving…");
+      void (async () => {
+        try {
+          await onSaveNote(next);
+          notePendingRef.current = false;
+          setNoteSaveState("Saved");
+        } catch {
+          notePendingRef.current = false;
+          setNoteSaveState("");
+        }
+      })();
+    },
+    [noteDraft, onSaveNote],
+  );
+  const handleHandOffAskToConsole = useCallback(
+    (prompt: string) => {
+      void onAskAgent(prompt || formatAgentPrompt());
     },
     [formatAgentPrompt, onAskAgent],
   );
 
-  const handleAskPaper = useCallback(() => {
-    void onAskAgent(formatAgentPrompt());
-  }, [formatAgentPrompt, onAskAgent]);
-
   const handleCopyClick = useCallback(() => {
     void (async () => {
-      await onCopyReference();
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
+      try {
+        await onCopyReference();
+        setCopied(true);
+        window.setTimeout(() => setCopied(false), 1600);
+      } catch {
+        // Clipboard error handled gracefully
+      }
     })();
   }, [onCopyReference]);
 
@@ -678,21 +800,38 @@ export function PaperReaderApp(props: PaperReaderProps) {
     e.preventDefault();
     const stage = splitStageRef.current;
     if (!stage) return;
+    const handleEl = e.currentTarget;
+    try {
+      handleEl.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore pointer capture errors
+    }
+    const prevUserSelect = document.body.style.userSelect;
+    document.body.style.userSelect = "none";
     const rect = stage.getBoundingClientRect();
     const onMove = (ev: PointerEvent) => {
       const next = (ev.clientX - rect.left) / Math.max(1, rect.width);
       setSplitRatio(Math.min(0.72, Math.max(0.28, next)));
     };
     const onUp = () => {
+      document.body.style.userSelect = prevUserSelect;
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
     };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
   }, []);
 
   const { showTocToggle, showSplitTab, showOriginal, showIndent, showSplitHandle } =
-    buildReaderViewFlags(mode, isReadablePaper, supportsScannable, tocEntries.length);
+    buildReaderViewFlags(
+      mode,
+      isReadablePaper,
+      supportsScannable,
+      tocEntries.length,
+      viewportWidth,
+    );
   const tags = item.tags ?? EMPTY_TAGS;
   const statusValue = item.readingStatus || "__none__";
   const hasNote = Boolean(noteDraft.trim());
@@ -700,6 +839,7 @@ export function PaperReaderApp(props: PaperReaderProps) {
   return (
     <MotionConfig reducedMotion="user">
       <motion.div
+        ref={rootRef}
         className="pr-root"
         initial={ROOT_INITIAL}
         animate={ROOT_ANIMATE}
@@ -726,6 +866,11 @@ export function PaperReaderApp(props: PaperReaderProps) {
           showSplitTab={showSplitTab}
           mode={mode}
           statusValue={statusValue}
+          paperTint={scanPrefs.paperTint}
+          fontScale={scanPrefs.fontScale}
+          focusMode={scanPrefs.focusMode}
+          foldClauses={scanPrefs.foldClauses}
+          askDrawerOpen={askDrawerOpen}
           notesDrawerOpen={notesDrawerOpen}
           hasNote={hasNote}
           highlightCount={highlights.length}
@@ -735,9 +880,14 @@ export function PaperReaderApp(props: PaperReaderProps) {
           onTitleKeyDown={handleTitleKeyDown}
           onModeSwitch={handleModeSwitch}
           onStatusChange={handleStatusChange}
+          onChangeTint={handleChangeTint}
+          onChangeScale={handleChangeScale}
+          onToggleFocus={handleToggleFocus}
+          onToggleFold={handleToggleFold}
           onToggleNotes={handleToggleNotes}
           onAskPaper={handleAskPaper}
           onCopy={handleCopyClick}
+          onOpenExternal={onOpenExternal}
           onRemove={onRemove}
           onClose={onClose}
         />
@@ -754,6 +904,7 @@ export function PaperReaderApp(props: PaperReaderProps) {
             paperLoading={paperLoading}
             onQueryChange={handleTocQueryChange}
             onSelect={handleJumpToc}
+            onClose={handleCloseToc}
           />
 
           <div ref={splitStageRef} className="pr-stage" data-reader-mode={mode}>
@@ -763,6 +914,7 @@ export function PaperReaderApp(props: PaperReaderProps) {
                   <PdfCanvasViewer
                     docState={pdfDocState}
                     focusMode={scanPrefs.focusMode}
+                    paperTint={scanPrefs.paperTint}
                     isMaximized={pdfMaximized}
                     highlights={highlights}
                     activeHighlightId={activeEdit?.highlight.id ?? null}
@@ -774,7 +926,12 @@ export function PaperReaderApp(props: PaperReaderProps) {
                     onActivePageChange={setActivePage}
                   />
                 ) : (
-                  <NonPdfOriginal item={item} displayTitle={displayTitle} arxivUrl={arxivUrl} />
+                  <NonPdfOriginal
+                    item={item}
+                    displayTitle={displayTitle}
+                    arxivUrl={arxivUrl}
+                    onOpenExternal={onOpenExternal}
+                  />
                 )}
               </div>
             )}
@@ -814,6 +971,20 @@ export function PaperReaderApp(props: PaperReaderProps) {
               </div>
             )}
           </div>
+
+          <AskDrawer
+            open={askDrawerOpen}
+            itemId={item.id}
+            displayTitle={displayTitle}
+            activePage={activePage}
+            attachment={askAttachment}
+            fallbackPaperText={effectivePaper?.text}
+            fallbackPages={effectivePaper?.pages}
+            onClearAttachment={handleClearAskAttachment}
+            onSaveToNotes={handleSaveAskAnswerToNotes}
+            onHandOffToConsole={handleHandOffAskToConsole}
+            onClose={handleCloseAskDrawer}
+          />
 
           <NotesDrawer
             open={notesDrawerOpen}

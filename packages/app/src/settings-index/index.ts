@@ -23,6 +23,7 @@ import {
   hostVoiceSettings,
   hostWorkspacesSettings,
 } from "@/screens/settings/host.settings";
+import { hostGitHubSettings } from "@/screens/settings/github-section";
 import { vaultSettings } from "@/screens/settings/vault/vault.settings";
 import { sidebarSettings } from "@/screens/settings/sidebar/sidebar.settings";
 import { terminalSettings } from "@/screens/settings/terminal/terminal.settings";
@@ -72,6 +73,7 @@ const SETTINGS_PAGES: readonly SettingsPage[] = [
   hostTerminalPageSettings,
   hostTrustSettings,
   hostProvidersSettings,
+  hostGitHubSettings,
   hostMetadataSettings,
   hostVoiceSettings,
   hostPluginsSettings,
