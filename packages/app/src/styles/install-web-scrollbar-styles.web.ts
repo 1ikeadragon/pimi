@@ -35,14 +35,14 @@ export function installWebScrollbarStyles(): () => void {
 }
 
 *::-webkit-scrollbar-thumb {
-  border: 2px solid transparent;
+  border: 1.5px solid transparent;
   border-radius: 999px;
   background: ${webScrollbarThumbColor("var(--colors-foreground-extra-muted)")};
   background-clip: content-box;
 }
 
 *::-webkit-scrollbar-thumb:hover {
-  background: ${webScrollbarThumbColor("var(--colors-foreground-muted)", 1)};
+  background: ${webScrollbarThumbColor("var(--colors-foreground-muted)", 0.55)};
   background-clip: content-box;
 }
 

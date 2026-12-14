@@ -119,7 +119,7 @@ function computeSelectedDiffStat(
   files: ParsedDiffFile[],
   isLoading: boolean,
 ): { additions: number; deletions: number } | null {
-  if (isLoading) {
+  if (isLoading || files.length === 0) {
     return null;
   }
   return files.reduce(
@@ -1280,7 +1280,7 @@ function ForgeSetupBanner({
 }) {
   const router = useRouter();
   const handleConnect = useCallback(() => {
-    router.push(buildSettingsHostSectionRoute(serverId, "github"));
+    router.push(buildSettingsHostSectionRoute(serverId, "scm"));
   }, [router, serverId]);
   return (
     <View style={styles.forgeSetupCallout} testID="forge-setup-callout">
@@ -2057,6 +2057,7 @@ const styles = StyleSheet.create((theme) => ({
     flexWrap: "wrap",
     gap: theme.spacing[2],
     marginHorizontal: theme.spacing[3],
+    marginTop: theme.spacing[2],
     marginBottom: theme.spacing[2],
     paddingHorizontal: theme.spacing[3],
     paddingVertical: theme.spacing[2],

@@ -2468,10 +2468,9 @@ const styles = StyleSheet.create((theme: Theme) => ({
     gap: theme.spacing[3],
     backgroundColor: theme.colors.surfaceRaised,
     borderWidth: theme.skin.border.frame,
-    borderColor: theme.colors.borderAccent,
+    borderColor: theme.colors.border,
     borderRadius: mapLayout(COMPOSER_CORNER_RADIUS, (radius) => skinRadius(theme, radius)),
-    // The one raised object on the page.
-    ...theme.shadow.md,
+    ...theme.shadow.sm,
     paddingTop: COMPOSER_PADDING_TOP,
     paddingBottom: COMPOSER_PADDING_BOTTOM,
     paddingHorizontal: COMPOSER_PADDING_HORIZONTAL,
@@ -2491,15 +2490,11 @@ const styles = StyleSheet.create((theme: Theme) => ({
     paddingHorizontal: 10,
     ...theme.shadow.sm,
   },
-  // The composer is focused whenever a chat is open, so focus is quiet: a firmer edge and a faint
-  // halo, composed with the theme's own lift so dark keeps its shadow. Green and pink stay on send.
+  // The composer is focused whenever a chat is open, so focus stays whisper-quiet:
+  // a subtle border step and soft lift without a permanent outer halo.
   inputWrapperFocused: {
-    borderColor: theme.colors.foregroundExtraMuted,
-    ...(isWeb
-      ? ({
-          boxShadow: `0 0 0 3px color-mix(in srgb, ${theme.colors.foreground} 6%, transparent), 0 ${theme.shadow.md.shadowOffset.height}px ${theme.shadow.md.shadowRadius}px ${theme.shadow.md.shadowColor}`,
-        } as object)
-      : {}),
+    borderColor: theme.colors.borderAccent,
+    ...theme.shadow.md,
   },
   // Dotted says "this surface is the same box, but there is nothing to type
   // into it" without swapping the border colour, which reads as an error state.
@@ -2623,7 +2618,7 @@ const styles = StyleSheet.create((theme: Theme) => ({
   sendButtonDisc: {
     width: TOOLBAR_DISC_SIZE,
     height: TOOLBAR_DISC_SIZE,
-    borderRadius: theme.borderRadius.lg,
+    borderRadius: skinRadius(theme, 8),
     backgroundColor: theme.colors.accent,
     alignItems: "center",
     justifyContent: "center",

@@ -220,7 +220,7 @@ const stylesheet = StyleSheet.create((theme) => ({
   workingSlotAboveSteps: {
     flexDirection: "row",
     alignItems: "center",
-    alignSelf: "flex-start",
+    alignSelf: "stretch",
     maxWidth: "100%",
     height: TURN_FOOTER_CONTENT_HEIGHT,
     marginBottom: theme.spacing[2],

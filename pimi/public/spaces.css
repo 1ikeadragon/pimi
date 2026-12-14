@@ -1474,27 +1474,21 @@ body:has(#spaces:not([hidden])) {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  padding: 28px clamp(24px, 3.8vw, 48px) 36px;
+  padding: 18px clamp(20px, 3.2vw, 40px) 32px;
   overflow-y: auto;
 }
-.spaces-lib-header {
-  margin-bottom: 18px;
-  max-width: 680px;
-}
+.spaces-lib-title,
 .spaces-lib-heading-block h2 {
-  margin: 0 0 6px;
+  margin: 0;
   font-family: var(--research-serif);
-  font-size: 2rem;
+  font-size: 1.35rem;
   font-weight: 500;
-  letter-spacing: -0.025em;
-  line-height: 1.15;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
   color: var(--research-ink);
 }
 .spaces-lib-desc {
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--research-muted);
+  display: none;
 }
 
 .spaces-lib-toolbar {
@@ -1502,19 +1496,26 @@ body:has(#spaces:not([hidden])) {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding-bottom: 14px;
-  margin-bottom: 18px;
+  padding-bottom: 12px;
+  margin-bottom: 16px;
   border-bottom: 1px solid var(--research-line);
 }
 .spaces-lib-toolbar-left {
   display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+.spaces-lib-controls {
+  display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
+  flex-shrink: 0;
 }
 .spaces-lib-count {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--research-ink);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--research-muted);
   font-variant-numeric: tabular-nums;
 }
 .spaces-lib-add-btn {
@@ -1576,49 +1577,34 @@ body:has(#spaces:not([hidden])) {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  min-height: 248px;
-  padding: 15px 16px 13px;
+  min-height: 224px;
+  padding: 14px 16px 12px;
   border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--surface);
+  border-radius: 10px;
+  background: var(--canvas);
   color: var(--text);
   cursor: pointer;
-  animation: spacesLibCardIn 220ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
   transition:
-    transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 160ms ease,
-    border-color 160ms ease;
+    box-shadow 140ms ease,
+    border-color 140ms ease,
+    background-color 140ms ease;
 }
 .spaces-lib-card:hover {
-  transform: translateY(-3px);
   border-color: var(--control-line);
+  background: var(--surface);
   box-shadow: var(--shadow);
 }
 
-/* Soft book-jacket washes mixed natively with the active Pimi theme */
-.spaces-card-tone-sage {
-  background: color-mix(in srgb, #5c9a5e 12%, var(--canvas));
-}
-.spaces-card-tone-sky {
-  background: color-mix(in srgb, #4e8ec9 12%, var(--canvas));
-}
-.spaces-card-tone-lavender {
-  background: color-mix(in srgb, #8a6bc9 12%, var(--canvas));
-}
-.spaces-card-tone-sand {
-  background: color-mix(in srgb, #c28e42 12%, var(--canvas));
-}
-.spaces-card-tone-rose {
-  background: color-mix(in srgb, #c4687a 12%, var(--canvas));
-}
-.spaces-card-tone-mist {
-  background: color-mix(in srgb, #4a9a92 12%, var(--canvas));
-}
-.spaces-card-tone-olive {
-  background: color-mix(in srgb, #8c9646 12%, var(--canvas));
-}
+/* Keep card surfaces calm and neutral; subtle left/top tone markers live on badges/dots instead */
+.spaces-card-tone-sage,
+.spaces-card-tone-sky,
+.spaces-card-tone-lavender,
+.spaces-card-tone-sand,
+.spaces-card-tone-rose,
+.spaces-card-tone-mist,
+.spaces-card-tone-olive,
 .spaces-card-tone-blush {
-  background: color-mix(in srgb, #b87358 12%, var(--canvas));
+  background: var(--canvas);
 }
 
 .spaces-lib-card-top {
@@ -1634,12 +1620,10 @@ body:has(#spaces:not([hidden])) {
   min-width: 0;
 }
 .spaces-lib-year-badge {
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: light-dark(rgb(255 255 255 / 0.55), rgb(255 255 255 / 0.08));
-  color: var(--research-ink);
-  font-size: 10.5px;
+  color: var(--research-muted);
+  font-size: 11px;
   font-weight: 500;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 .spaces-lib-cat-label {
@@ -1663,6 +1647,17 @@ body:has(#spaces:not([hidden])) {
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
+  transition:
+    opacity 120ms ease,
+    background-color 120ms ease,
+    color 120ms ease;
+}
+.spaces-lib-status-btn[data-status=""] {
+  opacity: 0;
+}
+.spaces-lib-card:hover .spaces-lib-status-btn[data-status=""],
+.spaces-lib-card:focus-within .spaces-lib-status-btn[data-status=""] {
+  opacity: 1;
 }
 .spaces-lib-status-btn:hover {
   background: light-dark(rgb(0 0 0 / 0.06), rgb(255 255 255 / 0.08));

@@ -279,7 +279,7 @@ const HOST_SECTION_ICONS: Record<HostSectionSlug, SettingsIcon> = {
   agents: Bot,
   voice: Mic,
   projects: FolderGit2,
-  github: GitBranch,
+  scm: GitBranch,
   terminals: SquareTerminal,
   plugins: Blocks,
   vault: KeyRound,
@@ -299,7 +299,7 @@ function renderHostSettingsContent(
   switch (view.section) {
     case "projects":
       return <ProjectsScreen serverId={view.serverId} />;
-    case "github":
+    case "scm":
       return <HostGitHubPage serverId={view.serverId} />;
     case "agents":
       return <HostAgentsPage serverId={view.serverId} />;
@@ -822,13 +822,15 @@ function DesktopAppUpdateRow() {
         >
           {isChecking ? t("settings.about.updates.checking") : t("settings.about.updates.check")}
         </Button>
-        <Button
-          variant="primary"
-          onPress={handleInstallUpdate}
-          disabled={isChecking || isInstalling || !isUpdateReady}
-        >
-          {installLabel}
-        </Button>
+        {isUpdateReady || isInstalling ? (
+          <Button
+            variant="primary"
+            onPress={handleInstallUpdate}
+            disabled={isChecking || isInstalling}
+          >
+            {installLabel}
+          </Button>
+        ) : null}
       </View>
     </SettingAnchor>
   );
@@ -1175,7 +1177,7 @@ function SettingsSidebar({
 
   const sidebarBody = (
     <>
-      <SettingsSearchField onChangeText={search.setQuery} />
+      <SettingsSearchField value={search.query} onChangeText={search.setQuery} />
       {search.query.trim() ? (
         <SettingsSearchResults rows={search.rows} query={search.query} />
       ) : (
@@ -1597,10 +1599,8 @@ const sidebarStyles = StyleSheet.create((theme) => ({
     gap: { xs: theme.spacing[1], md: theme.spacing[0.5] },
   },
   groupLabel: {
-    fontSize: theme.fontSize.sm - 1,
+    fontSize: theme.fontSize.sm,
     fontWeight: theme.fontWeight.medium,
-    letterSpacing: 0.5,
-    textTransform: "uppercase",
     color: theme.colors.foregroundExtraMuted,
     paddingHorizontal: { xs: theme.spacing[4], md: theme.spacing[2] },
     paddingVertical: theme.spacing[1],
@@ -1621,10 +1621,10 @@ const sidebarStyles = StyleSheet.create((theme) => ({
     backgroundColor: { xs: theme.colors.surface1, md: "transparent" },
   },
   itemHovered: {
-    backgroundColor: theme.colors.surface2,
+    backgroundColor: theme.colors.surfaceSidebarHover,
   },
   itemSelected: {
-    backgroundColor: theme.colors.surface3,
+    backgroundColor: theme.colors.surfaceSidebarSelected,
   },
   // The workspace rows' pressed fill.
   itemPressed: {
@@ -1643,7 +1643,7 @@ const sidebarStyles = StyleSheet.create((theme) => ({
     minHeight: { xs: 52, md: density.tightRowHeight.md },
     paddingVertical: theme.spacing[1],
     paddingHorizontal: { xs: theme.spacing[4], md: theme.spacing[2] },
-    borderRadius: { xs: 0, md: theme.borderRadius.lg },
+    borderRadius: { xs: 0, md: theme.borderRadius.md + 1 },
     backgroundColor: { xs: theme.colors.surface1, md: "transparent" },
   },
   pickerTriggerHovered: {

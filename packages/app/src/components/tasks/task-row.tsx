@@ -123,8 +123,10 @@ const styles = StyleSheet.create((theme) => ({
   row: {
     gap: theme.spacing[3],
     position: "relative",
-    minHeight: 32,
-    paddingVertical: 0,
+    minHeight: 38,
+    paddingVertical: theme.spacing[1.5],
+    paddingHorizontal: theme.spacing[2],
+    borderRadius: theme.borderRadius.md,
   },
   rowHovered: { backgroundColor: theme.colors.surface2 },
   rowPressed: { backgroundColor: theme.colors.surface3 },
@@ -145,7 +147,6 @@ const styles = StyleSheet.create((theme) => ({
   leading: {
     width: 18,
     height: 20,
-    marginTop: 3,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -173,7 +174,7 @@ const styles = StyleSheet.create((theme) => ({
     flexDirection: "row",
     alignItems: "center",
     flexShrink: 0,
-    gap: theme.spacing[3],
+    gap: theme.spacing[2],
   },
   metaText: { color: theme.colors.foregroundMuted, fontSize: theme.fontSize.sm },
   trailing: {

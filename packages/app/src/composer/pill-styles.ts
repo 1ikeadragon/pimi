@@ -43,12 +43,13 @@ export const composerPillStyles = StyleSheet.create((theme) => ({
   },
   label: {
     fontSize: theme.fontSize.sm,
-    fontWeight: "500",
-    color: theme.colors.foreground,
+    fontWeight: "400",
+    color: theme.colors.foregroundMuted,
     fontVariant: ["tabular-nums"],
     flexShrink: 0,
   },
   labelActive: {
+    fontWeight: "500",
     color: theme.colors.foreground,
   },
 }));

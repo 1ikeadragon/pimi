@@ -103,7 +103,7 @@ export function ReviewScreen({
 
   return (
     <View style={styles.screen} dataSet={PIMI_BACKGROUND} testID="pimi-review">
-      <MenuHeader title={t("reviewScreen.title")} />
+      <MenuHeader title={t("reviewScreen.title")} inPimiTitlebar />
       {source ? null : (
         <ReviewHomeBar
           serverId={serverId}

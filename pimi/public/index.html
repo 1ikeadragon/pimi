@@ -239,12 +239,12 @@
           <aside class="memory-browser" aria-label="Memory scopes and notes">
             <div class="memory-scope">
               <label class="memory-scope-field">
-                Memory scope
+                Scope
                 <select id="memory-scope">
-                  <option value="">Across projects</option>
+                  <option value="">All projects</option>
                 </select>
               </label>
-              <p id="memory-scope-caption" class="subtitle">Shared across projects on this host.</p>
+              <p id="memory-scope-caption" class="subtitle" hidden></p>
             </div>
             <div class="memory-list-heading">
               <h2>Notes</h2>
@@ -333,7 +333,7 @@
             </div>
             <div class="spaces-lib-section spaces-lib-tags-section">
               <div class="spaces-lib-label-row">
-                <span class="spaces-lib-label">My library</span>
+                <span class="spaces-lib-label">Categories</span>
                 <button
                   id="spaces-lib-autotag-all"
                   class="spaces-lib-mini-btn"
@@ -353,29 +353,23 @@
             </div>
           </aside>
           <div class="spaces-lib-main">
-            <header class="spaces-lib-header">
-              <div class="spaces-lib-heading-block">
-                <h2 id="spaces-lib-title">My Library</h2>
-                <p id="spaces-lib-desc" class="spaces-lib-desc">
-                  Papers, PDFs, web articles, and reading notes organized in one quiet space.
-                </p>
-              </div>
-            </header>
-            <div class="spaces-lib-toolbar">
+            <header class="spaces-lib-toolbar spaces-lib-header-bar">
               <div class="spaces-lib-toolbar-left">
+                <h2 id="spaces-lib-title" class="spaces-lib-title">Library</h2>
                 <span id="spaces-lib-count" class="spaces-lib-count"></span>
+                <p id="spaces-lib-desc" class="spaces-lib-desc" hidden></p>
+              </div>
+              <div class="spaces-lib-controls">
                 <button id="spaces-lib-add-pdf" class="spaces-lib-add-btn" type="button">
                   + Add PDF
                 </button>
-              </div>
-              <div class="spaces-lib-controls">
                 <select id="spaces-lib-sort" class="spaces-lib-select" aria-label="Sort library">
                   <option value="recent">Recently accessed</option>
                   <option value="title">Title A–Z</option>
                   <option value="status">Reading status</option>
                 </select>
               </div>
-            </div>
+            </header>
             <div id="spaces-lib-grid" class="spaces-lib-grid"></div>
             <div id="spaces-lib-empty" class="spaces-lib-empty" hidden>
               <svg class="glyph" aria-hidden="true"><use href="#glyph-pdf" /></svg>

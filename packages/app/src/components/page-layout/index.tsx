@@ -80,7 +80,7 @@ const styles = StyleSheet.create((theme) => ({
   },
   content: {
     padding: theme.spacing[4],
-    paddingTop: theme.spacing[6],
+    paddingTop: theme.spacing[4],
     width: "100%",
     maxWidth: 720,
     alignSelf: "center",
@@ -90,13 +90,14 @@ const styles = StyleSheet.create((theme) => ({
     alignItems: "center",
     justifyContent: "space-between",
     gap: theme.spacing[4],
-    marginBottom: theme.spacing[6],
+    marginBottom: theme.spacing[4],
   },
   title: {
     // Line up with the section titles, which sit inset from their cards.
     marginLeft: theme.spacing[1],
-    fontSize: theme.fontSize["4xl"],
-    fontWeight: theme.fontWeight.medium,
+    fontSize: theme.fontSize["2xl"],
+    fontWeight: theme.fontWeight.semibold,
+    letterSpacing: -0.3,
     color: theme.colors.foreground,
   },
 }));

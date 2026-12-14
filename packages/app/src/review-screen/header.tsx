@@ -688,26 +688,18 @@ function HeaderMeta({ head, overview }: { head: Head; overview: ChangeRequestOve
       </View>
     );
   }
+  const summaryParts = [
+    head.author,
+    branches ? `${shortBranch(head.headRefName ?? "")} → ${head.baseRefName ?? ""}` : null,
+    commits !== undefined ? `${commits} ${commits === 1 ? "commit" : "commits"}` : null,
+  ].filter(Boolean);
   return (
     <View style={styles.metaRow}>
       <StateChip state={head.state} isDraft={head.isDraft} />
       <View style={styles.sentence}>
-        {head.author ? (
-          <Text style={styles.authorSentence} numberOfLines={1}>
-            {commits !== undefined
-              ? t("reviewScreen.wantsToMerge", { author: head.author, count: commits })
-              : t("reviewScreen.openedBy", { author: head.author })}
-          </Text>
-        ) : null}
-        {branches ? (
-          <>
-            <StatusBadge variant="muted" size="xs" label={head.baseRefName ?? ""} />
-            <Text style={styles.metaText}>{t("reviewScreen.from")}</Text>
-            <View style={styles.branchBadge}>
-              <StatusBadge variant="muted" size="xs" label={shortBranch(head.headRefName ?? "")} />
-            </View>
-          </>
-        ) : null}
+        <Text style={styles.sentenceText} numberOfLines={1}>
+          {summaryParts.join(" · ")}
+        </Text>
         {conflicts}
       </View>
       {diffstat}

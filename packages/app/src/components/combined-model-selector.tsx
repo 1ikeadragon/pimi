@@ -296,7 +296,7 @@ const styles = StyleSheet.create((theme) => ({
     minWidth: 0,
     flexShrink: 1,
     color: theme.colors.foregroundMuted,
-    fontSize: theme.fontSize.base,
+    fontSize: theme.fontSize.base - 1,
     fontWeight: theme.fontWeight.normal,
   },
   // A custom trigger, such as a form field, owns its own box: none of the toolbar slot applies.

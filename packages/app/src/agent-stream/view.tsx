@@ -405,7 +405,7 @@ function ScrollToBottomButton({
           accessibilityLabel={t("agentStream.scrollToBottom")}
           testID="scroll-to-bottom-button"
         >
-          <ChevronDown size={isIdeChat ? 16 : 24} color={stylesheet.scrollToBottomIcon.color} />
+          <ChevronDown size={16} color={stylesheet.scrollToBottomIcon.color} />
         </Pressable>
       </Animated.View>
     </View>
@@ -2268,8 +2268,8 @@ const stylesheet = StyleSheet.create((theme) => ({
     fontSize: theme.fontSize.base,
   },
   emptyStateText: {
-    color: theme.colors.foregroundMuted,
-    fontSize: theme.fontSize.base,
+    color: theme.colors.foregroundExtraMuted,
+    fontSize: theme.fontSize.sm,
     textAlign: "center",
   },
   scrollToBottomContainer: {
@@ -2279,19 +2279,19 @@ const stylesheet = StyleSheet.create((theme) => ({
     alignItems: "center",
   },
   scrollToBottomButton: {
-    width: 48,
-    height: 48,
+    width: 32,
+    height: 32,
     borderRadius: theme.borderRadius.full,
-    backgroundColor: theme.colors.surface2,
+    backgroundColor: theme.colors.surfaceRaised,
+    borderWidth: theme.borderWidth[1],
+    borderColor: theme.colors.border,
     alignItems: "center",
     justifyContent: "center",
     ...theme.shadow.sm,
   },
   scrollToBottomButtonIde: {
-    width: 32,
-    height: 32,
-    borderWidth: theme.borderWidth[1],
-    borderColor: theme.colors.border,
+    width: 30,
+    height: 30,
   },
   scrollToBottomIcon: {
     color: theme.colors.foreground,

@@ -1022,7 +1022,7 @@ export class GitHubCliMissingError extends ForgeCliMissingError {
 
 export class GitHubAuthenticationError extends ForgeAuthenticationError {
   constructor(params: { stderr: string }) {
-    super("GitHub authentication failed. Connect GitHub in Settings → GitHub.", params);
+    super("GitHub authentication failed. Connect GitHub in Settings → Source Control.", params);
     this.name = "GitHubAuthenticationError";
   }
 }
@@ -4362,8 +4362,8 @@ function toChangeRequestReadError(error: unknown, forgeHost: string): ChangeRequ
     return new ChangeRequestReadError(
       "unauthenticated",
       forgeHost === "github.com"
-        ? "No GitHub account connected. Connect GitHub in Settings → GitHub."
-        : `No GitHub account connected for ${forgeHost}. Connect it in Settings → GitHub.`,
+        ? "No GitHub account connected. Connect GitHub in Settings → Source Control."
+        : `No GitHub account connected for ${forgeHost}. Connect it in Settings → Source Control.`,
     );
   }
   const stderr = error instanceof GitHubCommandError ? error.stderr : "";
@@ -4382,13 +4382,13 @@ function toChangeRequestReadError(error: unknown, forgeHost: string): ChangeRequ
   if (/HTTP 403|HTTP 429|rate limit|Resource not accessible|insufficient.*scope/i.test(stderr)) {
     return new ChangeRequestReadError(
       "forbidden",
-      "GitHub denied this request or its rate limit was reached. Check token scopes (repo, read:org) in Settings → GitHub.",
+      "GitHub denied this request or its rate limit was reached. Check your GitHub account in Settings → Source Control.",
     );
   }
   if (/HTTP 422/i.test(stderr)) {
     return new ChangeRequestReadError(
       "forbidden",
-      "GitHub rejected the pull-request search query. Ensure your token has repo and read:org access in Settings → GitHub.",
+      "GitHub rejected the pull-request search query. Check your GitHub account permissions in Settings → Source Control.",
     );
   }
   if (/exceeded the output limit|timed out/i.test(stderr + String(error))) {

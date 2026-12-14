@@ -46,6 +46,23 @@ interface SidebarHeaderRowProps {
   statusTone?: SidebarRowStatusTone;
 }
 
+function getHeaderRowStyle(isActive: boolean, isHovered: boolean, isPressed: boolean) {
+  return [
+    styles.row,
+    isActive && styles.rowSelected,
+    isHovered && !isActive && styles.rowHighlighted,
+    isPressed && styles.rowPressed,
+  ];
+}
+
+function getHeaderLabelStyle(isActive: boolean, isHovered: boolean) {
+  return [
+    styles.label,
+    isActive && styles.labelSelected,
+    isHovered && !isActive && styles.labelHovered,
+  ];
+}
+
 export function SidebarHeaderRow({
   icon,
   label,
@@ -84,7 +101,7 @@ export function SidebarHeaderRow({
       style={indent ? [getContainerStyle(variant), styles.indent] : getContainerStyle(variant)}
     >
       <View
-        style={[styles.row, isHighlighted && styles.rowHighlighted, isPressed && styles.rowPressed]}
+        style={getHeaderRowStyle(isActive, isHovered, isPressed)}
         onPointerEnter={handlePointerEnter}
         onPointerLeave={handlePointerLeave}
       >
@@ -120,7 +137,7 @@ export function SidebarHeaderRow({
                 highlighted={isHighlighted}
               />
             ))}
-          <Text style={styles.label}>{label}</Text>
+          <Text style={getHeaderLabelStyle(isActive, isHovered)}>{label}</Text>
         </Pressable>
         {right === null ? null : (
           <Pressable
@@ -222,6 +239,9 @@ const styles = StyleSheet.create((theme) => ({
   rowHighlighted: {
     backgroundColor: theme.colors.surfaceSidebarHover,
   },
+  rowSelected: {
+    backgroundColor: theme.colors.surfaceSidebarSelected,
+  },
   // The workspace rows' pressed fill.
   rowPressed: {
     backgroundColor: theme.colors.surface2,
@@ -243,9 +263,16 @@ const styles = StyleSheet.create((theme) => ({
   iconSpacerCompact: { width: densityIconBox("sm"), height: densityIconBox("sm") },
   label: {
     flexShrink: 1,
-    fontSize: theme.fontSize.base,
+    fontSize: theme.fontSize.base - 1,
     fontWeight: theme.fontWeight.normal,
+    color: theme.colors.foregroundMuted,
+  },
+  labelHovered: {
     color: theme.colors.foreground,
+  },
+  labelSelected: {
+    color: theme.colors.foreground,
+    fontWeight: theme.fontWeight.medium,
   },
   trailing: {
     flexDirection: "row",

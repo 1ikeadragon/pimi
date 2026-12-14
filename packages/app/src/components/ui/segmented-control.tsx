@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/control-geometry";
 import { useContainedControlSize } from "@/components/ui/control-size";
 import { isNative } from "@/constants/platform";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { motionDuration, motionEasing } from "@/styles/motion";
 import type { Theme } from "@/styles/theme";
 
@@ -198,13 +199,14 @@ function SegmentItem<T extends string>({
       styles.segment,
       segmentSizeStyle,
       hasTrack && styles.trackSegment,
+      hasTrack && hideLabels && styles.trackSegmentIconOnly,
       isSelected && !hasTrack && styles.segmentSelected,
       Boolean(hovered) && !isSelected && styles.segmentHover,
       pressed && !isSelected && styles.segmentPressed,
       hasTrack && focused && styles.trackFocused,
       option.disabled && styles.segmentDisabled,
     ],
-    [hasTrack, isSelected, option.disabled, segmentSizeStyle],
+    [hasTrack, hideLabels, isSelected, option.disabled, segmentSizeStyle],
   );
   const handleLayout = useCallback(
     (event: LayoutChangeEvent) => {
@@ -217,7 +219,7 @@ function SegmentItem<T extends string>({
     () => ({ selected: isSelected, disabled: option.disabled }),
     [isSelected, option.disabled],
   );
-  return (
+  const button = (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={option.accessibilityLabel ?? option.label}
@@ -243,6 +245,17 @@ function SegmentItem<T extends string>({
         </Text>
       )}
     </Pressable>
+  );
+
+  if (!hideLabels) return button;
+
+  return (
+    <Tooltip delayDuration={250} enabledOnDesktop enabledOnMobile={false}>
+      <TooltipTrigger asChild>{button}</TooltipTrigger>
+      <TooltipContent side="bottom" align="center" offset={6}>
+        <Text style={styles.tooltipText}>{option.accessibilityLabel ?? option.label}</Text>
+      </TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -278,7 +291,6 @@ const styles = StyleSheet.create((theme) => {
       backgroundColor: theme.colors.surfaceRaised,
       borderWidth: theme.borderWidth[1],
       borderColor: theme.colors.border,
-      ...theme.shadow.sm,
       // Android draws an elevated view over its later siblings, which would cover the labels.
       elevation: 0,
     },
@@ -302,6 +314,14 @@ const styles = StyleSheet.create((theme) => {
       borderRadius: skinRadius(theme, 5),
       borderWidth: theme.borderWidth[1],
       borderColor: "transparent",
+    },
+    trackSegmentIconOnly: {
+      minWidth: 28,
+      paddingHorizontal: 6,
+    },
+    tooltipText: {
+      fontSize: theme.fontSize.sm,
+      color: theme.colors.foreground,
     },
     trackFocused: { borderColor: theme.colors.borderAccent },
     segmentSelected: {

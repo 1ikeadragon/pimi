@@ -106,12 +106,7 @@ function Floater({
       <BtwToggleButton serverId={serverId} agentId={agentId} />
       {hasReview ? <ReviewButton workspaceKey={workspaceKey} shown={reviewShown} /> : null}
       {hasActionItems ? (
-        <ActionItemsNote
-          serverId={serverId}
-          agentId={agentId}
-          workspaceKey={workspaceKey}
-          iconOnly={ide}
-        />
+        <ActionItemsNote serverId={serverId} agentId={agentId} workspaceKey={workspaceKey} />
       ) : null}
     </View>
   );
@@ -193,24 +188,14 @@ function headerStyle(state: PressableStateCallbackType & { hovered?: boolean }) 
   return [styles.header, (state.hovered || state.pressed) && styles.headerHover];
 }
 
-function compactHeaderStyle(state: PressableStateCallbackType & { hovered?: boolean }) {
-  return [
-    styles.header,
-    styles.headerCompact,
-    (state.hovered || state.pressed) && styles.headerHover,
-  ];
-}
-
 function ActionItemsNote({
   serverId,
   agentId,
   workspaceKey,
-  iconOnly,
 }: {
   serverId: string;
   agentId: string;
   workspaceKey: string;
-  iconOnly: boolean;
 }) {
   const { t } = useTranslation();
   const noteRef = useRef<View>(null);
@@ -261,37 +246,63 @@ function ActionItemsNote({
     };
   }, [close, open]);
   const openCount = (items ?? NO_ITEMS).filter((item) => !item.done).length;
-  const compact = iconOnly && !open;
+  const label = t("actionItems.label");
+  const tooltipLabel = openCount > 0 ? `${label} (${openCount})` : label;
+
+  if (!open) {
+    return (
+      <View
+        ref={noteRef}
+        style={[styles.round, updated && styles.roundActive]}
+        testID="action-items-note"
+      >
+        <HeaderToggleButton
+          size="small"
+          active={false}
+          onPress={toggle}
+          tooltipLabel={tooltipLabel}
+          tooltipSide="bottom"
+          accessibilityRole="button"
+          accessibilityLabel={tooltipLabel}
+          accessibilityState={COLLAPSED}
+          testID="composer-action-items-button"
+        >
+          <View style={styles.iconWithDot}>
+            <ThemedActionItemsIcon
+              size={ICON_SIZE.sm}
+              uniProps={updated ? accentMapping : mutedIconColorMapping}
+            />
+            {updated ? <View style={styles.cornerDot} testID="action-items-note-updated" /> : null}
+          </View>
+        </HeaderToggleButton>
+      </View>
+    );
+  }
+
   return (
     <View
       ref={noteRef}
-      style={[styles.note, open && styles.noteOpen, updated && styles.noteUpdated]}
+      style={[styles.note, styles.noteOpen, updated && styles.noteUpdated]}
       testID="action-items-note"
     >
       <PressHighlight
         onPress={toggle}
-        style={compact ? compactHeaderStyle : headerStyle}
+        style={headerStyle}
         accessibilityRole="button"
-        accessibilityLabel={t("actionItems.label")}
-        accessibilityState={open ? EXPANDED : COLLAPSED}
+        accessibilityLabel={label}
+        accessibilityState={EXPANDED}
         testID="composer-action-items-button"
       >
         <ThemedActionItemsIcon
           size={ICON_SIZE.sm}
           uniProps={updated ? accentMapping : mutedIconColorMapping}
         />
-        {compact ? null : (
-          <Text style={[styles.label, (open || openCount > 0) && styles.labelStrong]}>
-            {t("actionItems.label")}
-          </Text>
-        )}
-        {updated ? <View style={styles.dot} testID="action-items-note-updated" /> : null}
+        <Text style={[styles.label, styles.labelStrong]}>{label}</Text>
+        {openCount > 0 ? <Text style={styles.count}>{openCount}</Text> : null}
       </PressHighlight>
-      {open ? (
-        <Enter kind="card" animate style={styles.body}>
-          <ActionItemsContent serverId={serverId} agentId={agentId} model={model} />
-        </Enter>
-      ) : null}
+      <Enter kind="card" animate style={styles.body}>
+        <ActionItemsContent serverId={serverId} agentId={agentId} model={model} />
+      </Enter>
     </View>
   );
 }
@@ -340,17 +351,30 @@ const styles = StyleSheet.create((theme) => ({
     flexDirection: "row",
     alignItems: "center",
     gap: theme.spacing[1.5],
-    height: 30,
+    height: 34,
     paddingHorizontal: theme.spacing[3],
   },
-  headerCompact: { width: 30, paddingHorizontal: 0, justifyContent: "center" },
   headerHover: { backgroundColor: theme.colors.surface2 },
   label: {
     color: theme.colors.foregroundMuted,
     fontSize: theme.fontSize.sm,
   },
   labelStrong: { color: theme.colors.foreground, fontWeight: theme.fontWeight.medium },
-  dot: {
+  count: {
+    marginLeft: "auto",
+    fontSize: 11,
+    color: theme.colors.foregroundExtraMuted,
+    fontVariant: ["tabular-nums"],
+  },
+  iconWithDot: {
+    position: "relative",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  cornerDot: {
+    position: "absolute",
+    top: -2,
+    right: -2,
     width: 6,
     height: 6,
     borderRadius: 3,

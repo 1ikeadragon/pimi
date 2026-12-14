@@ -1727,52 +1727,32 @@ body:has(.voice-command-dock:not([hidden])) #memory {
 
 #memory-notes {
   position: relative;
-}
-
-#memory-notes:not(:empty)::before {
-  position: absolute;
-  z-index: 1;
-  inset: 22px auto 22px 9px;
-  width: 1px;
-  background: var(--control-line);
-  content: "";
-  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .memory-note {
   position: relative;
   display: grid;
   width: 100%;
-  min-height: 44px;
+  min-height: 36px;
   align-content: center;
   gap: 1px;
-  padding: 5px 8px 5px 22px;
+  padding: 6px 10px;
   border: 0;
   border-radius: var(--control-radius);
   background: transparent;
   text-align: start;
 }
 
-.memory-note::before {
-  position: absolute;
-  z-index: 2;
-  top: 19px;
-  left: 6px;
-  width: 7px;
-  height: 7px;
-  border: 1px solid var(--muted);
-  border-radius: 50%;
-  background: var(--surface);
-  content: "";
-}
-
 .memory-note strong {
   overflow-wrap: anywhere;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .memory-note .subtitle {
-  font-size: 0.85rem;
+  font-size: 0.82rem;
 }
 
 .memory-note:hover {
@@ -1781,11 +1761,6 @@ body:has(.voice-command-dock:not([hidden])) #memory {
 
 .memory-note[aria-pressed="true"] {
   background: var(--selected);
-}
-
-.memory-note[aria-pressed="true"]::before {
-  border-color: var(--focus);
-  background: var(--focus);
 }
 
 .memory-placeholder {

@@ -149,31 +149,91 @@ async function readPlaintextGhHostsYmlTokens(homeDir = homedir()): Promise<Map<s
   return tokensByHost;
 }
 
-async function readGhHostsYmlHostnames(homeDir = homedir()): Promise<string[]> {
-  const hosts = new Set<string>([DEFAULT_GITHUB_HOST]);
-  const configDir = process.env.GH_CONFIG_DIR?.trim() || join(homeDir, ".config", "gh");
-  let raw: string;
-  try {
-    raw = await readFile(join(configDir, "hosts.yml"), "utf8");
-  } catch {
-    return [...hosts];
+interface GhHostsYmlEntry {
+  host: string;
+  activeUser: string | null;
+  users: string[];
+}
+
+function addUniqueUser(list: string[], raw: string): void {
+  const user = raw.trim().replace(/^["']|["']$/g, "");
+  if (user && !list.includes(user)) list.push(user);
+}
+
+function orderActiveUserFirst(entry: GhHostsYmlEntry): GhHostsYmlEntry {
+  if (entry.activeUser && entry.users.includes(entry.activeUser)) {
+    return {
+      ...entry,
+      users: [entry.activeUser, ...entry.users.filter((u) => u !== entry.activeUser)],
+    };
   }
+  return entry;
+}
+
+function parseGhHostsYmlEntries(raw: string): GhHostsYmlEntry[] {
+  const byHost = new Map<string, GhHostsYmlEntry>([
+    [DEFAULT_GITHUB_HOST, { host: DEFAULT_GITHUB_HOST, activeUser: null, users: [] }],
+  ]);
+  let currentEntry: GhHostsYmlEntry | null = null;
+  let usersIndent: number | null = null;
+
   for (const line of raw.split(/\r?\n/)) {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith("#")) continue;
-    if (!/^\s/.test(line) && /^[^:\s][^:]*:\s*$/.test(trimmed)) {
-      hosts.add(normalizeGitHubHost(trimmed.slice(0, -1).replace(/^["']|["']$/g, "")));
+    const indent = line.length - line.trimStart().length;
+
+    if (indent === 0 && /^[^:\s][^:]*:\s*$/.test(trimmed)) {
+      const normalized = normalizeGitHubHost(trimmed.slice(0, -1).replace(/^["']|["']$/g, ""));
+      currentEntry = byHost.get(normalized) ?? { host: normalized, activeUser: null, users: [] };
+      byHost.set(normalized, currentEntry);
+      usersIndent = null;
+      continue;
+    }
+    if (!currentEntry) continue;
+    if (usersIndent !== null && indent <= usersIndent) usersIndent = null;
+    if (/^users:\s*$/.test(trimmed)) {
+      usersIndent = indent;
+      continue;
+    }
+    if (usersIndent !== null && indent > usersIndent) {
+      const userKeyMatch = /^([^:\s][^:]*):\s*$/.exec(trimmed);
+      if (userKeyMatch?.[1] && userKeyMatch[1] !== "oauth_token") {
+        addUniqueUser(currentEntry.users, userKeyMatch[1]);
+      }
+      continue;
+    }
+    const activeUserMatch = /^user:\s*["']?([^"'\s#]+)["']?/.exec(trimmed);
+    if (activeUserMatch?.[1]) {
+      currentEntry.activeUser = activeUserMatch[1];
+      addUniqueUser(currentEntry.users, activeUserMatch[1]);
     }
   }
-  return [...hosts];
+
+  return [...byHost.values()].map(orderActiveUserFirst);
+}
+
+/**
+ * Parses hosts and every configured username from `~/.config/gh/hosts.yml` (including multi-account
+ * `users:` blocks where tokens live in the OS keyring rather than plaintext YAML).
+ */
+async function readGhHostsYmlEntries(homeDir = homedir()): Promise<GhHostsYmlEntry[]> {
+  const configDir = process.env.GH_CONFIG_DIR?.trim() || join(homeDir, ".config", "gh");
+  try {
+    const raw = await readFile(join(configDir, "hosts.yml"), "utf8");
+    return parseGhHostsYmlEntries(raw);
+  } catch {
+    return [{ host: DEFAULT_GITHUB_HOST, activeUser: null, users: [] }];
+  }
 }
 
 /** Reads an existing token from the OS keyring via `gh auth token` ONLY during explicit import. */
-function readGhKeyringToken(host: string): Promise<string | null> {
+function readGhKeyringToken(host: string, user?: string): Promise<string | null> {
+  const args = ["auth", "token", "--hostname", host];
+  if (user) args.push("--user", user);
   return new Promise((resolvePromise) => {
     execFile(
       "gh",
-      ["auth", "token", "--hostname", host],
+      args,
       {
         timeout: 3_000,
         maxBuffer: 64 * 1024,
@@ -573,11 +633,24 @@ export class GitHubCredentialStore {
       for (const token of tokens) add(host, token, "hosts_yml");
     }
 
-    // Modern `gh` CLI stores tokens in the OS keyring rather than plaintext `hosts.yml`.
-    // Only invoked during explicit user-clicked import (never at runtime).
-    const ghHosts = await readGhHostsYmlHostnames();
+    // Modern `gh` CLI stores tokens per-account in the OS keyring rather than plaintext `hosts.yml`.
+    // Query every configured (host, user) pair so multi-account logins all import cleanly.
+    const ghEntries = await readGhHostsYmlEntries();
+    const keyringLookups: Array<{ host: string; user?: string }> = [];
+    for (const entry of ghEntries) {
+      if (entry.users.length > 0) {
+        for (const user of entry.users) {
+          keyringLookups.push({ host: entry.host, user });
+        }
+      } else {
+        keyringLookups.push({ host: entry.host });
+      }
+    }
     const keyringResults = await Promise.all(
-      ghHosts.map(async (host) => ({ host, token: await readGhKeyringToken(host) })),
+      keyringLookups.map(async ({ host, user }) => ({
+        host,
+        token: await readGhKeyringToken(host, user),
+      })),
     );
     for (const { host, token } of keyringResults) {
       if (token) add(host, token, "gh_keyring");

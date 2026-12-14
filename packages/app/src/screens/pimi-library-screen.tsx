@@ -47,15 +47,16 @@ export function PimiLibraryScreen({ section }: { section: PimiLibrarySection }) 
       <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
         {host ? (
           <>
-            <SettingsCard>
-              <SettingsSelect
-                label="Host"
-                value={host.serverId}
-                options={orderedHosts.map(({ serverId, label }) => ({ value: serverId, label }))}
-                onValueChange={setSelectedServerId}
-                disabled={orderedHosts.length < 2}
-              />
-            </SettingsCard>
+            {orderedHosts.length > 1 ? (
+              <SettingsCard>
+                <SettingsSelect
+                  label="Host"
+                  value={host.serverId}
+                  options={orderedHosts.map(({ serverId, label }) => ({ value: serverId, label }))}
+                  onValueChange={setSelectedServerId}
+                />
+              </SettingsCard>
+            ) : null}
             {section === "skills" ? (
               <PimiSkillsLibrary key={host.serverId} serverId={host.serverId} />
             ) : null}

@@ -159,6 +159,7 @@ function PimiWorkbenchToggle() {
             onValueChange={handleSelectMode}
             size="sm"
             appearance="track"
+            hideLabels
             accessibilityLabel={t("ideMode.modeSwitcher")}
             testID="pimi-workbench-switch"
           />

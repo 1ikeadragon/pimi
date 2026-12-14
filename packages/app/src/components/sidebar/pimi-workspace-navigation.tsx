@@ -554,7 +554,7 @@ function PimiDockNavigation({
   children?: ReactNode;
 }) {
   return (
-    <View>
+    <View style={styles.dockRoot}>
       <View style={styles.brand}>
         <PressHighlight
           style={styles.brandLabel}
@@ -574,12 +574,28 @@ function PimiDockNavigation({
       {searchField}
       <DockRows destinations={workDestinations} activityDot={activityDot} />
       {secondaryNavigation}
-      <DockRows destinations={libraryDestinations} activityDot={activityDot} />
+      <View style={styles.libraryGroup}>
+        <DockRows destinations={libraryDestinations} activityDot={activityDot} />
+      </View>
+      <View style={styles.dockDivider} />
     </View>
   );
 }
 
 const styles = StyleSheet.create((theme) => ({
+  dockRoot: {
+    paddingBottom: theme.spacing[1],
+  },
+  libraryGroup: {
+    marginTop: theme.spacing[1],
+  },
+  dockDivider: {
+    height: 1,
+    backgroundColor: theme.colors.border,
+    marginHorizontal: theme.spacing[3],
+    marginTop: theme.spacing[2],
+    opacity: 0.7,
+  },
   activityDot: {
     width: 6,
     height: 6,

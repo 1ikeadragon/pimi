@@ -1917,19 +1917,20 @@ const styles = StyleSheet.create((theme) => ({
   tab: {
     height: CONTROL_HEIGHTS.sm,
     paddingHorizontal: TAB_CHIP_HORIZONTAL_PADDING,
-    borderRadius: theme.borderRadius.md + 1,
+    borderRadius: theme.skin.radius.tab,
     flexDirection: "row",
     alignItems: "center",
     gap: theme.spacing[1],
     userSelect: "none",
   },
   tabIde: {
-    height: 33,
+    height: 34,
+    marginBottom: -1,
     borderRadius: 0,
     paddingHorizontal: 10,
     borderRightWidth: 1,
-    borderRightColor: theme.colors.borderWindow,
-    borderTopWidth: 2,
+    borderRightColor: theme.colors.border,
+    borderTopWidth: 1,
     borderTopColor: "transparent",
   },
   tabIdeActive: {
@@ -2017,6 +2018,7 @@ const styles = StyleSheet.create((theme) => ({
   },
   tabLabelActive: {
     color: theme.colors.foreground,
+    fontWeight: theme.fontWeight.medium,
   },
   tabTrailingOverlay: {
     position: "absolute",

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Image, Text, View } from "react-native";
+import { Image, Text, View, type PressableStateCallbackType } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import { useQueryClient } from "@tanstack/react-query";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
@@ -12,10 +12,8 @@ import {
   Download,
   ExternalLink as ExternalLinkIcon,
   Globe,
-  KeyRound,
+  MoreHorizontal,
   Plus,
-  RefreshCw,
-  Trash2,
 } from "lucide-react-native";
 import { getErrorMessage } from "@pimi/protocol/error-utils";
 import type { ScmGitHubAccount } from "@pimi/protocol/messages";
@@ -23,6 +21,13 @@ import { SettingsCard, SettingsRow } from "@/components/settings";
 import { SettingsSection } from "@/components/settings/headings/settings-section";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Field, FormTextInput } from "@/components/ui/form-field";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { PressHighlight } from "@/components/ui/press-highlight";
@@ -41,7 +46,7 @@ const ThemedLoadingSpinner = withUnistyles(LoadingSpinner);
 const ThemedCheckCircle2 = withUnistyles(CheckCircle2);
 const ThemedChevronDown = withUnistyles(ChevronDown);
 const ThemedChevronRight = withUnistyles(ChevronRight);
-const ThemedKeyRound = withUnistyles(KeyRound);
+const ThemedMoreHorizontal = withUnistyles(MoreHorizontal);
 
 const successIconColor = (theme: Theme) => ({ color: theme.colors.statusSuccess });
 const mutedIconColor = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
@@ -51,28 +56,26 @@ const CLONE_PROTOCOL_OPTIONS: SegmentedControlOption<"https" | "ssh">[] = [
   { value: "ssh", label: "SSH" },
 ];
 
-export const hostGitHubSettings = defineSettingsPage({ kind: "host", section: "github" }, () => [
+export const hostGitHubSettings = defineSettingsPage({ kind: "host", section: "scm" }, () => [
   {
     id: "accounts",
-    title: "GitHub accounts",
+    title: "GitHub",
     keywords: [
-      "github",
       "scm",
-      "token",
-      "pat",
-      "oauth",
-      "web",
+      "source control",
+      "github",
+      "account",
       "sign in",
-      "pr",
       "pull request",
+      "pr",
+      "token",
       "enterprise",
-      "auth",
     ],
   },
   {
     id: "cloneProtocol",
-    title: "Clone protocol",
-    keywords: ["git", "clone", "https", "ssh", "github"],
+    title: "Git",
+    keywords: ["git", "clone", "https", "ssh", "scm"],
   },
 ]);
 
@@ -109,17 +112,6 @@ function invalidateGitHubQueries(queryClient: ReturnType<typeof useQueryClient>)
   void queryClient.invalidateQueries({ queryKey: ["pimi", "git-provider-status"] });
 }
 
-function formatSourceLabel(source: ScmGitHubAccount["source"]): string {
-  switch (source) {
-    case "oauth":
-      return "Web OAuth";
-    case "imported":
-      return "Imported";
-    default:
-      return "Token";
-  }
-}
-
 interface AccountHealthState {
   status: "ok" | "error";
   detail: string;
@@ -133,8 +125,115 @@ interface ActiveDeviceFlow {
   intervalSec: number;
 }
 
+function AccountAvatar({
+  avatarUrl,
+  label,
+  size,
+}: {
+  avatarUrl: string | null;
+  label: string;
+  size: "sm" | "md";
+}) {
+  const source = useMemo(() => (avatarUrl ? { uri: avatarUrl } : null), [avatarUrl]);
+  const initial = label.trim().slice(0, 1).toUpperCase() || "G";
+  if (source) {
+    return <Image source={source} style={size === "sm" ? styles.avatarSm : styles.avatarMd} />;
+  }
+  return (
+    <View style={size === "sm" ? styles.avatarFallbackSm : styles.avatarFallbackMd}>
+      <Text style={size === "sm" ? styles.avatarInitialSm : styles.avatarInitialMd}>{initial}</Text>
+    </View>
+  );
+}
+
+function switcherTriggerStyle({
+  hovered,
+  pressed,
+}: PressableStateCallbackType & { hovered?: boolean }) {
+  return [styles.switcherTrigger, (hovered || pressed) && styles.switcherTriggerHover];
+}
+
+function overflowButtonStyle({
+  hovered,
+  pressed,
+}: PressableStateCallbackType & { hovered?: boolean }) {
+  return [styles.overflowButton, (hovered || pressed) && styles.overflowButtonHover];
+}
+
+function ActiveAccountSwitcher({
+  accounts,
+  busy,
+  onSelectAccount,
+  onImportLocal,
+  onAddAccount,
+}: {
+  accounts: readonly ScmGitHubAccount[];
+  busy: boolean;
+  onSelectAccount: (accountId: string) => void;
+  onImportLocal: () => void;
+  onAddAccount: () => void;
+}) {
+  const activeAccount = accounts.find((a) => a.isDefault) ?? accounts[0];
+  if (!activeAccount) return null;
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        disabled={busy}
+        style={switcherTriggerStyle}
+        testID="scm-github-account-switcher"
+      >
+        <AccountAvatar
+          avatarUrl={activeAccount.avatarUrl}
+          label={activeAccount.name || activeAccount.login}
+          size="sm"
+        />
+        <Text style={styles.switcherLabel} numberOfLines={1}>
+          @{activeAccount.login}
+        </Text>
+        <ThemedChevronDown size={13} uniProps={mutedIconColor} />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" width={240} testID="scm-github-account-menu">
+        {accounts.map((account) => (
+          <AccountSwitcherItem key={account.id} account={account} onSelect={onSelectAccount} />
+        ))}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={onImportLocal} disabled={busy}>
+          Import accounts from this device
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={onAddAccount} disabled={busy}>
+          Add another account…
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function AccountSwitcherItem({
+  account,
+  onSelect,
+}: {
+  account: ScmGitHubAccount;
+  onSelect: (accountId: string) => void;
+}) {
+  const handleSelect = useCallback(() => onSelect(account.id), [account.id, onSelect]);
+  const description = account.host !== "github.com" ? account.host : (account.name ?? undefined);
+  return (
+    <DropdownMenuItem
+      selected={account.isDefault}
+      showSelectedCheck
+      description={description}
+      onSelect={handleSelect}
+      testID={`scm-github-switch-${account.login}`}
+    >
+      @{account.login}
+    </DropdownMenuItem>
+  );
+}
+
 interface AccountRowProps {
   account: ScmGitHubAccount;
+  showActiveBadge: boolean;
   busy: boolean;
   testing: boolean;
   health?: AccountHealthState;
@@ -146,6 +245,7 @@ interface AccountRowProps {
 
 function GitHubAccountRow({
   account,
+  showActiveBadge,
   busy,
   testing,
   health,
@@ -156,17 +256,13 @@ function GitHubAccountRow({
 }: AccountRowProps) {
   const [editingOwners, setEditingOwners] = useState(false);
   const [ownersDraft, setOwnersDraft] = useState(account.owners.join(", "));
-  const avatarSource = useMemo(
-    () => (account.avatarUrl ? { uri: account.avatarUrl } : null),
-    [account.avatarUrl],
-  );
 
   const handleTest = useCallback(() => onTest(account.id), [account.id, onTest]);
   const handleSetDefault = useCallback(() => onSetDefault(account.id), [account.id, onSetDefault]);
   const handleRemove = useCallback(() => onRemove(account.id), [account.id, onRemove]);
-  const handleToggleOwners = useCallback(() => {
+  const handleOpenOwners = useCallback(() => {
     setOwnersDraft(account.owners.join(", "));
-    setEditingOwners((prev) => !prev);
+    setEditingOwners(true);
   }, [account.owners]);
   const handleCancelOwners = useCallback(() => setEditingOwners(false), []);
   const handleConfirmOwners = useCallback(() => {
@@ -174,47 +270,30 @@ function GitHubAccountRow({
     setEditingOwners(false);
   }, [account.id, onSaveOwners, ownersDraft]);
 
-  const missingRepoScope =
-    account.scopes.length > 0 &&
-    !account.scopes.includes("repo") &&
-    !account.scopes.includes("public_repo");
-
-  const scopeSummary =
-    account.scopes.length > 0 ? account.scopes.slice(0, 4).join(", ") : "fine-grained token";
-  const initial = (account.name?.trim() || account.login).slice(0, 1).toUpperCase();
+  const subtitleParts: string[] = [];
+  if (account.name) subtitleParts.push(`@${account.login}`);
+  if (account.host !== "github.com") subtitleParts.push(account.host);
+  if (account.owners.length > 0) subtitleParts.push(`Orgs: ${account.owners.join(", ")}`);
 
   return (
     <View style={styles.accountRow} testID={`github-account-${account.login}`}>
       <View style={styles.accountTop}>
         <View style={styles.accountLeading}>
-          {avatarSource ? (
-            <Image source={avatarSource} style={styles.avatar} />
-          ) : (
-            <View style={styles.avatarFallback}>
-              <Text style={styles.avatarInitial}>{initial}</Text>
-            </View>
-          )}
+          <AccountAvatar
+            avatarUrl={account.avatarUrl}
+            label={account.name || account.login}
+            size="md"
+          />
           <View style={styles.accountIdentity}>
             <View style={styles.accountNameRow}>
               <Text style={styles.accountLogin} numberOfLines={1}>
-                {account.name ? account.name : `@${account.login}`}
+                {account.name || `@${account.login}`}
               </Text>
-              {account.name ? (
-                <Text style={styles.accountHandle} numberOfLines={1}>
-                  @{account.login}
-                </Text>
-              ) : null}
-              {account.isDefault ? <StatusBadge label="Default" /> : null}
-              <View style={styles.sourcePill}>
-                <Text style={styles.sourcePillText}>{formatSourceLabel(account.source)}</Text>
-              </View>
+              {showActiveBadge && account.isDefault ? <StatusBadge label="Active" /> : null}
             </View>
-            <Text style={styles.accountMeta} numberOfLines={1}>
-              {account.host} · {account.tokenPreview} · {scopeSummary}
-            </Text>
-            {account.owners.length > 0 ? (
-              <Text style={styles.accountOwners} numberOfLines={1}>
-                Routes: {account.owners.join(", ")}
+            {subtitleParts.length > 0 ? (
+              <Text style={styles.accountMeta} numberOfLines={1}>
+                {subtitleParts.join(" · ")}
               </Text>
             ) : null}
             {health ? (
@@ -230,61 +309,57 @@ function GitHubAccountRow({
                 </Text>
               </View>
             ) : null}
-            {missingRepoScope ? (
-              <Text style={styles.scopeWarnText}>
-                Missing repo scope — private pull requests may not load.
-              </Text>
-            ) : null}
           </View>
         </View>
-        <View style={styles.accountActions}>
-          <Button
-            size="xs"
-            variant="secondary"
-            loading={testing}
-            disabled={busy}
-            leftIcon={RefreshCw}
-            onPress={handleTest}
-          >
-            Verify
-          </Button>
-          {!account.isDefault ? (
-            <Button size="xs" variant="secondary" disabled={busy} onPress={handleSetDefault}>
-              Make default
-            </Button>
-          ) : null}
-          <Button size="xs" variant="ghost" disabled={busy} onPress={handleToggleOwners}>
-            Routing
-          </Button>
-          <Button
-            size="xs"
-            variant="ghost"
-            disabled={busy}
-            leftIcon={Trash2}
-            onPress={handleRemove}
-          >
-            Remove
-          </Button>
+        <View style={styles.accountMenuSlot}>
+          {testing ? <ThemedLoadingSpinner size="small" uniProps={mutedIconColor} /> : null}
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              disabled={busy}
+              style={overflowButtonStyle}
+              accessibilityLabel={`Options for @${account.login}`}
+              testID={`github-account-menu-${account.login}`}
+            >
+              <ThemedMoreHorizontal size={15} uniProps={mutedIconColor} />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" width={200}>
+              {!account.isDefault ? (
+                <DropdownMenuItem onSelect={handleSetDefault} disabled={busy}>
+                  Set as active
+                </DropdownMenuItem>
+              ) : null}
+              <DropdownMenuItem onSelect={handleTest} disabled={busy}>
+                Check connection
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={handleOpenOwners} disabled={busy}>
+                Route specific orgs…
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem destructive onSelect={handleRemove} disabled={busy}>
+                Disconnect
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </View>
       </View>
       {editingOwners ? (
         <View style={styles.ownersEditor}>
           <Field
-            label="Organizations or owners routed to this account"
-            hint="Comma-separated GitHub orgs or usernames (e.g. acme-corp, my-team). Repos under your own username route here automatically."
+            label="Organizations for this account"
+            hint="Optional comma-separated orgs (e.g. my-company) that should always use this account."
           >
             <FormTextInput
               initialValue={ownersDraft}
               resetKey={account.id}
               onChangeText={setOwnersDraft}
-              placeholder="org-one, org-two"
+              placeholder="my-company, another-org"
               autoCapitalize="none"
               autoCorrect={false}
             />
           </Field>
           <View style={styles.ownersActions}>
             <Button size="xs" variant="primary" disabled={busy} onPress={handleConfirmOwners}>
-              Save routing
+              Save
             </Button>
             <Button size="xs" variant="ghost" onPress={handleCancelOwners}>
               Cancel
@@ -298,7 +373,6 @@ function GitHubAccountRow({
 
 interface GitHubConnectCardProps {
   hasAccounts: boolean;
-  envFallbackHosts: readonly string[];
   deviceFlow: ActiveDeviceFlow | null;
   browserStepActive: boolean;
   showAdvanced: boolean;
@@ -338,9 +412,9 @@ function GitHubDeviceFlowCard({
     <View style={styles.deviceCard} testID="github-device-flow">
       <View style={styles.deviceHeader}>
         <ThemedLoadingSpinner size="small" uniProps={mutedIconColor} />
-        <Text style={styles.deviceTitle}>Waiting for GitHub authorization…</Text>
+        <Text style={styles.deviceTitle}>Finish signing in on GitHub…</Text>
       </View>
-      <Text style={styles.muted}>Paste this code on {deviceFlow.host} to finish signing in:</Text>
+      <Text style={styles.muted}>Enter this one-time code in your browser:</Text>
       <View style={styles.deviceCodeRow}>
         <Text style={styles.deviceCode} selectable>
           {deviceFlow.userCode}
@@ -369,7 +443,6 @@ function GitHubDeviceFlowCard({
 function GitHubConnectCard(props: GitHubConnectCardProps) {
   const {
     hasAccounts,
-    envFallbackHosts,
     deviceFlow,
     browserStepActive,
     showAdvanced,
@@ -417,10 +490,7 @@ function GitHubConnectCard(props: GitHubConnectCardProps) {
             {hasAccounts ? "Add another GitHub account" : "Connect GitHub"}
           </Text>
           <Text style={styles.muted}>
-            Sign in via browser or import your existing local GitHub credentials.
-            {envFallbackHosts.length > 0
-              ? ` Active environment token detected for ${envFallbackHosts.join(", ")}.`
-              : ""}
+            View pull requests, review changes, and browse repositories in Pimi.
           </Text>
         </View>
 
@@ -432,7 +502,7 @@ function GitHubConnectCard(props: GitHubConnectCardProps) {
             onPress={onSignInWithBrowser}
             testID="github-web-signin-button"
           >
-            Sign in with GitHub
+            Continue with GitHub
           </Button>
           <Button
             variant="secondary"
@@ -441,16 +511,15 @@ function GitHubConnectCard(props: GitHubConnectCardProps) {
             onPress={onImportLocal}
             testID="github-import-button"
           >
-            Import existing login
+            Import from this device
           </Button>
         </View>
 
         {browserStepActive ? (
           <View style={styles.browserStepCard} testID="github-browser-step">
             <Text style={styles.browserStepHint}>
-              1. Click <Text style={styles.strong}>Generate token</Text> in the GitHub tab that just
-              opened (scopes are pre-selected).{"\n"}
-              2. Copy the token, then click <Text style={styles.strong}>Paste & connect</Text>.
+              Approve access in the GitHub tab that opened, copy the generated token, then click{" "}
+              <Text style={styles.strong}>Paste & connect</Text>.
             </Text>
             <View style={styles.tokenInlineRow}>
               <View style={styles.tokenInputFlex}>
@@ -458,7 +527,7 @@ function GitHubConnectCard(props: GitHubConnectCardProps) {
                   initialValue={tokenInput}
                   resetKey={formResetKey}
                   onChangeText={onTokenChange}
-                  placeholder="ghp_… or github_pat_…"
+                  placeholder="Paste token here…"
                   secureTextEntry
                   autoCapitalize="none"
                   autoCorrect={false}
@@ -499,17 +568,14 @@ function GitHubConnectCard(props: GitHubConnectCardProps) {
           ) : (
             <ThemedChevronRight size={13} uniProps={mutedIconColor} />
           )}
-          <ThemedKeyRound size={12} uniProps={mutedIconColor} />
-          <Text style={styles.advancedToggleText}>
-            Enterprise host, OAuth Client ID, or manual token
-          </Text>
+          <Text style={styles.advancedToggleText}>Advanced (Enterprise or manual token)</Text>
         </PressHighlight>
 
         {showAdvanced ? (
           <View style={styles.advancedFields}>
             <Field
-              label="GitHub host"
-              hint="Default is github.com. Enter your GitHub Enterprise hostname if self-hosted."
+              label="Server hostname"
+              hint="Leave as github.com unless using GitHub Enterprise."
             >
               <FormTextInput
                 initialValue={hostInput}
@@ -520,24 +586,8 @@ function GitHubConnectCard(props: GitHubConnectCardProps) {
                 testID="github-host-input"
               />
             </Field>
-            <Field
-              label="OAuth App Client ID (optional)"
-              hint="Enables zero-paste Device Code browser login (or set PIMI_GITHUB_OAUTH_CLIENT_ID on this host)."
-            >
-              <FormTextInput
-                initialValue={oauthClientIdInput}
-                onChangeText={onOAuthClientIdChange}
-                placeholder="Ov23li…"
-                autoCapitalize="none"
-                autoCorrect={false}
-                testID="github-oauth-client-id-input"
-              />
-            </Field>
             {!browserStepActive ? (
-              <Field
-                label="Personal access token"
-                hint="Classic token (repo, read:org) or Fine-grained token."
-              >
+              <Field label="Access token">
                 <FormTextInput
                   initialValue={tokenInput}
                   resetKey={formResetKey}
@@ -552,17 +602,30 @@ function GitHubConnectCard(props: GitHubConnectCardProps) {
               </Field>
             ) : null}
             <Field
-              label="Auto-route orgs / owners (optional)"
-              hint="Comma-separated orgs or usernames that should always use this account."
+              label="Organizations (optional)"
+              hint="Comma-separated org names that should always use this account."
             >
               <FormTextInput
                 initialValue={ownersInput}
                 resetKey={formResetKey}
                 onChangeText={onOwnersChange}
-                placeholder="my-org, my-team"
+                placeholder="my-company"
                 autoCapitalize="none"
                 autoCorrect={false}
                 testID="github-owners-input"
+              />
+            </Field>
+            <Field
+              label="OAuth App Client ID (optional)"
+              hint="Enables one-time device code browser sign-in."
+            >
+              <FormTextInput
+                initialValue={oauthClientIdInput}
+                onChangeText={onOAuthClientIdChange}
+                placeholder="Ov23li…"
+                autoCapitalize="none"
+                autoCorrect={false}
+                testID="github-oauth-client-id-input"
               />
             </Field>
             {!browserStepActive && tokenInput.trim() ? (
@@ -574,7 +637,7 @@ function GitHubConnectCard(props: GitHubConnectCardProps) {
                   onPress={onConnectPat}
                   testID="github-connect-button"
                 >
-                  Connect token
+                  Connect
                 </Button>
               </View>
             ) : null}
@@ -621,7 +684,6 @@ export function HostGitHubPage({ serverId }: { serverId: string }) {
   });
 
   const accounts = data?.accounts ?? [];
-  const envFallbackHosts = data?.envFallbackHosts ?? [];
   const cloneProtocol = data?.cloneProtocol ?? "https";
   const oauthDeviceAvailable = Boolean(data?.oauthDeviceAvailable || oauthClientIdInput.trim());
 
@@ -668,7 +730,7 @@ export function HostGitHubPage({ serverId }: { serverId: string }) {
           setBrowserStepActive(false);
           setOwnersInput("");
           setFormResetKey((n) => n + 1);
-          toast.show(`Connected GitHub as @${result.account.login}`, { variant: "success" });
+          toast.show(`Connected @${result.account.login}`, { variant: "success" });
           invalidateGitHubQueries(queryClient);
           void refetch();
           return;
@@ -711,7 +773,7 @@ export function HostGitHubPage({ serverId }: { serverId: string }) {
           owners: parseOwnersCsv(ownersInput),
         });
         if (response.error || !response.account) {
-          setFormError(response.error ?? "Could not verify GitHub token.");
+          setFormError(response.error ?? "Could not verify that GitHub token.");
           return;
         }
         setTokenInput("");
@@ -719,7 +781,7 @@ export function HostGitHubPage({ serverId }: { serverId: string }) {
         setBrowserStepActive(false);
         setShowConnectPanel(false);
         setFormResetKey((n) => n + 1);
-        toast.show(`Connected GitHub as @${response.account.login}`, { variant: "success" });
+        toast.show(`Connected @${response.account.login}`, { variant: "success" });
         invalidateGitHubQueries(queryClient);
         void refetch();
       } catch (error) {
@@ -793,7 +855,7 @@ export function HostGitHubPage({ serverId }: { serverId: string }) {
   const handleCopyDeviceCode = useCallback(() => {
     if (!deviceFlow) return;
     void copyToClipboard(deviceFlow.userCode);
-    toast.show("Copied verification code", { variant: "success" });
+    toast.show("Copied code", { variant: "success" });
   }, [deviceFlow, toast]);
 
   const handleReopenDeviceUrl = useCallback(() => {
@@ -808,15 +870,15 @@ export function HostGitHubPage({ serverId }: { serverId: string }) {
     try {
       const response = await client.importScmGitHubLocal();
       if (response.importedCount === 0) {
-        toast.error(response.error ?? "No valid local GitHub credentials found.");
+        toast.error(response.error ?? "No GitHub accounts found on this device.");
         return;
       }
       setShowConnectPanel(false);
       setBrowserStepActive(false);
-      toast.show(
-        `Imported ${response.importedCount} GitHub ${response.importedCount === 1 ? "account" : "accounts"}`,
-        { variant: "success" },
-      );
+      const count = response.importedCount;
+      toast.show(`Connected ${count} GitHub ${count === 1 ? "account" : "accounts"}`, {
+        variant: "success",
+      });
       invalidateGitHubQueries(queryClient);
       void refetch();
     } catch (error) {
@@ -834,7 +896,7 @@ export function HostGitHubPage({ serverId }: { serverId: string }) {
       try {
         const result = await client.testScmGitHubAccount({ accountId });
         if (!result.ok) {
-          const message = result.error ?? "Token verification failed.";
+          const message = result.error ?? "Connection check failed.";
           setHealthByAccount((prev) => ({
             ...prev,
             [accountId]: { status: "error", detail: message },
@@ -842,13 +904,9 @@ export function HostGitHubPage({ serverId }: { serverId: string }) {
           toast.error(message);
           return;
         }
-        const quota =
-          result.rateLimitRemaining !== null && result.rateLimitLimit !== null
-            ? `${result.rateLimitRemaining.toLocaleString()}/${result.rateLimitLimit.toLocaleString()} API quota`
-            : "Healthy";
         setHealthByAccount((prev) => ({
           ...prev,
-          [accountId]: { status: "ok", detail: `Verified · ${quota}` },
+          [accountId]: { status: "ok", detail: "Connected" },
         }));
       } catch (error) {
         const message = getErrorMessage(error);
@@ -875,7 +933,6 @@ export function HostGitHubPage({ serverId }: { serverId: string }) {
           toast.error(result.error);
           return;
         }
-        toast.show("Updated default GitHub account", { variant: "success" });
         invalidateGitHubQueries(queryClient);
         void refetch();
       } catch (error) {
@@ -897,7 +954,7 @@ export function HostGitHubPage({ serverId }: { serverId: string }) {
           toast.error(result.error);
           return;
         }
-        toast.show("Saved routing rules", { variant: "success" });
+        toast.show("Saved organization routing", { variant: "success" });
         invalidateGitHubQueries(queryClient);
         void refetch();
       } catch (error) {
@@ -924,7 +981,7 @@ export function HostGitHubPage({ serverId }: { serverId: string }) {
           delete next[accountId];
           return next;
         });
-        toast.show("Removed GitHub account", { variant: "success" });
+        toast.show("Disconnected account", { variant: "success" });
         invalidateGitHubQueries(queryClient);
         void refetch();
       } catch (error) {
@@ -953,6 +1010,11 @@ export function HostGitHubPage({ serverId }: { serverId: string }) {
     [client, refetch, toast],
   );
 
+  const handleOpenAddPanel = useCallback(() => {
+    setFormError(null);
+    setShowConnectPanel(true);
+  }, []);
+
   const handleToggleAddPanel = useCallback(() => {
     setFormError(null);
     setShowConnectPanel((prev) => !prev);
@@ -971,7 +1033,7 @@ export function HostGitHubPage({ serverId }: { serverId: string }) {
       accounts.length > 0 ? (
         <Button
           size="xs"
-          variant="secondary"
+          variant="ghost"
           leftIcon={Plus}
           onPress={handleToggleAddPanel}
           testID="github-toggle-add-button"
@@ -988,7 +1050,7 @@ export function HostGitHubPage({ serverId }: { serverId: string }) {
         size="md"
         variant="warning"
         title="Host offline"
-        description="Connect this host to manage GitHub accounts."
+        description="Connect this host to manage source control accounts."
       />
     );
   }
@@ -996,7 +1058,6 @@ export function HostGitHubPage({ serverId }: { serverId: string }) {
   const connectCard = (
     <GitHubConnectCard
       hasAccounts={accounts.length > 0}
-      envFallbackHosts={envFallbackHosts}
       deviceFlow={deviceFlow}
       browserStepActive={browserStepActive}
       showAdvanced={showAdvanced}
@@ -1022,23 +1083,36 @@ export function HostGitHubPage({ serverId }: { serverId: string }) {
     />
   );
 
-  let accountsSectionContent: React.ReactNode = connectCard;
+  let githubSectionContent: React.ReactNode = connectCard;
   if (isLoading && accounts.length === 0) {
-    accountsSectionContent = (
+    githubSectionContent = (
       <SettingsCard>
         <View style={styles.loadingState}>
           <ThemedLoadingSpinner size="small" uniProps={mutedIconColor} />
-          <Text style={styles.muted}>Checking GitHub accounts…</Text>
+          <Text style={styles.muted}>Loading accounts…</Text>
         </View>
       </SettingsCard>
     );
   } else if (accounts.length > 0) {
-    accountsSectionContent = (
+    githubSectionContent = (
       <SettingsCard>
-        {accounts.map((account, index) => (
-          <View key={account.id} style={index > 0 ? styles.divider : undefined}>
+        <SettingsRow
+          label="Active account"
+          hint="Used for pull requests, reviews, and repositories."
+        >
+          <ActiveAccountSwitcher
+            accounts={accounts}
+            busy={busy}
+            onSelectAccount={handleSetDefault}
+            onImportLocal={handleImportLocal}
+            onAddAccount={handleOpenAddPanel}
+          />
+        </SettingsRow>
+        {accounts.map((account) => (
+          <View key={account.id} style={styles.divider}>
             <GitHubAccountRow
               account={account}
+              showActiveBadge={accounts.length > 1}
               busy={busy}
               testing={testingAccountId === account.id}
               health={healthByAccount[account.id]}
@@ -1058,26 +1132,19 @@ export function HostGitHubPage({ serverId }: { serverId: string }) {
   return (
     <View style={styles.page} testID="settings-github-page">
       <SettingAnchor id="accounts">
-        <SettingsSection
-          title="GitHub accounts"
-          info="Pimi talks directly to GitHub over HTTPS without relying on the gh CLI. Credentials are stored privately (0600) on this host."
-          trailing={addAccountTrailing}
-        >
-          {accountsSectionContent}
+        <SettingsSection title="GitHub" trailing={addAccountTrailing}>
+          {githubSectionContent}
         </SettingsSection>
       </SettingAnchor>
 
       {showSecondaryConnectCard ? (
-        <SettingsSection title="Connect another account">{connectCard}</SettingsSection>
+        <SettingsSection title="Add GitHub account">{connectCard}</SettingsSection>
       ) : null}
 
       <SettingAnchor id="cloneProtocol">
-        <SettingsSection title="Repository defaults">
+        <SettingsSection title="Git">
           <SettingsCard>
-            <SettingsRow
-              label="Clone protocol"
-              hint="Protocol used when cloning GitHub repositories from Pimi."
-            >
+            <SettingsRow label="Clone method" hint="How Pimi clones Git repositories.">
               <SegmentedControl
                 size="sm"
                 options={CLONE_PROTOCOL_OPTIONS}
@@ -1102,6 +1169,28 @@ const styles = StyleSheet.create((theme: Theme) => ({
     alignItems: "center",
     padding: theme.spacing[4],
     gap: theme.spacing[2],
+  },
+  switcherTrigger: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[1.5],
+    height: 30,
+    paddingLeft: theme.spacing[1.5],
+    paddingRight: theme.spacing[2],
+    borderRadius: theme.borderRadius.md,
+    backgroundColor: theme.colors.surface2,
+    borderWidth: theme.borderWidth[1],
+    borderColor: theme.colors.border,
+    maxWidth: 200,
+  },
+  switcherTriggerHover: {
+    backgroundColor: theme.colors.surface3,
+  },
+  switcherLabel: {
+    fontSize: theme.fontSize.sm,
+    fontWeight: theme.fontWeight.medium,
+    color: theme.colors.foreground,
+    flexShrink: 1,
   },
   connectBox: {
     padding: theme.spacing[4],
@@ -1196,7 +1285,7 @@ const styles = StyleSheet.create((theme: Theme) => ({
   advancedToggle: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 5,
+    gap: 4,
     alignSelf: "flex-start",
     paddingVertical: 4,
     paddingHorizontal: 6,
@@ -1223,82 +1312,82 @@ const styles = StyleSheet.create((theme: Theme) => ({
     borderTopColor: theme.colors.border,
   },
   accountRow: {
-    padding: theme.spacing[3.5],
-    gap: theme.spacing[3],
+    paddingHorizontal: theme.spacing[4],
+    paddingVertical: theme.spacing[3],
+    gap: theme.spacing[2],
   },
   accountTop: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     gap: theme.spacing[3],
-    flexWrap: "wrap",
   },
   accountLeading: {
     flexDirection: "row",
     alignItems: "center",
     gap: theme.spacing[3],
     flex: 1,
-    minWidth: 220,
+    minWidth: 0,
   },
-  avatar: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+  avatarSm: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: theme.colors.surface3,
+  },
+  avatarFallbackSm: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: theme.colors.surface3,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  avatarInitialSm: {
+    fontSize: 10,
+    fontWeight: theme.fontWeight.semibold,
+    color: theme.colors.foregroundMuted,
+  },
+  avatarMd: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
     backgroundColor: theme.colors.surface2,
   },
-  avatarFallback: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+  avatarFallbackMd: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
     backgroundColor: theme.colors.surface2,
     borderWidth: theme.borderWidth[1],
     borderColor: theme.colors.border,
     alignItems: "center",
     justifyContent: "center",
   },
-  avatarInitial: {
-    fontSize: theme.fontSize.sm,
+  avatarInitialMd: {
+    fontSize: 12,
     fontWeight: theme.fontWeight.semibold,
     color: theme.colors.foregroundMuted,
   },
   accountIdentity: {
     flex: 1,
-    minWidth: 160,
-    gap: 2,
+    minWidth: 0,
+    gap: 1,
   },
   accountNameRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: theme.spacing[1.5],
-    flexWrap: "wrap",
   },
   accountLogin: {
-    fontSize: theme.fontSize.base,
-    fontWeight: theme.fontWeight.semibold,
-    color: theme.colors.foreground,
-  },
-  accountHandle: {
     fontSize: theme.fontSize.sm,
-    color: theme.colors.foregroundMuted,
-  },
-  sourcePill: {
-    paddingHorizontal: 6,
-    paddingVertical: 1,
-    borderRadius: theme.borderRadius.sm,
-    backgroundColor: theme.colors.surface2,
-  },
-  sourcePillText: {
-    fontSize: 11,
-    color: theme.colors.foregroundMuted,
     fontWeight: theme.fontWeight.medium,
+    color: theme.colors.foreground,
+    flexShrink: 1,
   },
   accountMeta: {
-    fontSize: theme.fontSize.sm,
+    fontSize: 12,
     color: theme.colors.foregroundMuted,
-  },
-  accountOwners: {
-    fontSize: theme.fontSize.sm,
-    color: theme.colors.foreground,
   },
   healthRow: {
     flexDirection: "row",
@@ -1314,16 +1403,21 @@ const styles = StyleSheet.create((theme: Theme) => ({
     fontSize: 12,
     color: theme.colors.statusDanger,
   },
-  scopeWarnText: {
-    fontSize: 12,
-    color: theme.colors.statusWarning,
-    marginTop: 2,
-  },
-  accountActions: {
+  accountMenuSlot: {
     flexDirection: "row",
     alignItems: "center",
-    gap: theme.spacing[1.5],
-    flexWrap: "wrap",
+    gap: theme.spacing[2],
+    flexShrink: 0,
+  },
+  overflowButton: {
+    width: 28,
+    height: 28,
+    borderRadius: theme.borderRadius.md,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  overflowButtonHover: {
+    backgroundColor: theme.colors.surface2,
   },
   ownersEditor: {
     gap: theme.spacing[2],

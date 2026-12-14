@@ -101,9 +101,14 @@
       *:focus {
         outline: none;
       }
-      *:focus-visible {
-        outline: 2px solid var(--pimi-focus-ring, #20744a);
-        outline-offset: 2px;
+      *:focus-visible:not(input):not(textarea):not([contenteditable="true"]):not([tabindex="-1"]) {
+        outline: 1.5px solid
+          color-mix(
+            in srgb,
+            var(--pimi-focus-ring, var(--colors-ring, var(--colors-accent, #20744a))) 65%,
+            transparent
+          );
+        outline-offset: 1px;
       }
     </style>
   </head>

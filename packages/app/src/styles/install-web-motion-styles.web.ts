@@ -21,8 +21,8 @@ export function installWebMotionStyles(): () => void {
 }
 
 .${PRESS_CLASS_NAME}:focus-visible {
-  outline: 2px solid var(--colors-accent);
-  outline-offset: 2px;
+  outline: 1.5px solid color-mix(in srgb, var(--pimi-focus-ring, var(--colors-ring, var(--colors-accent))) 65%, transparent);
+  outline-offset: 1px;
 }
 
 @media (prefers-reduced-motion: reduce) {

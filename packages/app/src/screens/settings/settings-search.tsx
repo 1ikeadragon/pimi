@@ -5,7 +5,7 @@ import { useTranslation } from "@/i18n/use-translation";
 import { buildSettingContributions } from "@/command-center/settings-contributions";
 import { buildContributionSections } from "@/command-center/results";
 import { getCommandCenterIcon } from "@/command-center/icon";
-import { FormTextInput } from "@/components/ui/form-field";
+import { SearchField } from "@/components/ui/search-field";
 import { PressHighlight } from "@/components/ui/press-highlight";
 import { HighlightedText } from "@/components/ui/highlighted-text";
 import { findHighlightRanges } from "@/components/ui/highlighted-text-segments";
@@ -38,17 +38,22 @@ export function useSettingsSearch() {
 
 export type SettingsSearchRows = ReturnType<typeof useSettingsSearch>["rows"];
 
-export function SettingsSearchField({ onChangeText }: { onChangeText(text: string): void }) {
+export function SettingsSearchField({
+  value,
+  onChangeText,
+}: {
+  value: string;
+  onChangeText(text: string): void;
+}) {
   const { t } = useTranslation();
   return (
     <View style={styles.field}>
-      <FormTextInput
-        initialValue=""
+      <SearchField
+        value={value}
         onChangeText={onChangeText}
         placeholder={t("settings.search.placeholder")}
         accessibilityLabel={t("settings.search.placeholder")}
-        autoCapitalize="none"
-        autoCorrect={false}
+        clearAccessibilityLabel="Clear search"
         testID="settings-search-input"
       />
     </View>

@@ -62,8 +62,6 @@ export function TaskQuickAdd({
   );
 }
 
-const styles = StyleSheet.create((theme) => ({
-  container: {
-    paddingBottom: theme.spacing[3],
-  },
+const styles = StyleSheet.create(() => ({
+  container: {},
 }));

@@ -136,7 +136,7 @@ function GitHubNativeRow({
 
   const handleOpenSettings = useCallback(() => {
     if (!serverId) return;
-    router.push(buildSettingsHostSectionRoute(serverId, "github"));
+    router.push(buildSettingsHostSectionRoute(serverId, "scm"));
   }, [router, serverId]);
 
   return (

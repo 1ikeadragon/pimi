@@ -170,7 +170,7 @@ function PullRequestInbox({
             value={filter}
             onValueChange={setPicked}
             size="sm"
-            appearance="track"
+            appearance="ghost"
             accessibilityLabel={t("reviewScreen.filterLabel")}
             testID="review-inbox-filter"
           />
@@ -266,7 +266,7 @@ function InboxNotices({
   const { t } = useTranslation();
   const router = useRouter();
   const handleConnectGitHub = useCallback(() => {
-    router.push(buildSettingsHostSectionRoute(serverId, "github"));
+    router.push(buildSettingsHostSectionRoute(serverId, "scm"));
   }, [router, serverId]);
   const failed = sources.filter((source) => source.status === "error");
   if (!connected) {
@@ -605,8 +605,10 @@ const styles = StyleSheet.create((theme) => ({
   },
   filterRow: {
     flexDirection: "row",
-    justifyContent: "center",
-    paddingVertical: theme.spacing[4],
+    justifyContent: "flex-start",
+    paddingHorizontal: theme.spacing[3],
+    paddingTop: theme.spacing[3],
+    paddingBottom: theme.spacing[2],
   },
   notice: { paddingBottom: theme.spacing[3] },
   banner: {

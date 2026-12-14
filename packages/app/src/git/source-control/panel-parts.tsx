@@ -150,25 +150,34 @@ export function SourceControlHeader({
     : [];
   if (checking) {
     parts.push(t("panels.sourceControl.checking"));
-  } else if (oldestCheckedAt !== null) {
+  }
+  let checkedHint: string | null = null;
+  if (!checking && oldestCheckedAt !== null) {
     const seconds = Math.max(0, Math.floor((now - oldestCheckedAt) / MS_PER_SECOND));
-    parts.push(
+    checkedHint =
       seconds < SECONDS_PER_MINUTE
         ? t("panels.sourceControl.checkedSecondsAgo", { count: seconds })
         : t("panels.sourceControl.checkedMinutesAgo", {
             count: Math.floor(seconds / SECONDS_PER_MINUTE),
-          }),
-    );
+          });
   }
+  let refreshLabel = t("panels.sourceControl.refresh");
+  if (refreshing) {
+    refreshLabel = t("panels.sourceControl.refreshing");
+  } else if (checkedHint) {
+    refreshLabel = `${t("panels.sourceControl.refresh")} (${checkedHint})`;
+  }
+
   return (
     <View style={styles.header}>
+      <Text style={styles.headerText} numberOfLines={1} testID="source-control-summary">
+        {parts.join(" · ")}
+      </Text>
       <PressHighlight
         onPress={onRefresh}
         disabled={refreshing}
         accessibilityRole="button"
-        accessibilityLabel={
-          refreshing ? t("panels.sourceControl.refreshing") : t("panels.sourceControl.refresh")
-        }
+        accessibilityLabel={refreshLabel}
         style={styles.refreshButton}
         testID="source-control-refresh"
       >
@@ -178,9 +187,6 @@ export function SourceControlHeader({
           <ThemedRotateCw size={REFRESH_ICON_SIZE} uniProps={mutedColorMapping} />
         )}
       </PressHighlight>
-      <Text style={styles.headerText} numberOfLines={1} testID="source-control-summary">
-        {parts.join(" · ")}
-      </Text>
     </View>
   );
 }

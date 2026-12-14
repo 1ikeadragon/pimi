@@ -10,13 +10,17 @@ interface DiffStatProps {
 }
 
 export function DiffStat({ additions, deletions, additionsIncomplete, testID }: DiffStatProps) {
+  const showAdditions = additions > 0 || deletions === 0;
+  const showDeletions = deletions > 0 || additions === 0;
   return (
     <View style={styles.row} testID={testID}>
-      <Text style={styles.additions}>
-        +{formatDiffCount(additions)}
-        {additionsIncomplete ? "…" : null}
-      </Text>
-      <Text style={styles.deletions}>-{formatDiffCount(deletions)}</Text>
+      {showAdditions ? (
+        <Text style={styles.additions}>
+          +{formatDiffCount(additions)}
+          {additionsIncomplete ? "…" : null}
+        </Text>
+      ) : null}
+      {showDeletions ? <Text style={styles.deletions}>-{formatDiffCount(deletions)}</Text> : null}
     </View>
   );
 }
@@ -32,11 +36,13 @@ const styles = StyleSheet.create((theme) => ({
   additions: {
     fontSize: theme.fontSize.sm,
     fontWeight: theme.fontWeight.normal,
+    fontVariant: ["tabular-nums"],
     color: theme.colors.statusSuccess,
   },
   deletions: {
     fontSize: theme.fontSize.sm,
     fontWeight: theme.fontWeight.normal,
+    fontVariant: ["tabular-nums"],
     color: theme.colors.statusDanger,
   },
 }));

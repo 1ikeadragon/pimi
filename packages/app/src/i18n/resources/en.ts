@@ -181,8 +181,9 @@ export const en = {
     decisionApproved: "Approved",
     decisionChanges: "Changes requested",
     decisionPending: "Review required",
-    errUnauthenticated: "Connect a GitHub account in Settings → GitHub to view pull requests",
-    errCliMissing: "Connect a GitHub account in Settings → GitHub",
+    errUnauthenticated:
+      "Connect a GitHub account in Settings → Source Control to view pull requests",
+    errCliMissing: "Connect a GitHub account in Settings → Source Control",
     errUnsupported: "This host is not a supported forge",
     errForbidden: "Access was denied or GitHub is rate limiting. Try again later",
     errGeneric: "Unable to load pull requests",
@@ -3990,7 +3991,7 @@ export const en = {
     },
     hostSections: {
       projects: "Projects",
-      github: "GitHub",
+      scm: "Source Control",
       agents: "Agents",
       metadata: "Pimi models",
       voice: "Voice & dictation",

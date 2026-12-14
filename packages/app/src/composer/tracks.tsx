@@ -445,13 +445,14 @@ const styles = StyleSheet.create((theme) => {
       flexGrow: 0,
       flexShrink: 1,
     },
-    // One attached strip: opaque, hairlined, square at the bottom where the composer takes over.
+    // One attached strip: opaque, hairlined, inset cleanly inside the composer's top flat edge.
     strip: {
-      width: "100%",
       maxWidth: theme.contentMaxWidth,
       minWidth: 0,
       flexGrow: 0,
       flexShrink: 1,
+      alignSelf: "stretch",
+      marginHorizontal: 10,
       overflow: "hidden",
       backgroundColor: theme.colors.surface1,
       borderWidth: 1,

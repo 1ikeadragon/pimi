@@ -81,7 +81,7 @@ export function PimiSkillsLibrary({ serverId }: { serverId: string }) {
     <View testID="pimi-skills-library">
       <SettingsSection
         title="Your skills"
-        info="Skills in ~/.claude/skills, ~/.agents/skills and ~/.codex/skills that Pimi does not manage. Open one to edit it or choose which agents get it."
+        info="Local skills you manage. Open one to edit or assign agents."
         testID="pimi-skills-host"
         trailing={newSkill}
       >
@@ -98,7 +98,7 @@ export function PimiSkillsLibrary({ serverId }: { serverId: string }) {
 
       <SettingsSection
         title="Pimi skills"
-        info="Skills from Pimi’s bundled catalog and its earlier versions."
+        info="Bundled Pimi skills."
         testID="pimi-skills-installed"
         trailing={choose}
       >
@@ -120,7 +120,7 @@ export function PimiSkillsLibrary({ serverId }: { serverId: string }) {
       </SettingsSection>
 
       {available.length > 0 ? (
-        <SettingsSection title="Available" testID="pimi-skills-available">
+        <SettingsSection title="Available" testID="pimi-skills-available" flush>
           <SettingsCard>
             {available.map((name) => (
               <SettingsRow

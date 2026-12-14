@@ -2,6 +2,19 @@
 
 [Upstream release history and contributor credits](https://github.com/1ikeadragon/pimi/blob/9eb9f9e9fe879845e4c398b066ef03a60ecc74d9/CHANGELOG.md#0153---2026-11-06)
 
+## 0.18.8 - 2026-12-14
+
+- **Source Control (`SCM`) settings & multi-account GitHub overhaul**:
+  - Moved GitHub out of a top-level host nav item into **Settings → Source Control** (`scm`) alongside Git clone defaults, updating all in-app deep links and error guidance.
+  - Fixed local credential import to discover **every** logged-in GitHub account from the OS keyring across multi-account `~/.config/gh/hosts.yml` entries (preserving the active account as default instead of only importing one account).
+  - Replaced noisy per-account button rows and technical jargon with a clean **Active account** dropdown switcher (switch accounts, import from device, or add another account in one click) and compact per-account `···` overflow menus.
+- **Minimalist UI polish sweep across every view**:
+  - **Icon-first chrome**: made the chat top-right **Action items** trigger an icon-only circular button matching `/btw` and `Review`, switched the topbar mode switcher (`Agent | IDE | Attack`) to compact icon-only segments with hover tooltips, and softened Git/Scripts header button borders and chevrons.
+  - **Global surfaces**: scoped global `:focus-visible` outlines off text inputs/textareas with a softer `1.5px` theme ring and slimmed web scrollbars to `6px` low-contrast ghost thumbs.
+  - **Chat, Composer & Stream**: calmed the composer rest/focus frame (removing the permanent 3px outer focus halo), dropped redundant toolbar carets, unified model picker typography to `13px`, inset the attached track bar to avoid corner overhang, fixed `"Show all"` right-rail alignment and duplicate live timers on `WorkingStatusLine`, right-sized desktop scroll-to-bottom to `32×32`, and de-boxed `NewTabPanel` rows.
+  - **IDE Mode, Changes & Source Control**: removed the 1px seam under active IDE tabs, calmed IDE sidebar headers to sentence-case, hid `+0 -0` on clean repos, added `tabular-nums` in `DiffStat`, right-aligned Source Control refresh (moving `"checked Ns ago"` out of the visible summary to stop 1-second text jitter), and replaced boxy `WT` badges with quiet borderless metadata.
+  - **Left Dock, Review, Tasks, Skills, Settings, Spaces & Memory**: separated active vs. inactive dock navigation hierarchy with a divider above `Projects`; hoisted **Review** into the Pimi titlebar (`inPimiTitlebar`), simplified PR branch metadata (`author · head → base`), and calmed inbox filters; fixed the 3px Tasks checkbox misalignment and row padding; hid disabled single-host selectors in Skills/Hooks; upgraded Settings search to `SearchField`, calmed sidebar group labels, tightened page titles, and hid the disabled idle `Update` button; merged the double Spaces Library header with calm neutral cards and removed decorative timeline spines/bullets in Memory.
+
 ## 0.18.7 - 2026-12-14
 
 - **Left sidebar, project hierarchy, lineage & status icon polish**:

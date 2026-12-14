@@ -333,7 +333,7 @@ export const WorkingStatusLine = memo(function WorkingStatusLine({
       </View>
       {/* Match the completed-turn footer: actions precede timing metadata. */}
       {onForkInFlightTurn ? <AssistantForkMenu onFork={onForkInFlightTurn} /> : null}
-      {inFlightTurnStartedAt ? (
+      {inFlightTurnStartedAt && !(modelWaitSince && shown.label === label) ? (
         <DelayedElapsed startedAt={inFlightTurnStartedAt} active={active} />
       ) : null}
       {canShowAll ? <ShowAllButton expanded={expanded} onPress={onToggleSteps} /> : null}
@@ -344,10 +344,11 @@ export const WorkingStatusLine = memo(function WorkingStatusLine({
 const stylesheet = StyleSheet.create((theme) => ({
   content: {
     height: STATUS_LINE_HEIGHT,
+    flex: 1,
+    minWidth: 0,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "flex-start",
-    flexShrink: 1,
     gap: theme.spacing[3],
   },
   loader: {
@@ -395,11 +396,11 @@ const stylesheet = StyleSheet.create((theme) => ({
   },
   label: {
     color: theme.colors.foregroundMuted,
-    fontSize: theme.fontSize.base,
+    fontSize: theme.fontSize.base - 1,
   },
   labelEmphasized: {
     color: theme.colors.foreground,
-    fontSize: theme.fontSize.base,
+    fontSize: theme.fontSize.base - 1,
   },
   count: {
     color: theme.colors.foregroundMuted,

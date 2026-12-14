@@ -365,7 +365,7 @@ const styles = StyleSheet.create((theme) => ({
     height: 30,
     backgroundColor: theme.colors.surface0,
     borderBottomWidth: theme.borderWidth[1],
-    borderBottomColor: theme.colors.borderAccent,
+    borderBottomColor: theme.colors.border,
   },
   header: {
     flexDirection: "row",
@@ -379,7 +379,6 @@ const styles = StyleSheet.create((theme) => ({
     userSelect: "none",
   },
   documentHeader: {
-    elevation: 2,
     height: 28,
     paddingLeft: 0,
     paddingRight: 0,
