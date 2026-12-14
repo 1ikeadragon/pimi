@@ -1,22 +1,17 @@
 import { useCallback } from "react";
 import { useTranslation } from "@/i18n/use-translation";
-import { Pressable, Text, View, type PressableStateCallbackType } from "react-native";
+import { Text, View, type PressableStateCallbackType } from "react-native";
 import { ChevronDown, ChevronUp } from "lucide-react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { isWeb } from "@/constants/platform";
 import { sidebarWorkspaceRowStyles } from "@/components/sidebar/sidebar-workspace-row-content";
 import { DensityIcon } from "@/components/ui/density-icon";
-import { density, densityIconBox } from "@/styles/density";
+import { PressHighlight } from "@/components/ui/press-highlight";
+import { density } from "@/styles/density";
 
 /**
- * The row that ends a truncated group. It is a workspace row that happens to say "Show more", so
- * it takes the workspace row's geometry — height, padding, radius, and both fills — rather than a
- * set of its own. Sitting under a column of rows, anything it does differently reads as a mistake
- * rather than as a distinction.
- *
- * `indented` because the two groupings disagree: status rows sit on their header's label rail and
- * project rows sit flush, so the caller says which list this row is ending. The indent itself is
- * the workspace row's, imported rather than re-derived.
+ * The row that ends a truncated group. Matches `workspaceRow` geometry — height, padding, radius,
+ * and fills — so sitting under a column of rows reads cleanly as part of the same list.
  */
 export function SidebarGroupToggleRow({
   expanded,
@@ -44,11 +39,12 @@ export function SidebarGroupToggleRow({
   );
 
   return (
-    <Pressable
+    <PressHighlight
       accessibilityRole={isWeb ? undefined : "button"}
       accessibilityLabel={label}
       onPress={onPress}
       style={rowStyle}
+      highlightStyle={styles.rowPressed}
       testID={testID}
     >
       {({ hovered, pressed }) => (
@@ -56,7 +52,7 @@ export function SidebarGroupToggleRow({
           <View style={styles.iconSlot}>
             <DensityIcon
               icon={expanded ? ChevronUp : ChevronDown}
-              size="sm"
+              size="xs"
               color={hovered || pressed ? "foreground" : "foregroundMuted"}
             />
           </View>
@@ -65,19 +61,20 @@ export function SidebarGroupToggleRow({
           </Text>
         </>
       )}
-    </Pressable>
+    </PressHighlight>
   );
 }
 
 const styles = StyleSheet.create((theme) => ({
-  // Kept in step with `workspaceRow` in sidebar-workspace-list.tsx and sidebar-status-list.tsx.
   row: {
-    minHeight: density.rowHeight,
-    marginBottom: theme.spacing[0.5],
-    paddingVertical: theme.spacing[2],
+    minHeight: density.sidebarRowHeight,
+    marginBottom: 1,
+    paddingVertical: 0,
     paddingLeft: theme.spacing[2],
-    paddingRight: theme.spacing[3],
-    borderRadius: theme.borderRadius.lg,
+    paddingRight: theme.spacing[1.5],
+    borderRadius: theme.borderRadius.md + 1,
+    borderWidth: 1,
+    borderColor: "transparent",
     flexDirection: "row",
     alignItems: "center",
     gap: theme.spacing[2],
@@ -89,24 +86,22 @@ const styles = StyleSheet.create((theme) => ({
   rowPressed: {
     backgroundColor: theme.colors.surface2,
   },
-  // The width of a workspace row's status slot, so the label lands on the same rail as the
-  // titles above it rather than two points to their left.
   iconSlot: {
-    width: densityIconBox("md"),
-    height: densityIconBox("md"),
+    width: 14,
+    height: 14,
     alignItems: "center",
     justifyContent: "center",
     flexShrink: 0,
   },
   text: {
     color: theme.colors.foregroundMuted,
-    fontSize: theme.fontSize.base,
+    fontSize: theme.fontSize.sm,
     minWidth: 0,
     flexShrink: 1,
   },
   textHovered: {
     color: theme.colors.foreground,
-    fontSize: theme.fontSize.base,
+    fontSize: theme.fontSize.sm,
     minWidth: 0,
     flexShrink: 1,
   },

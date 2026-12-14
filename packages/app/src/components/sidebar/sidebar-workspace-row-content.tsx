@@ -1,8 +1,8 @@
 import { memo, useMemo, useCallback, useState, type ReactNode } from "react";
 import { overridable } from "@/extension-points";
-import { Text, View, type ViewStyle } from "react-native";
-import { StyleSheet } from "react-native-unistyles";
-import { Folder, FolderGit2, Monitor, Target } from "lucide-react-native";
+import { Text, View } from "react-native";
+import { StyleSheet, withUnistyles } from "react-native-unistyles";
+import { Check, CircleAlert, CircleX, Target } from "lucide-react-native";
 import { ProjectStatusIndicator } from "@/components/sidebar/project-leading-visual";
 import type { SidebarSurfaceBackdrop } from "@/styles/surface-backdrop";
 import {
@@ -16,14 +16,11 @@ import {
   hasSidebarWorkspaceTrailing,
   type SidebarWorkspaceTrailing,
 } from "@/components/sidebar/workspace-trailing";
-import type { SidebarStateBucket } from "@/utils/sidebar-agent-state";
 import { getStatusDotColor } from "@/utils/status-dot-color";
-import {
-  STATUS_INDICATOR_DOT_SIZE,
-  STATUS_INDICATOR_FILLED_DOT_SIZE,
-} from "@/utils/status-indicator-geometry";
+import { STATUS_INDICATOR_FILLED_DOT_SIZE } from "@/utils/status-indicator-geometry";
 import { shouldRenderSyncedStatusLoader } from "@/utils/status-loader";
 import { StatusRing } from "@/components/status-ring";
+import type { Theme } from "@/styles/theme";
 import { useSidebarChatTitle } from "@/components/sidebar/sidebar-workspace-title";
 import { DensityIcon } from "@/components/ui/density-icon";
 import { SCRIM_WIDTH, TrailingActionScrim } from "@/components/ui/trailing-action-scrim";
@@ -168,7 +165,6 @@ const SidebarWorkspaceRowContentBase = memo(function SidebarWorkspaceRowContent(
         ) : (
           <WorkspaceStatusIndicator
             bucket={workspace.statusBucket}
-            workspaceKind={workspace.workspaceKind}
             loading={isLoading}
             reserveIdleSpace={reserveIdleStatusIndicatorSpace}
           />
@@ -247,21 +243,29 @@ function openPimiPullRequest(workspace: SidebarWorkspaceEntry): (() => void) | u
   };
 }
 
+const ThemedCheck = withUnistyles(Check);
+const ThemedCircleAlert = withUnistyles(CircleAlert);
+const ThemedCircleX = withUnistyles(CircleX);
+
+const needsInputIconProps = (theme: Theme) => ({
+  color: getStatusDotColor({ theme, bucket: "needs_input" }) ?? theme.colors.statusWarning,
+});
+const failedIconProps = (theme: Theme) => ({
+  color: getStatusDotColor({ theme, bucket: "failed" }) ?? theme.colors.statusDanger,
+});
+const doneIconProps = (theme: Theme) => ({
+  color: theme.colors.foregroundExtraMuted,
+});
+
 function WorkspaceStatusIndicator({
   bucket,
-  workspaceKind,
   loading = false,
   reserveIdleSpace = true,
 }: {
   bucket: SidebarWorkspaceEntry["statusBucket"];
-  workspaceKind: SidebarWorkspaceEntry["workspaceKind"];
   loading?: boolean;
   reserveIdleSpace?: boolean;
 }) {
-  // Busy is the only status that moves, and it is the ring rather than a dot for the same
-  // reason it is a dot elsewhere: every status in the sidebar sits in this one slot, so busy
-  // has to fill it without displacing anything. A row starting up and a row working are both
-  // busy, so they share the ring and differ only in testID.
   if (loading) {
     return (
       <View style={styles.workspaceStatusDot} testID="workspace-status-indicator-loading">
@@ -281,7 +285,15 @@ function WorkspaceStatusIndicator({
   if (bucket === "needs_input") {
     return (
       <View style={styles.workspaceStatusDot} testID="workspace-status-indicator-needs_input">
-        <View style={styles.needsInputRing} />
+        <ThemedCircleAlert size={13} strokeWidth={2} uniProps={needsInputIconProps} />
+      </View>
+    );
+  }
+
+  if (bucket === "failed") {
+    return (
+      <View style={styles.workspaceStatusDot} testID="workspace-status-indicator-failed">
+        <ThemedCircleX size={13} strokeWidth={2} uniProps={failedIconProps} />
       </View>
     );
   }
@@ -289,54 +301,21 @@ function WorkspaceStatusIndicator({
   if (bucket === "attention") {
     return (
       <View style={styles.workspaceStatusDot} testID="workspace-status-indicator-attention">
-        <View style={styles.standaloneStatusDot} />
+        <View style={styles.attentionHalo}>
+          <View style={styles.standaloneStatusDot} />
+        </View>
       </View>
     );
   }
 
-  if (bucket === "done") {
-    // An idle row still gets a dot rather than an empty slot. Nested rows are marked as
-    // workspaces by indentation alone, and with nothing in the leading slot the rail has no
-    // edge to read against — a workspace carrying its own glyph starts looking like a project
-    // header. The dot is muted to half opacity so it holds the rail without reporting status.
-    return reserveIdleSpace ? (
-      <View style={styles.workspaceStatusDot} testID="workspace-status-indicator-done">
-        <View style={styles.idleStatusDot} />
+  // Done / settled: crisp minimal check mark held at low contrast so active and unread rows lead.
+  return reserveIdleSpace ? (
+    <View style={styles.workspaceStatusDot} testID="workspace-status-indicator-done">
+      <View style={styles.doneCheckWrap}>
+        <ThemedCheck size={12} strokeWidth={2.1} uniProps={doneIconProps} />
       </View>
-    ) : null;
-  }
-
-  let KindIcon: typeof Monitor;
-  if (workspaceKind === "local_checkout") KindIcon = Monitor;
-  else if (workspaceKind === "worktree") KindIcon = FolderGit2;
-  else KindIcon = Folder;
-
-  const dotColorStyle = getStatusDotColorStyle(bucket);
-  return (
-    <View style={styles.workspaceStatusDot} testID={`workspace-status-indicator-${bucket}`}>
-      <DensityIcon icon={KindIcon} size="sm" color="foregroundMuted" />
-      {dotColorStyle ? <StatusDotOverlay dotColorStyle={dotColorStyle} /> : null}
     </View>
-  );
-}
-
-function StatusDotOverlay({ dotColorStyle }: { dotColorStyle: ViewStyle }) {
-  return <View style={[styles.statusDotOverlay, dotColorStyle]} />;
-}
-
-function getStatusDotColorStyle(bucket: SidebarStateBucket) {
-  switch (bucket) {
-    case "needs_input":
-      return styles.statusDotNeedsInput;
-    case "failed":
-      return styles.statusDotFailed;
-    case "running":
-      return styles.statusDotRunning;
-    case "attention":
-      return styles.statusDotAttention;
-    case "done":
-      return null;
-  }
+  ) : null;
 }
 
 export const sidebarWorkspaceRowStyles = StyleSheet.create((theme) => ({
@@ -344,16 +323,12 @@ export const sidebarWorkspaceRowStyles = StyleSheet.create((theme) => ({
   // status group header. Both groupings share this one indent, so every grouped workspace row
   // in the sidebar sits on the same rail regardless of how the list is grouped. Pinned rows
   // are not grouped and stay flush.
-  //
-  // It is row padding rather than a margin on the list, because the row's hover and selected
-  // backgrounds have to keep spanning the group's full width. Indenting the container instead
-  // pulls the highlight in with the content and the row stops lining up with its header.
   rowIndented: {
-    paddingLeft: theme.spacing[2] + theme.spacing[2],
+    paddingLeft: theme.spacing[3.5],
   },
   rowRight: {
     flexDirection: "row",
-    alignItems: "flex-start",
+    alignItems: "center",
     gap: theme.spacing[2],
     flexShrink: 0,
   },
@@ -576,15 +551,7 @@ const styles = StyleSheet.create((theme) => ({
   workspaceMeta: {
     flexShrink: 1,
     minWidth: 0,
-    maxWidth: "46%",
-  },
-  // Attention is a filled dot with a halo: shape carries the state, and idle is the hollow ring.
-  needsInputRing: {
-    width: 7,
-    height: 7,
-    borderRadius: theme.borderRadius.full,
-    backgroundColor: getStatusDotColor({ theme, bucket: "needs_input" }) ?? undefined,
-    boxShadow: `0 0 0 3px color-mix(in srgb, ${getStatusDotColor({ theme, bucket: "needs_input" }) ?? "transparent"} 28%, transparent)`,
+    maxWidth: "42%",
   },
   shortcutBadgeOverlay: {
     position: "absolute",
@@ -605,14 +572,13 @@ const styles = StyleSheet.create((theme) => ({
     alignItems: "center",
     justifyContent: "center",
   },
-  statusDotOverlay: {
-    position: "absolute",
-    right: 0,
-    bottom: 0,
-    width: STATUS_INDICATOR_DOT_SIZE,
-    height: STATUS_INDICATOR_DOT_SIZE,
+  attentionHalo: {
+    width: 12,
+    height: 12,
     borderRadius: theme.borderRadius.full,
-    borderWidth: 1,
+    backgroundColor: theme.colors.statusSuccessTint,
+    alignItems: "center",
+    justifyContent: "center",
   },
   standaloneStatusDot: {
     width: STATUS_INDICATOR_FILLED_DOT_SIZE,
@@ -620,13 +586,10 @@ const styles = StyleSheet.create((theme) => ({
     borderRadius: theme.borderRadius.full,
     backgroundColor: getStatusDotColor({ theme, bucket: "attention" }) ?? undefined,
   },
-  // Idle is a hollow ring: shape carries the state, so it needs no opacity to stay quiet.
-  idleStatusDot: {
-    width: 8,
-    height: 8,
-    borderRadius: theme.borderRadius.full,
-    borderWidth: 1.5,
-    borderColor: theme.colors.foregroundExtraMuted,
+  doneCheckWrap: {
+    opacity: 0.62,
+    alignItems: "center",
+    justifyContent: "center",
   },
   // The title owns the first line outright now that the host, change request and CI moved
   // to the meta row, so it takes the full width the trailing slot leaves behind.
@@ -647,21 +610,5 @@ const styles = StyleSheet.create((theme) => ({
   },
   workspaceBranchTextActive: {
     color: theme.colors.foreground,
-  },
-  statusDotNeedsInput: {
-    backgroundColor: getStatusDotColor({ theme, bucket: "needs_input" }) ?? undefined,
-    borderColor: theme.colors.surface0,
-  },
-  statusDotFailed: {
-    backgroundColor: getStatusDotColor({ theme, bucket: "failed" }) ?? undefined,
-    borderColor: theme.colors.surface0,
-  },
-  statusDotRunning: {
-    backgroundColor: getStatusDotColor({ theme, bucket: "running" }) ?? undefined,
-    borderColor: theme.colors.surface0,
-  },
-  statusDotAttention: {
-    backgroundColor: getStatusDotColor({ theme, bucket: "attention" }) ?? undefined,
-    borderColor: theme.colors.surface0,
   },
 }));

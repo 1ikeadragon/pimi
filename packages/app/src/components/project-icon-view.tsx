@@ -45,45 +45,30 @@ export function ProjectIconView({
 }) {
   // The uploaded image is sized but never clipped — see projectIconRadius.
   const box = useMemo(() => ({ width: size, height: size }), [size]);
-  const fallbackStyles = useMemo(
-    () => [
+  const fallbackStyles = useMemo(() => {
+    const bg = identityColor(deriveIdentityColorName(projectViewKey));
+    const radius = size <= 16 ? 5 : projectIconRadius(size);
+    return [
       box,
-      { borderRadius: projectIconRadius(size) },
+      { borderRadius: radius, backgroundColor: bg },
       FALLBACK_LAYOUT,
-      { backgroundColor: identityColor(deriveIdentityColorName(projectViewKey)) },
-    ],
-    [box, size, projectViewKey],
+      size <= 16 ? COMPACT_TILE_POLISH : null,
+    ];
+  }, [box, size, projectViewKey]);
+  const textStyles = useMemo(
+    () => [textStyle, WHITE_TEXT, size <= 16 ? COMPACT_TEXT_POLISH : null],
+    [size, textStyle],
   );
-  const textStyles = useMemo(() => [textStyle, WHITE_TEXT], [textStyle]);
 
-  // At sidebar size the generated icon is a quiet colour square, not a letter tile.
-  const swatch = size <= 16;
-  const boxCentered = useMemo(() => [box, FALLBACK_LAYOUT], [box]);
-  const swatchStyles = useMemo(
-    () => [
-      box,
-      FALLBACK_LAYOUT,
-      {
-        width: 8,
-        height: 8,
-        borderRadius: 2,
-        backgroundColor: identityColor(deriveIdentityColorName(projectViewKey)),
-      },
-    ],
-    [box, projectViewKey],
-  );
   const fallback = useMemo(
-    () =>
-      swatch ? (
-        <View style={boxCentered}>
-          <View style={swatchStyles} />
-        </View>
-      ) : (
-        <View style={fallbackStyles}>
-          <Text style={textStyles}>{initial}</Text>
-        </View>
-      ),
-    [boxCentered, fallbackStyles, initial, swatch, swatchStyles, textStyles],
+    () => (
+      <View style={fallbackStyles}>
+        <Text style={textStyles} numberOfLines={1}>
+          {initial}
+        </Text>
+      </View>
+    ),
+    [fallbackStyles, initial, textStyles],
   );
 
   return iconDataUri ? (
@@ -92,3 +77,14 @@ export function ProjectIconView({
     fallback
   );
 }
+
+const COMPACT_TILE_POLISH = {
+  borderWidth: 1,
+  borderColor: "rgba(255, 255, 255, 0.14)",
+} as const;
+
+const COMPACT_TEXT_POLISH = {
+  fontWeight: "600" as const,
+  letterSpacing: -0.2,
+  includeFontPadding: false,
+} as const;

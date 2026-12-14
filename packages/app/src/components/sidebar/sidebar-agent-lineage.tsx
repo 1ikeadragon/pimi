@@ -7,7 +7,8 @@ import {
   type StyleProp,
   type ViewStyle,
 } from "react-native";
-import { StyleSheet } from "react-native-unistyles";
+import { StyleSheet, withUnistyles } from "react-native-unistyles";
+import { GitFork } from "lucide-react-native";
 import { ThemedChevron, chevronColorMapping } from "@/git/themed-chevron";
 import equal from "fast-deep-equal";
 import { useStoreWithEqualityFn } from "zustand/traditional";
@@ -23,6 +24,7 @@ import { usePanelStore } from "@/stores/panel-store";
 import { useSidebarCollapsedSectionsStore } from "@/stores/sidebar-collapsed-sections-store";
 import { useSessionStore } from "@/stores/session-store";
 import { density, densityIconBox } from "@/styles/density";
+import type { Theme } from "@/styles/theme";
 import { useProviderSubagentStore } from "@/subagents/provider-store";
 import {
   selectSidebarLineage,
@@ -30,12 +32,23 @@ import {
   type SidebarLineage,
   type SidebarLineageWorker,
 } from "@/subagents/sidebar-lineage";
-import { SUBAGENT_STATUS_LABEL_KEYS } from "@/subagents/status";
+import { SUBAGENT_STATUS_LABEL_KEYS, type SubagentStatusBucket } from "@/subagents/status";
 import { SubagentStatusDot } from "@/subagents/status-dot";
 import { resolveRowLabel } from "@/subagents/track-presentation";
 import { navigateToAgent } from "@/utils/navigate-to-agent";
 
-const PROVIDER_GLYPH_SIZE = 14;
+const PROVIDER_GLYPH_SIZE = 13;
+const ThemedGitFork = withUnistyles(GitFork);
+const lineageIconMapping = (theme: Theme) => ({
+  color: theme.colors.foregroundExtraMuted,
+});
+
+function summarizeWorkerBucket(workers: readonly SidebarLineageWorker[]): SubagentStatusBucket {
+  if (workers.some((w) => w.bucket === "needs_input")) return "needs_input";
+  if (workers.some((w) => w.bucket === "failed")) return "failed";
+  if (workers.some((w) => w.bucket === "running")) return "running";
+  return "done";
+}
 
 // Mirrors the workspace row's press: navigation only closes the compact sidebar when it reveals a
 // different workspace, so a row in the workspace already shown closes it itself.
@@ -138,11 +151,15 @@ function SidebarChatLineage({
 /** Folds one chat's subagents into this one muted line. Other chats stay as they are. */
 function SidebarLineageToggle({
   collapsed,
+  count,
+  summaryBucket,
   onToggle,
   indentStyle,
   testID,
 }: {
   collapsed: boolean;
+  count: number;
+  summaryBucket: SubagentStatusBucket;
   onToggle: () => void;
   indentStyle: StyleProp<ViewStyle>;
   testID: string;
@@ -152,24 +169,29 @@ function SidebarLineageToggle({
   return (
     <View style={[styles.lineage, indentStyle]}>
       <View style={styles.workspaceStatusSpacer} />
-      <View style={styles.workers}>
+      <View style={styles.toggleContainer}>
         <PressHighlight
           accessibilityRole={isWeb ? undefined : "button"}
-          accessibilityLabel={label}
+          accessibilityLabel={`${label} (${count})`}
           accessibilityState={collapsed ? COLLAPSED_STATE : EXPANDED_STATE}
           onPress={onToggle}
           style={toggleRowStyle}
           highlightStyle={styles.rowPressed}
           testID={testID}
         >
-          <View style={styles.glyphSlot}>
+          <View style={styles.lineageGlyphPair}>
             <View style={collapsed ? undefined : styles.chevronOpen}>
-              <ThemedChevron size={12} uniProps={chevronColorMapping} />
+              <ThemedChevron size={10} strokeWidth={2.2} uniProps={chevronColorMapping} />
             </View>
+            <ThemedGitFork size={11.5} strokeWidth={1.9} uniProps={lineageIconMapping} />
           </View>
           <Text style={styles.toggleText} numberOfLines={1}>
             {label}
           </Text>
+          {collapsed && summaryBucket !== "done" ? (
+            <SubagentStatusDot bucket={summaryBucket} variant="dot" />
+          ) : null}
+          <Text style={styles.toggleCount}>{count}</Text>
         </PressHighlight>
       </View>
     </View>
@@ -196,9 +218,12 @@ function SidebarWorkerList({
     [toggleLineageCollapsed, chatKey],
   );
   if (workers.length === 0) return null;
+  const summaryBucket = summarizeWorkerBucket(workers);
   const toggle = (
     <SidebarLineageToggle
       collapsed={collapsed}
+      count={workers.length}
+      summaryBucket={summaryBucket}
       onToggle={toggleCollapsed}
       indentStyle={indentStyle}
       testID={`sidebar-agent-lineage-toggle-${chatKey}`}
@@ -209,9 +234,9 @@ function SidebarWorkerList({
     <>
       {toggle}
       <View style={[styles.lineage, indentStyle]}>
-        {/* Subagents sit on the chat title's rail: this spacer stands in for the status slot. */}
+        {/* Subagents sit on the chat title's rail with a subtle vertical connector line. */}
         <View style={styles.workspaceStatusSpacer} />
-        <View style={styles.workers}>
+        <View style={styles.workersRail}>
           {workers.map((worker) => (
             <SidebarLineageWorkerRow key={workerKey(worker)} worker={worker} />
           ))}
@@ -256,11 +281,9 @@ function SidebarLineageWorkerRow({ worker }: { worker: SidebarLineageWorker }) {
       <LabelDots serverId={worker.serverId} target={labelTarget} />
       <SubagentStatusDot
         bucket={worker.bucket}
+        variant="indicator"
         testID={`sidebar-agent-lineage-status-${worker.bucket}`}
       />
-      <Text style={styles.statusText} numberOfLines={1}>
-        {status}
-      </Text>
     </PressHighlight>
   );
 }
@@ -278,21 +301,26 @@ const styles = StyleSheet.create((theme) => ({
     flexDirection: "row",
     paddingLeft: theme.spacing[2],
     gap: theme.spacing[2],
-    marginBottom: theme.spacing[0.5],
+    marginBottom: 1,
   },
   workspaceStatusSpacer: {
-    width: densityIconBox("md"),
+    width: 14,
     flexShrink: 0,
+  },
+  toggleContainer: {
+    flex: 1,
+    minWidth: 0,
+    paddingLeft: 2,
   },
   row: {
     flex: 1,
     minWidth: 0,
-    minHeight: density.tightRowHeight,
+    minHeight: density.sidebarGroupHeight,
     flexDirection: "row",
     alignItems: "center",
-    gap: theme.spacing[2],
-    paddingHorizontal: theme.spacing[1],
-    paddingRight: theme.spacing[3],
+    gap: theme.spacing[1.5],
+    paddingHorizontal: theme.spacing[1.5],
+    paddingRight: theme.spacing[2],
     borderRadius: theme.borderRadius.md,
     userSelect: "none",
   },
@@ -300,13 +328,20 @@ const styles = StyleSheet.create((theme) => ({
   toggleRow: {
     flex: 1,
     minWidth: 0,
+    minHeight: 22,
     flexDirection: "row",
     alignItems: "center",
-    gap: theme.spacing[2],
-    paddingRight: theme.spacing[3],
-    paddingVertical: theme.spacing[0.5],
+    gap: theme.spacing[1.5],
+    paddingHorizontal: theme.spacing[1.5],
+    paddingRight: theme.spacing[2],
     borderRadius: theme.borderRadius.md,
     userSelect: "none",
+  },
+  lineageGlyphPair: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+    flexShrink: 0,
   },
   chevronOpen: {
     transform: [{ rotate: "90deg" }],
@@ -315,7 +350,14 @@ const styles = StyleSheet.create((theme) => ({
     flex: 1,
     minWidth: 0,
     color: theme.colors.foregroundExtraMuted,
-    fontSize: theme.fontSize.sm,
+    fontSize: 11.5,
+    fontWeight: "500",
+  },
+  toggleCount: {
+    fontSize: 11,
+    color: theme.colors.foregroundExtraMuted,
+    fontVariant: ["tabular-nums"],
+    flexShrink: 0,
   },
   rowHovered: {
     backgroundColor: theme.colors.surfaceSidebarHover,
@@ -323,11 +365,15 @@ const styles = StyleSheet.create((theme) => ({
   rowPressed: {
     backgroundColor: theme.colors.surface2,
   },
-  // Subagents nest one level under the chat title's rail.
-  workers: {
+  // Subagents nest cleanly under the lineage glyph with a subtle vertical connector line.
+  workersRail: {
     flex: 1,
     minWidth: 0,
-    paddingLeft: densityIconBox("sm"),
+    marginLeft: 7,
+    paddingLeft: theme.spacing[2],
+    borderLeftWidth: 1,
+    borderLeftColor: theme.colors.border,
+    gap: 1,
   },
   glyphSlot: {
     width: densityIconBox("sm"),
@@ -338,11 +384,6 @@ const styles = StyleSheet.create((theme) => ({
   workerTitle: {
     flex: 1,
     minWidth: 0,
-    color: theme.colors.foregroundMuted,
-    fontSize: theme.fontSize.sm,
-  },
-  statusText: {
-    flexShrink: 0,
     color: theme.colors.foregroundMuted,
     fontSize: theme.fontSize.sm,
   },

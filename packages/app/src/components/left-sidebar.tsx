@@ -1153,6 +1153,7 @@ function WorkspacesSectionHeader({ onAddProject }: { onAddProject?: () => void }
           testID="sidebar-add-project"
           label={t("sidebar.actions.addProject")}
           icon={FolderPlus}
+          iconSizeAdjustment={-2}
         />
       ) : null}
       <Tooltip delayDuration={300}>

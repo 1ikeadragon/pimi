@@ -2706,18 +2706,25 @@ export class Session {
         return emitStatus(
           "agent.skills.reconcile.response",
           msg.requestId,
-          this.orchestrationSkills.reconcile(),
+          this.orchestrationSkills.reconcile().then((status) => {
+            this.agentManager.slashCommands.clear();
+            return status;
+          }),
         );
       case "agent.skills.uninstall.request":
         return emitStatus(
           "agent.skills.uninstall.response",
           msg.requestId,
-          this.orchestrationSkills.uninstall(),
+          this.orchestrationSkills.uninstall().then((status) => {
+            this.agentManager.slashCommands.clear();
+            return status;
+          }),
         );
       case "agent.skills.save_selection.request":
         return this.orchestrationSkills
           .saveSelection(msg.selection, msg.confirmedRemovals)
           .then((result) => {
+            this.agentManager.slashCommands.clear();
             this.emit({
               type: "agent.skills.save_selection.response",
               payload: { requestId: msg.requestId, ...result },
@@ -2736,11 +2743,16 @@ export class Session {
         return emitStatus(
           "agent.skills.write.response",
           msg.requestId,
-          this.orchestrationSkills.writeHostSkill({
-            name: msg.name,
-            markdown: msg.markdown,
-            homes: msg.homes,
-          }),
+          this.orchestrationSkills
+            .writeHostSkill({
+              name: msg.name,
+              markdown: msg.markdown,
+              homes: msg.homes,
+            })
+            .then((status) => {
+              this.agentManager.slashCommands.clear();
+              return status;
+            }),
         );
       case "agent.skills.import_legacy_selection.request":
         return this.orchestrationSkills
@@ -3435,6 +3447,9 @@ export class Session {
       case "scm.github.remove_account.request":
       case "scm.github.import_local.request":
       case "scm.github.test_account.request":
+      case "scm.github.oauth_device.start.request":
+      case "scm.github.oauth_device.poll.request":
+      case "scm.github.oauth_device.cancel.request":
         return handleScmGitHubRequest(msg, (outbound) => this.emit(outbound));
       case "agent.btw.ask.request":
         return this.handleAgentBtwAskRequest(msg);

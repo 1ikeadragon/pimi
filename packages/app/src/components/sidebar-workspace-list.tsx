@@ -31,7 +31,7 @@ import {
   type ActiveWorkspaceSelection,
 } from "@/stores/navigation-active-workspace-store";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
-import { density, densityIconBox, densityIconProps } from "@/styles/density";
+import { density, densityIconProps } from "@/styles/density";
 import type { Theme } from "@/styles/theme";
 import type { SidebarSurfaceBackdrop } from "@/styles/surface-backdrop";
 import { getSidebarRowBackdrop } from "@/components/sidebar/sidebar-row-backdrop";
@@ -111,6 +111,7 @@ import {
   SidebarWorkspaceRowFrame,
   SidebarWorkspaceRowContent,
   SidebarWorkspaceShortcutBadge,
+  sidebarWorkspaceRowStyles,
   resolveTrailingActionVisibility,
   SidebarWorkspaceTrailingActionBase,
   SidebarWorkspaceTrailingActionOverlay,
@@ -254,6 +255,8 @@ interface ProjectHeaderRowProps {
   statusBucket: SidebarStateBucket | null;
   selected?: boolean;
   chevron: "expand" | "collapse" | null;
+  collapsed?: boolean;
+  workspaceCount?: number;
   onPress: () => void;
   worktreeTarget: SidebarProjectHostTarget | null;
   isProjectActive?: boolean;
@@ -377,11 +380,13 @@ function projectKebabStyle({
 }
 
 function getProjectWorkspaceRowStyle({
+  indented = false,
   isDragging,
   isPressed,
   selected,
   isHovered,
 }: {
+  indented?: boolean;
   isDragging: boolean;
   isPressed: boolean;
   selected: boolean;
@@ -389,6 +394,7 @@ function getProjectWorkspaceRowStyle({
 }) {
   return [
     styles.workspaceRow,
+    indented && sidebarWorkspaceRowStyles.rowIndented,
     isHovered && styles.workspaceRowHovered,
     selected && styles.sidebarRowSelected,
     isDragging && styles.workspaceRowDragging,
@@ -878,6 +884,27 @@ function NewWorkspaceGhostRow({
   );
 }
 
+function ProjectHeaderTitle({
+  displayName,
+  collapsed,
+  workspaceCount,
+}: {
+  displayName: string;
+  collapsed: boolean;
+  workspaceCount: number;
+}) {
+  return (
+    <View style={styles.projectTitleGroup}>
+      <Text style={styles.projectTitle} numberOfLines={1}>
+        {displayName}
+      </Text>
+      {collapsed && workspaceCount > 0 ? (
+        <Text style={styles.projectCount}>{workspaceCount}</Text>
+      ) : null}
+    </View>
+  );
+}
+
 function ProjectHeaderRow({
   project,
   displayName,
@@ -885,6 +912,8 @@ function ProjectHeaderRow({
   statusBucket,
   selected = false,
   chevron,
+  collapsed = false,
+  workspaceCount = 0,
   onPress,
   worktreeTarget,
   isProjectActive = false,
@@ -985,11 +1014,11 @@ function ProjectHeaderRow({
           isArchiving={isArchiving}
         />
 
-        <View style={styles.projectTitleGroup}>
-          <Text style={styles.projectTitle} numberOfLines={1}>
-            {displayName}
-          </Text>
-        </View>
+        <ProjectHeaderTitle
+          displayName={displayName}
+          collapsed={collapsed}
+          workspaceCount={workspaceCount}
+        />
       </View>
       <ProjectRowTrailingActions
         projectViewKey={project.viewKey}
@@ -1141,12 +1170,15 @@ function WorkspaceRowInner({
   }, [interaction]);
   const accessibilityState = useMemo(() => ({ selected }), [selected]);
 
+  const indented = !leadingProjectName;
+
   return (
-    <SidebarWorkspaceRowFrame workspace={workspace} isDragging={isDragging}>
+    <SidebarWorkspaceRowFrame workspace={workspace} isDragging={isDragging} indented={indented}>
       {({ isHovered, contextMenuOpen, onContextMenuOpenChange, hoverHandlers }) => {
         const isDesktop = !isTouchPlatform;
         const serviceSummary = isDesktop ? selectWorkspaceServiceSummary(workspace.scripts) : null;
         const workspaceRowStyle = getProjectWorkspaceRowStyle({
+          indented,
           isDragging,
           isPressed,
           selected,
@@ -1803,6 +1835,7 @@ function ProjectBlock({
             <SidebarGroupToggleRow
               expanded={workspacesExpanded}
               onPress={toggleWorkspacesExpanded}
+              indented
               testID={`sidebar-project-show-more-${project.viewKey}`}
             />
           ) : null}
@@ -1833,6 +1866,8 @@ function ProjectBlock({
         statusBucket={aggregateStatusBucket}
         selected={false}
         chevron={rowModel.chevron}
+        collapsed={collapsed}
+        workspaceCount={project.workspaces.length}
         onPress={handleToggleCollapsed}
         worktreeTarget={
           rowModel.trailingAction.kind === "new_workspace" ? rowModel.trailingAction.target : null
@@ -2606,22 +2641,18 @@ const styles = StyleSheet.create((theme) => ({
   // the rows underneath the header, so a collapsed project gives it back and a column of collapsed
   // headers closes up to the pitch of a list instead of staying spaced for content that is gone.
   projectBlockExpanded: {
-    paddingBottom: 0,
+    paddingBottom: theme.spacing[2],
   },
   workspaceListContainer: {},
-  // Kept in step with `workspaceRow` above. It stands in a project's list where a workspace row
-  // would be, so it takes that row's geometry and both of its fills.
-  //
-  // The one departure is the extra left padding: it only ever renders under its project header, so
-  // the step in reads as belonging to that project. Padding rather than margin, so the hover and
-  // pressed fills stay the same box as every other row in the sidebar.
   newWorkspaceGhostRow: {
     minHeight: density.sidebarRowHeight,
     marginBottom: 1,
     paddingVertical: 0,
-    paddingLeft: theme.spacing[4],
-    paddingRight: theme.spacing[3],
-    borderRadius: theme.borderRadius.lg,
+    paddingLeft: theme.spacing[3.5],
+    paddingRight: theme.spacing[1.5],
+    borderRadius: theme.borderRadius.md + 1,
+    borderWidth: 1,
+    borderColor: "transparent",
     flexDirection: "row",
     alignItems: "center",
     gap: theme.spacing[2],
@@ -2633,23 +2664,22 @@ const styles = StyleSheet.create((theme) => ({
   newWorkspaceGhostRowPressed: {
     backgroundColor: theme.colors.surface2,
   },
-  // The width of a workspace row's status slot, so the label lands on the same rail as the
-  // titles above it.
+  // Matches the 14px workspace status slot so the label lands on the exact same title rail.
   newWorkspaceGhostIconSlot: {
-    width: densityIconBox("md"),
-    height: densityIconBox("md"),
+    width: 14,
+    height: 14,
     alignItems: "center",
     justifyContent: "center",
     flexShrink: 0,
   },
   newWorkspaceGhostText: {
     color: theme.colors.foregroundMuted,
-    fontSize: theme.fontSize.base,
+    fontSize: theme.fontSize.base - 1,
     minWidth: 0,
     flexShrink: 1,
   },
   newWorkspaceGhostTextHovered: {
-    fontSize: theme.fontSize.base,
+    fontSize: theme.fontSize.base - 1,
     minWidth: 0,
     flexShrink: 1,
     color: theme.colors.foreground,
@@ -2660,8 +2690,8 @@ const styles = StyleSheet.create((theme) => ({
     paddingVertical: 0,
     paddingHorizontal: theme.spacing[1.5],
     borderRadius: theme.borderRadius.md,
-    marginTop: theme.spacing[2],
-    marginBottom: 1,
+    marginTop: 2,
+    marginBottom: 2,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
@@ -2692,16 +2722,24 @@ const styles = StyleSheet.create((theme) => ({
   projectTitleGroup: {
     flexDirection: "row",
     alignItems: "center",
-    gap: theme.spacing[1],
+    gap: theme.spacing[1.5],
     flex: 1,
     minWidth: 0,
   },
   projectTitle: {
-    color: theme.colors.foregroundMuted,
-    fontSize: theme.fontSize.sm,
-    fontWeight: "500",
+    color: theme.colors.foreground,
+    fontSize: 12.5,
+    fontWeight: "600",
+    letterSpacing: -0.1,
     minWidth: 0,
     flexShrink: 1,
+  },
+  projectCount: {
+    color: theme.colors.foregroundExtraMuted,
+    fontSize: 11,
+    fontWeight: "500",
+    fontVariant: ["tabular-nums"],
+    flexShrink: 0,
   },
   projectActionButton: {
     flexDirection: "row",
@@ -2738,9 +2776,7 @@ const styles = StyleSheet.create((theme) => ({
     alignItems: "center",
     gap: 2,
     flexShrink: 0,
-    // MoreVertical paints only around the center of its 14px SVG. Keep the 24px controls,
-    // but pull their painted edge through the unused view-box space onto the row rail.
-    marginRight: -6,
+    marginRight: -2,
   },
   projectKebabButton: {
     // Larger on touch so the kebab is an easy tap target. The negative margins keep its

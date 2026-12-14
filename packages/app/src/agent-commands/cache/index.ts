@@ -6,10 +6,16 @@ import { normalizeWorkspacePath } from "@/utils/workspace-identity";
 
 export const AGENT_COMMANDS_QUERY_ROOT = "agentCommands";
 export const sessionCommandQueryPolicy = {
-  staleTime: 600_000,
+  staleTime: 15_000,
   gcTime: 1_800_000,
   refetchOnMount: true,
-  refetchOnWindowFocus: false,
+  refetchOnWindowFocus: true,
+} as const;
+export const draftCommandQueryPolicy = {
+  staleTime: 15_000,
+  gcTime: 300_000,
+  refetchOnMount: true,
+  refetchOnWindowFocus: true,
 } as const;
 
 export interface AgentCommandsDraftConfig {

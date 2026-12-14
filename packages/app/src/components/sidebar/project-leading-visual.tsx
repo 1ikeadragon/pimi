@@ -1,8 +1,9 @@
-import { ActivityIndicator, View, type ViewStyle } from "react-native";
+import { View, type ViewStyle } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { useTranslation } from "@/i18n/use-translation";
 import { ChevronDown, ChevronRight, CircleAlert } from "lucide-react-native";
 import { ProjectIconView } from "@/components/project-icon-view";
+import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { getStatusBucketLabel } from "@/hooks/sidebar-status-view-model";
 import { densityIconBox, densityIconProps } from "@/styles/density";
 import type { Theme } from "@/styles/theme";
@@ -42,8 +43,10 @@ const STATUS_BADGE_OFFSET = -4;
 const DensityProjectIconView = withUnistyles(ProjectIconView);
 const projectIconProps = densityIconProps("md", () => ({}));
 
-const ThemedActivityIndicator = withUnistyles(ActivityIndicator);
+const ThemedLoadingSpinner = withUnistyles(LoadingSpinner);
 const ThemedCircleAlert = withUnistyles(CircleAlert);
+const ThemedChevronDown = withUnistyles(ChevronDown);
+const ThemedChevronRight = withUnistyles(ChevronRight);
 
 const foregroundMutedColorMapping = (theme: Theme) => ({
   color: theme.colors.foregroundMuted,
@@ -89,7 +92,7 @@ export function ProjectLeadingVisual({
   if (isArchiving) {
     return (
       <View style={styles.projectLeadingVisualSlot} testID="project-status-indicator-archiving">
-        <ThemedActivityIndicator size={8} uniProps={foregroundMutedColorMapping} />
+        <ThemedLoadingSpinner size={12} uniProps={foregroundMutedColorMapping} />
       </View>
     );
   }
@@ -248,9 +251,9 @@ function ProjectInlineChevron({ chevron }: { chevron: "expand" | "collapse" | nu
     return null;
   }
   if (chevron === "collapse") {
-    return <ChevronDown size={14} color="#9ca3af" />;
+    return <ThemedChevronDown size={13} strokeWidth={2} uniProps={foregroundMutedColorMapping} />;
   }
-  return <ChevronRight size={14} color="#9ca3af" />;
+  return <ThemedChevronRight size={13} strokeWidth={2} uniProps={foregroundMutedColorMapping} />;
 }
 
 function getStatusDotColorStyle(bucket: ProjectStatusBadgeDotBucket): ViewStyle {
@@ -291,7 +294,9 @@ const styles = StyleSheet.create((theme) => {
       height: densityIconBox("md"),
     },
     projectIconFallbackText: {
-      fontSize: 9,
+      fontSize: 9.5,
+      lineHeight: 11,
+      fontWeight: "600",
     },
     // The shell the alert and dot statuses share. It straddles the icon's bottom-right corner
     // (half in, half out) so the lettered project box stays readable. The shell is a knockout:

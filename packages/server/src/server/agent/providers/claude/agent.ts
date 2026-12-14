@@ -3323,6 +3323,20 @@ class ClaudeAgentSession implements AgentSession {
 
   async listCommands(): Promise<AgentSlashCommand[]> {
     const q = await this.ensureControlQuery();
+    let reloadedSkills: readonly { name: string; description: string; argumentHint: string }[] = [];
+    if (typeof q.reloadSkills === "function") {
+      try {
+        const reloaded = await q.reloadSkills();
+        if (Array.isArray(reloaded?.skills)) {
+          reloadedSkills = reloaded.skills;
+        }
+      } catch (error) {
+        this.logger.debug(
+          { err: error, agentId: this.agentId },
+          "provider.claude.reload_skills.failed",
+        );
+      }
+    }
     const commands = await q.supportedCommands();
     const commandMap = new Map<string, AgentSlashCommand>();
     for (const cmd of commands) {
@@ -3335,6 +3349,15 @@ class ClaudeAgentSession implements AgentSession {
           kind: classifyClaudeSlashCommand(cmd.name),
         });
       }
+    }
+    for (const skill of reloadedSkills) {
+      if (!skill?.name || isClaudeInternalSlashCommand(skill.name)) continue;
+      commandMap.set(skill.name, {
+        name: skill.name,
+        description: skill.description ?? "",
+        argumentHint: skill.argumentHint ?? "",
+        kind: "skill",
+      });
     }
     if (!commandMap.has(REWIND_COMMAND_NAME)) {
       commandMap.set(REWIND_COMMAND_NAME, REWIND_COMMAND);

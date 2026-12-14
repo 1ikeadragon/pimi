@@ -2,6 +2,21 @@
 
 [Upstream release history and contributor credits](https://github.com/1ikeadragon/pimi/blob/9eb9f9e9fe879845e4c398b066ef03a60ecc74d9/CHANGELOG.md#0153---2026-11-06)
 
+## 0.18.7 - 2026-12-14
+
+- **Left sidebar, project hierarchy, lineage & status icon polish**:
+  - Upgraded generated sidebar project icons from `8×8` color dots to full-slot `16×16` rounded squircle identity tiles with crisp monogram initials and subtle borders, fixing theme-aware project chevrons and matching custom uploaded icons.
+  - Indented project child sessions cleanly beneath strengthened project headers (with quiet tabular counts when collapsed), unified Status mode, Show more, and New workspace rows onto the same `26px`/`30px` density scale, and balanced header icon sizing.
+  - Upgraded the sidebar **Lineage** tree with a `GitFork` lineage glyph, collapsed worker count + live aggregate status dot, a `1px` vertical tree connector rail, fixed spacer alignment, and cleaner worker rows.
+  - Unified sidebar status icons across workspace rows, status group headers, and lineage subagents: animated `StatusRing` (`working`), amber `CircleAlert` (`needs_input`), red `CircleX` (`failed`, removing the orphaned folder fallback), soft-ringed emerald dot (`attention`), and a delicate muted `Check` (`done`).
+- **Fix newly added skills not appearing in `/` slash-command autocomplete**:
+  - Removed permanent `Infinity` draft command caching, tightened command query staleness to `15s` with window-focus refetching and a quiet refresh when opening `/`, and invalidated command queries + `SlashCommandsCache` immediately on skill create/edit/reconcile/uninstall.
+  - Deepened server `SlashCommandsCache` fingerprinting to track child skill folders and `SKILL.md` mtimes (including git repo roots), added live skill reloading for Claude (`reloadSkills()`), Codex (`forceReload: true` + `.agents/skills` discovery), and OMP (`getCommands()`).
+- **Redesign GitHub Settings with browser sign-in & fix Review Inbox loading**:
+  - Added native **GitHub OAuth Device Flow** (`scm.github.oauth_device.*`) for zero-paste browser login when an OAuth App Client ID is configured, plus an out-of-the-box browser sign-in flow with pre-selected scopes and 1-click **Paste & connect**.
+  - Fixed **Import existing login** to also import tokens stored in the OS keyring, redesigned GitHub account rows (avatars, display names, source badges, persistent health/quota verification, missing-scope warnings), collapsed advanced Enterprise/OAuth/routing fields, and removed duplicate import buttons.
+  - Fixed Review Inbox `"Some sources did not load"` handling so total failures render a full warning alert with a **Connect GitHub** action (without showing `"No pull requests"` or persisting failed snapshots), fixed React Query invalidation keys across Review/Changes/PR panels, cleared server `changeRequestReader` caches on credential changes, and surfaced clearer SAML SSO / HTTP 422 scope messages.
+
 ## 0.18.6 - 2026-12-14
 
 - **Redesigned `/btw` Side Thread & Paper Ask UI polish**:

@@ -3656,6 +3656,27 @@ export const ScmGitHubTestAccountRequestSchema = z.object({
   accountId: z.string().min(1).max(512),
 });
 
+export const ScmGitHubOAuthDeviceStartRequestSchema = z.object({
+  type: z.literal("scm.github.oauth_device.start.request"),
+  requestId: z.string(),
+  host: z.string().max(255).optional(),
+  clientId: z.string().max(256).optional(),
+});
+
+export const ScmGitHubOAuthDevicePollRequestSchema = z.object({
+  type: z.literal("scm.github.oauth_device.poll.request"),
+  requestId: z.string(),
+  flowId: z.string().min(1).max(128),
+  owners: z.array(z.string().max(128)).max(100).optional(),
+  setAsDefault: z.boolean().optional(),
+});
+
+export const ScmGitHubOAuthDeviceCancelRequestSchema = z.object({
+  type: z.literal("scm.github.oauth_device.cancel.request"),
+  requestId: z.string(),
+  flowId: z.string().min(1).max(128),
+});
+
 export const BtwHistoryEntrySchema = z.object({
   role: z.enum(["user", "assistant"]),
   text: z.string().max(16_000),
@@ -4644,6 +4665,9 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   ScmGitHubRemoveAccountRequestSchema,
   ScmGitHubImportLocalRequestSchema,
   ScmGitHubTestAccountRequestSchema,
+  ScmGitHubOAuthDeviceStartRequestSchema,
+  ScmGitHubOAuthDevicePollRequestSchema,
+  ScmGitHubOAuthDeviceCancelRequestSchema,
   AgentBtwAskRequestSchema,
   AgentBtwCancelRequestSchema,
   CheckoutPrStatusRequestSchema,
@@ -7535,6 +7559,7 @@ export const ScmGitHubStatusPayloadSchema = z.object({
   defaultAccountByHost: z.record(z.string(), z.string()),
   cloneProtocol: z.enum(["https", "ssh"]),
   envFallbackHosts: z.array(z.string()),
+  oauthDeviceAvailable: z.boolean().optional(),
 });
 
 export const ScmGitHubStatusResponseSchema = z.object({
@@ -7593,6 +7618,48 @@ export const ScmGitHubTestAccountResponseSchema = z.object({
     rateLimitRemaining: z.number().nullable(),
     rateLimitLimit: z.number().nullable(),
     error: z.string().nullable(),
+    requestId: z.string(),
+  }),
+});
+
+export const ScmGitHubOAuthDeviceStartResponseSchema = z.object({
+  type: z.literal("scm.github.oauth_device.start.response"),
+  payload: z.object({
+    flowId: z.string().nullable(),
+    host: z.string().nullable(),
+    userCode: z.string().nullable(),
+    verificationUri: z.string().nullable(),
+    expiresIn: z.number().nullable(),
+    interval: z.number().nullable(),
+    error: z.string().nullable(),
+    requestId: z.string(),
+  }),
+});
+
+export const ScmGitHubOAuthDevicePollResponseSchema = z.object({
+  type: z.literal("scm.github.oauth_device.poll.response"),
+  payload: z.object({
+    state: z.enum([
+      "pending",
+      "slow_down",
+      "authorized",
+      "expired",
+      "denied",
+      "cancelled",
+      "error",
+    ]),
+    interval: z.number().nullable(),
+    account: ScmGitHubAccountSchema.nullable(),
+    status: ScmGitHubStatusPayloadSchema.nullable(),
+    error: z.string().nullable(),
+    requestId: z.string(),
+  }),
+});
+
+export const ScmGitHubOAuthDeviceCancelResponseSchema = z.object({
+  type: z.literal("scm.github.oauth_device.cancel.response"),
+  payload: z.object({
+    cancelled: z.boolean(),
     requestId: z.string(),
   }),
 });
@@ -9199,6 +9266,9 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   ScmGitHubRemoveAccountResponseSchema,
   ScmGitHubImportLocalResponseSchema,
   ScmGitHubTestAccountResponseSchema,
+  ScmGitHubOAuthDeviceStartResponseSchema,
+  ScmGitHubOAuthDevicePollResponseSchema,
+  ScmGitHubOAuthDeviceCancelResponseSchema,
   AgentBtwAskResponseSchema,
   AgentBtwCancelResponseSchema,
   AgentBtwDeltaEventSchema,
@@ -9898,6 +9968,22 @@ export type ScmGitHubImportLocalRequest = z.infer<typeof ScmGitHubImportLocalReq
 export type ScmGitHubImportLocalResponse = z.infer<typeof ScmGitHubImportLocalResponseSchema>;
 export type ScmGitHubTestAccountRequest = z.infer<typeof ScmGitHubTestAccountRequestSchema>;
 export type ScmGitHubTestAccountResponse = z.infer<typeof ScmGitHubTestAccountResponseSchema>;
+export type ScmGitHubOAuthDeviceStartRequest = z.infer<
+  typeof ScmGitHubOAuthDeviceStartRequestSchema
+>;
+export type ScmGitHubOAuthDeviceStartResponse = z.infer<
+  typeof ScmGitHubOAuthDeviceStartResponseSchema
+>;
+export type ScmGitHubOAuthDevicePollRequest = z.infer<typeof ScmGitHubOAuthDevicePollRequestSchema>;
+export type ScmGitHubOAuthDevicePollResponse = z.infer<
+  typeof ScmGitHubOAuthDevicePollResponseSchema
+>;
+export type ScmGitHubOAuthDeviceCancelRequest = z.infer<
+  typeof ScmGitHubOAuthDeviceCancelRequestSchema
+>;
+export type ScmGitHubOAuthDeviceCancelResponse = z.infer<
+  typeof ScmGitHubOAuthDeviceCancelResponseSchema
+>;
 export type BtwHistoryEntry = z.infer<typeof BtwHistoryEntrySchema>;
 export type AgentBtwAskRequest = z.infer<typeof AgentBtwAskRequestSchema>;
 export type AgentBtwCancelRequest = z.infer<typeof AgentBtwCancelRequestSchema>;

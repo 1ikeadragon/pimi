@@ -6,6 +6,7 @@ import type {
   AgentSkillsSaveResult,
   AgentSkillsStatus,
 } from "@pimi/protocol/messages";
+import { agentCommandsQueryRoot } from "@/agent-commands/cache";
 import { useToast } from "@/contexts/toast-context";
 import { useFetchQuery } from "@/data/query";
 import { useHostRuntimeClient, useHostRuntimeIsConnected } from "@/runtime/host-runtime";
@@ -45,8 +46,11 @@ export function useAgentSkills(serverId: string) {
     report(t("settings.host.skills.statusFailed"), query.error);
   }, [query.error, report, t]);
   const setStatus = useCallback(
-    (status: AgentSkillsStatus) => queryClient.setQueryData(queryKey, status),
-    [queryClient, queryKey],
+    (status: AgentSkillsStatus) => {
+      queryClient.setQueryData(queryKey, status);
+      void queryClient.invalidateQueries({ queryKey: agentCommandsQueryRoot(serverId) });
+    },
+    [queryClient, queryKey, serverId],
   );
   const reconcile = useMutation({
     mutationFn: async () => {

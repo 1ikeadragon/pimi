@@ -1244,11 +1244,17 @@ export class OmpAgentSession implements AgentSession {
   }
 
   async listCommands(): Promise<AgentSlashCommand[]> {
-    if (this.commandCache) {
-      return this.commandCache;
+    try {
+      const commands = await this.runtimeSession.getCommands();
+      const mapped = mapOmpRuntimeSlashCommands(commands);
+      this.commandCache = mapped;
+      return mapped;
+    } catch {
+      if (this.commandCache) {
+        return this.commandCache;
+      }
+      throw new Error("Failed to list OMP commands");
     }
-    const commands = await this.runtimeSession.getCommands();
-    return mapOmpRuntimeSlashCommands(commands);
   }
 
   tryHandleOutOfBand(

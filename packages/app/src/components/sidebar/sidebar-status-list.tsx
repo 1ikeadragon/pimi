@@ -32,14 +32,8 @@ import { StyleSheet } from "react-native-unistyles";
 import { density, densityIconBox, densityIconProps } from "@/styles/density";
 import type { SidebarSurfaceBackdrop } from "@/styles/surface-backdrop";
 import { withUnistyles } from "react-native-unistyles";
-import {
-  ChevronDown,
-  ChevronRight,
-  CircleAlert,
-  CircleCheck,
-  CircleDot,
-  CircleX,
-} from "lucide-react-native";
+import { Check, ChevronDown, ChevronRight, CircleAlert, CircleX } from "lucide-react-native";
+import { StatusRing } from "@/components/status-ring";
 import { useToast } from "@/contexts/toast-context";
 import { WorkspaceRenameModal } from "@/components/workspace-rename-modal";
 import { useWorkspaceClipboardActions } from "@/hooks/use-workspace-clipboard-actions";
@@ -94,18 +88,11 @@ const needsInputGroupIconProps = densityIconProps("sm", (theme) => ({
 const failedGroupIconProps = densityIconProps("sm", (theme) => ({
   color: getStatusDotColor({ theme, bucket: "failed" }) ?? undefined,
 }));
-const attentionGroupIconProps = densityIconProps("sm", (theme) => ({
-  color: getStatusDotColor({ theme, bucket: "attention" }) ?? undefined,
-}));
-const runningGroupIconProps = densityIconProps("sm", (theme) => ({
-  color: getStatusDotColor({ theme, bucket: "running" }) ?? undefined,
-}));
 
+const ThemedCheck = withUnistyles(Check);
 const ThemedChevronDown = withUnistyles(ChevronDown);
 const ThemedChevronRight = withUnistyles(ChevronRight);
 const ThemedCircleAlert = withUnistyles(CircleAlert);
-const ThemedCircleCheck = withUnistyles(CircleCheck);
-const ThemedCircleDot = withUnistyles(CircleDot);
 const ThemedCircleX = withUnistyles(CircleX);
 const EMPTY_SHORTCUT_INDEX = new Map<string, number>();
 
@@ -510,15 +497,23 @@ function StatusGroupLeadingVisual({
 function StatusGroupIcon({ bucket }: { bucket: StatusBucket }) {
   switch (bucket) {
     case "needs_input":
-      return <ThemedCircleAlert uniProps={needsInputGroupIconProps} />;
+      return <ThemedCircleAlert strokeWidth={2} uniProps={needsInputGroupIconProps} />;
     case "failed":
-      return <ThemedCircleX uniProps={failedGroupIconProps} />;
+      return <ThemedCircleX strokeWidth={2} uniProps={failedGroupIconProps} />;
     case "attention":
-      return <ThemedCircleCheck uniProps={attentionGroupIconProps} />;
+      return (
+        <View style={styles.attentionGroupHalo}>
+          <View style={styles.attentionGroupDot} />
+        </View>
+      );
     case "running":
-      return <ThemedCircleDot uniProps={runningGroupIconProps} />;
+      return <StatusRing />;
     case "done":
-      return <ThemedCircleCheck uniProps={mutedGroupIconProps} />;
+      return (
+        <View style={styles.doneGroupCheckWrap}>
+          <ThemedCheck strokeWidth={2.1} uniProps={mutedGroupIconProps} />
+        </View>
+      );
   }
 }
 
@@ -1092,17 +1087,18 @@ const styles = StyleSheet.create((theme) => ({
   pinnedSection: {
     marginBottom: theme.spacing[1],
   },
-  // Matches `projectBlockExpanded` in sidebar-workspace-list.tsx. See the note there.
+  // Matches `projectBlockExpanded` in sidebar-workspace-list.tsx.
   statusGroupBlockExpanded: {
-    paddingBottom: theme.spacing[3],
+    paddingBottom: theme.spacing[2],
   },
   statusWorkspaceListContainer: {},
   statusGroupRow: {
-    minHeight: density.rowHeight,
-    paddingVertical: theme.spacing[2],
-    paddingHorizontal: theme.spacing[2],
-    borderRadius: theme.borderRadius.lg,
-    marginBottom: theme.spacing[2],
+    minHeight: density.sidebarGroupHeight,
+    paddingVertical: 0,
+    paddingHorizontal: theme.spacing[1.5],
+    borderRadius: theme.borderRadius.md,
+    marginTop: 2,
+    marginBottom: 2,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
@@ -1130,17 +1126,37 @@ const styles = StyleSheet.create((theme) => ({
     alignItems: "center",
     justifyContent: "center",
   },
+  attentionGroupHalo: {
+    width: 12,
+    height: 12,
+    borderRadius: theme.borderRadius.full,
+    backgroundColor: theme.colors.statusSuccessTint,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  attentionGroupDot: {
+    width: 6,
+    height: 6,
+    borderRadius: theme.borderRadius.full,
+    backgroundColor: getStatusDotColor({ theme, bucket: "attention" }) ?? undefined,
+  },
+  doneGroupCheckWrap: {
+    opacity: 0.72,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   statusGroupTitleGroup: {
     flexDirection: "row",
     alignItems: "center",
-    gap: theme.spacing[1],
+    gap: theme.spacing[1.5],
     flex: 1,
     minWidth: 0,
   },
   statusGroupTitle: {
-    color: theme.colors.foregroundMuted,
-    fontSize: theme.fontSize.base,
-    fontWeight: "400",
+    color: theme.colors.foreground,
+    fontSize: 12.5,
+    fontWeight: "600",
+    letterSpacing: -0.1,
     minWidth: 0,
     flexShrink: 1,
   },
@@ -1148,15 +1164,17 @@ const styles = StyleSheet.create((theme) => ({
     position: "relative",
   },
   workspaceRow: {
-    minHeight: density.rowHeight,
-    marginBottom: theme.spacing[0.5],
-    paddingVertical: theme.spacing[2],
+    minHeight: density.sidebarRowHeight,
+    marginBottom: 1,
+    paddingVertical: 0,
     paddingLeft: theme.spacing[2],
-    paddingRight: theme.spacing[3],
-    borderRadius: theme.borderRadius.lg,
+    paddingRight: theme.spacing[1.5],
+    borderRadius: theme.borderRadius.md + 1,
+    borderWidth: 1,
+    borderColor: "transparent",
     flexDirection: "column",
     alignItems: "stretch",
-    justifyContent: "flex-start",
+    justifyContent: "center",
     gap: theme.spacing[1],
     userSelect: "none",
   },
@@ -1176,6 +1194,7 @@ const styles = StyleSheet.create((theme) => ({
   },
   sidebarRowSelected: {
     backgroundColor: theme.colors.surfaceSidebarSelected,
+    borderColor: theme.colors.border,
     _web: { _classNames: SELECTED_CLASS_NAME },
   },
 }));

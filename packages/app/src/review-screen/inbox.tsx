@@ -202,6 +202,9 @@ function PullRequestInbox({
   );
 
   const loading = inbox.connected && data === undefined && inbox.query.isPending;
+  const allSourcesFailed =
+    (data?.sources.length ?? 0) > 0 &&
+    (data?.sources.every((source) => source.status === "error") ?? false);
   let empty: React.ReactElement | null = null;
   if (loading) empty = <InboxSkeleton />;
   else if (!(pasted && items.length === 0)) {
@@ -210,7 +213,7 @@ function PullRequestInbox({
         filtered={needle !== ""}
         filter={filter}
         hasAny={counts.all > 0}
-        failed={data?.error != null || !inbox.connected || inbox.query.isError}
+        failed={data?.error != null || allSourcesFailed || !inbox.connected || inbox.query.isError}
         onShowAll={showAll}
       />
     );
@@ -288,12 +291,37 @@ function InboxNotices({
     );
   }
   if (failed.length === 0) return null;
+  const allFailed = sources.length > 0 && failed.length === sources.length;
+  const needsAuth = failed.some(
+    (source) =>
+      source.error?.code === "unauthenticated" ||
+      source.error?.code === "cli_missing" ||
+      source.error?.code === "forbidden",
+  );
   const reasons = [...new Set(failed.map((source) => errorCopy(source.error, t)))].join(" · ");
+  if (allFailed) {
+    return (
+      <View style={styles.notice}>
+        <Alert variant="warning" description={reasons} testID="review-inbox-error">
+          {needsAuth ? (
+            <Button size="sm" variant="secondary" onPress={handleConnectGitHub}>
+              Connect GitHub
+            </Button>
+          ) : null}
+        </Alert>
+      </View>
+    );
+  }
   return (
     <View style={styles.banner} testID="review-inbox-partial">
       <Text style={styles.bannerText}>
         {t("reviewScreen.partial")}: {reasons}
       </Text>
+      {needsAuth ? (
+        <Button size="sm" variant="secondary" onPress={handleConnectGitHub}>
+          Connect GitHub
+        </Button>
+      ) : null}
     </View>
   );
 }

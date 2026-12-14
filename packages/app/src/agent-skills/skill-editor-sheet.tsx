@@ -3,6 +3,7 @@ import { Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useQueryClient } from "@tanstack/react-query";
 import type { SkillHome } from "@pimi/protocol/messages";
+import { agentCommandsQueryRoot } from "@/agent-commands/cache";
 import { AdaptiveModalSheet, type SheetHeader } from "@/components/adaptive-modal-sheet";
 import { SettingsCard, SettingsRow, SettingsSection } from "@/components/settings";
 import { Button } from "@/components/ui/button";
@@ -92,6 +93,7 @@ export function SkillEditorSheet({
       try {
         const status = await client.writeHostSkill({ name: editing, markdown, homes: nextHomes });
         queryClient.setQueryData(["host", serverId, "agent-skills"], status);
+        void queryClient.invalidateQueries({ queryKey: agentCommandsQueryRoot(serverId) });
         onClose();
       } catch (failure) {
         setError(errorText(failure));

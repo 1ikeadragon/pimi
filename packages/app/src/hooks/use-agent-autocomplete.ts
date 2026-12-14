@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
 import { useTranslation } from "@/i18n/use-translation";
@@ -595,7 +595,19 @@ export function useAgentAutocomplete(input: UseAgentAutocompleteInput): AgentAut
     isLoading: commandsQuery.isLoading,
     isError: commandsQuery.isError,
   });
+  const refreshAgentCommands = commandsQuery.refresh;
   const isCommandMenuOpen = mode === "command" && canShowAutocomplete;
+  const prevCommandMenuOpenRef = useRef(false);
+  const lastCommandRefreshAtRef = useRef(0);
+  useEffect(() => {
+    const opened = isCommandMenuOpen && !prevCommandMenuOpenRef.current;
+    prevCommandMenuOpenRef.current = isCommandMenuOpen;
+    if (!opened || !canLoadCommands || !canListCommands) return;
+    const now = Date.now();
+    if (now - lastCommandRefreshAtRef.current < 3_000) return;
+    lastCommandRefreshAtRef.current = now;
+    refreshAgentCommands();
+  }, [canListCommands, canLoadCommands, isCommandMenuOpen, refreshAgentCommands]);
   const isLoadingRevealed = useLoadingRevealed(isCommandMenuOpen);
   const isVisible =
     canShowAutocomplete &&

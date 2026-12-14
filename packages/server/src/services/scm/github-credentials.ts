@@ -72,7 +72,7 @@ export interface ResolvedGitHubToken {
 export interface LocalGitHubTokenCandidate {
   host: string;
   token: string;
-  source: "env" | "hosts_yml" | "git_credential";
+  source: "env" | "hosts_yml" | "git_credential" | "gh_keyring";
 }
 
 export function normalizeGitHubHost(host?: string | null): string {
@@ -147,6 +147,48 @@ async function readPlaintextGhHostsYmlTokens(homeDir = homedir()): Promise<Map<s
     }
   }
   return tokensByHost;
+}
+
+async function readGhHostsYmlHostnames(homeDir = homedir()): Promise<string[]> {
+  const hosts = new Set<string>([DEFAULT_GITHUB_HOST]);
+  const configDir = process.env.GH_CONFIG_DIR?.trim() || join(homeDir, ".config", "gh");
+  let raw: string;
+  try {
+    raw = await readFile(join(configDir, "hosts.yml"), "utf8");
+  } catch {
+    return [...hosts];
+  }
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    if (!/^\s/.test(line) && /^[^:\s][^:]*:\s*$/.test(trimmed)) {
+      hosts.add(normalizeGitHubHost(trimmed.slice(0, -1).replace(/^["']|["']$/g, "")));
+    }
+  }
+  return [...hosts];
+}
+
+/** Reads an existing token from the OS keyring via `gh auth token` ONLY during explicit import. */
+function readGhKeyringToken(host: string): Promise<string | null> {
+  return new Promise((resolvePromise) => {
+    execFile(
+      "gh",
+      ["auth", "token", "--hostname", host],
+      {
+        timeout: 3_000,
+        maxBuffer: 64 * 1024,
+        env: { ...process.env, GH_PROMPT_DISABLED: "1" },
+      },
+      (error, stdout) => {
+        if (error || !stdout) {
+          resolvePromise(null);
+          return;
+        }
+        const token = stdout.trim();
+        resolvePromise(token.length >= 8 && !/\s/.test(token) ? token : null);
+      },
+    );
+  });
 }
 
 /** Reads an HTTPS token for `host` via `git credential fill` (pure `git`, never prompts). */
@@ -529,6 +571,16 @@ export class GitHubCredentialStore {
 
     for (const [host, tokens] of await readPlaintextGhHostsYmlTokens()) {
       for (const token of tokens) add(host, token, "hosts_yml");
+    }
+
+    // Modern `gh` CLI stores tokens in the OS keyring rather than plaintext `hosts.yml`.
+    // Only invoked during explicit user-clicked import (never at runtime).
+    const ghHosts = await readGhHostsYmlHostnames();
+    const keyringResults = await Promise.all(
+      ghHosts.map(async (host) => ({ host, token: await readGhKeyringToken(host) })),
+    );
+    for (const { host, token } of keyringResults) {
+      if (token) add(host, token, "gh_keyring");
     }
 
     const gitCredToken = await readGitCredentialToken(DEFAULT_GITHUB_HOST);

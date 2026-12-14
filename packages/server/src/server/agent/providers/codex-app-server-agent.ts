@@ -909,16 +909,20 @@ export async function listCodexSkills(
 ): Promise<AgentSlashCommand[]> {
   const candidates: string[] = [];
   candidates.push(path.join(cwd, ".codex", "skills"));
+  candidates.push(path.join(cwd, ".agents", "skills"));
 
   const repoRoot = workspaceGitService
     ? await workspaceGitService.resolveRepoRoot(cwd).catch(() => null)
     : null;
   if (repoRoot) {
     candidates.push(path.join(path.dirname(cwd), ".codex", "skills"));
+    candidates.push(path.join(path.dirname(cwd), ".agents", "skills"));
     candidates.push(path.join(repoRoot, ".codex", "skills"));
+    candidates.push(path.join(repoRoot, ".agents", "skills"));
   }
 
   candidates.push(path.join(codexHome, "skills"));
+  candidates.push(path.join(os.homedir(), ".agents", "skills"));
 
   const candidateReads = await Promise.all(
     candidates.map(async (dir) => {
@@ -3997,11 +4001,18 @@ export class CodexAppServerAgentSession implements AgentSession {
   private async loadSkills(): Promise<void> {
     if (!this.client) return;
     try {
-      const response = toObjectRecord(
-        await this.client.request("skills/list", {
+      let rawResponse: unknown;
+      try {
+        rawResponse = await this.client.request("skills/list", {
           cwds: [this.config.cwd],
-        }),
-      );
+          forceReload: true,
+        });
+      } catch {
+        rawResponse = await this.client.request("skills/list", {
+          cwds: [this.config.cwd],
+        });
+      }
+      const response = toObjectRecord(rawResponse);
       const entries = Array.isArray(response?.data) ? response.data : [];
       const allSkills: unknown[] = [];
       for (const entry of entries) {

@@ -9,6 +9,7 @@ import { useShallow } from "zustand/shallow";
 import { useHostRuntimeClient, useHostRuntimeIsConnected } from "@/runtime/host-runtime";
 import {
   agentCommandsQueryKey,
+  draftCommandQueryPolicy,
   sessionCommandQueryPolicy,
   type AgentCommandsDraftConfig,
 } from "./cache";
@@ -96,7 +97,7 @@ export function useAgentCommandsQuery({
       agentCommandCwd: draftConfig?.cwd ?? cwd,
     },
     ...(draftConfig
-      ? { immutableWhen: () => true as const }
+      ? { ...draftCommandQueryPolicy, staleTimeMs: draftCommandQueryPolicy.staleTime }
       : { ...sessionCommandQueryPolicy, staleTimeMs: sessionCommandQueryPolicy.staleTime }),
     subscribed: queryEnabled,
     retry: 3,
@@ -116,11 +117,20 @@ export function useAgentCommandsQuery({
     });
   }, [agentId, draftConfig, provider, queryClient, serverId]);
 
+  const refresh = useCallback(() => {
+    if (!queryEnabled || !client || !isConnected || (!agentId && !draftConfig)) return;
+    void queryClient.invalidateQueries({
+      queryKey: agentCommandsQueryKey({ serverId, agentId, provider, draftConfig }),
+      exact: true,
+    });
+  }, [agentId, client, draftConfig, isConnected, provider, queryClient, queryEnabled, serverId]);
+
   return {
     commands: query.data ?? [],
     isLoading,
     isError: query.isError && query.data === undefined,
     error: query.error,
     retry,
+    refresh,
   };
 }

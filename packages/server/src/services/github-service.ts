@@ -1186,6 +1186,7 @@ export function createGitHubService(options: CreateGitHubServiceOptions = {}): G
   >();
   const pollPausedUntilByHost = new Map<string, number>();
   const rateLimitResetLoads = new Map<string, Promise<number | null>>();
+  let changeRequestReaderRef: ReturnType<typeof createGitHubChangeRequestReader> | null = null;
   const unsubscribeCredentials = options.runner
     ? () => {}
     : getDefaultGitHubCredentialStore().onDidChange(() => {
@@ -1193,6 +1194,7 @@ export function createGitHubService(options: CreateGitHubServiceOptions = {}): G
         inFlight.clear();
         repoHostByCwd.clear();
         pollPausedUntilByHost.clear();
+        changeRequestReaderRef?.clearCaches();
       });
   let githubPollTimer: NodeJS.Timeout | null = null;
   let api!: GitHubService;
@@ -2245,6 +2247,7 @@ export function createGitHubService(options: CreateGitHubServiceOptions = {}): G
     mapReviewDecision,
     toRollupNode: toBatchStatusCheckRollupNode,
   });
+  changeRequestReaderRef = changeRequestReader;
 
   const changeRequestWriter = createGitHubChangeRequestWriter({
     run: (args, forgeHost) => run(args, { cwd: HOSTED_CWD, forgeHost }),
@@ -4370,10 +4373,22 @@ function toChangeRequestReadError(error: unknown, forgeHost: string): ChangeRequ
       "This repository or pull request is unavailable to your GitHub account.",
     );
   }
+  if (/SAML enforcement|SSO/i.test(stderr)) {
+    return new ChangeRequestReadError(
+      "forbidden",
+      "Your GitHub token needs SAML SSO authorization for this organization. Re-authorize it in GitHub settings.",
+    );
+  }
   if (/HTTP 403|HTTP 429|rate limit|Resource not accessible|insufficient.*scope/i.test(stderr)) {
     return new ChangeRequestReadError(
       "forbidden",
-      "GitHub denied this request or its rate limit was reached. Check access and try again later.",
+      "GitHub denied this request or its rate limit was reached. Check token scopes (repo, read:org) in Settings → GitHub.",
+    );
+  }
+  if (/HTTP 422/i.test(stderr)) {
+    return new ChangeRequestReadError(
+      "forbidden",
+      "GitHub rejected the pull-request search query. Ensure your token has repo and read:org access in Settings → GitHub.",
     );
   }
   if (/exceeded the output limit|timed out/i.test(stderr + String(error))) {

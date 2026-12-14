@@ -121,6 +121,9 @@ import type {
   ReviewWalkthroughSource,
   ScmGitHubConnectPatResponse,
   ScmGitHubImportLocalResponse,
+  ScmGitHubOAuthDeviceCancelResponse,
+  ScmGitHubOAuthDevicePollResponse,
+  ScmGitHubOAuthDeviceStartResponse,
   ScmGitHubRemoveAccountResponse,
   ScmGitHubStatusResponse,
   ScmGitHubTestAccountResponse,
@@ -670,6 +673,10 @@ export type ScmGitHubUpdateAccountResponsePayload = ScmGitHubUpdateAccountRespon
 export type ScmGitHubRemoveAccountResponsePayload = ScmGitHubRemoveAccountResponse["payload"];
 export type ScmGitHubImportLocalResponsePayload = ScmGitHubImportLocalResponse["payload"];
 export type ScmGitHubTestAccountResponsePayload = ScmGitHubTestAccountResponse["payload"];
+export type ScmGitHubOAuthDeviceStartResponsePayload = ScmGitHubOAuthDeviceStartResponse["payload"];
+export type ScmGitHubOAuthDevicePollResponsePayload = ScmGitHubOAuthDevicePollResponse["payload"];
+export type ScmGitHubOAuthDeviceCancelResponsePayload =
+  ScmGitHubOAuthDeviceCancelResponse["payload"];
 type ForgeChangeRequestGetFileDiffsPayload = ForgeChangeRequestGetFileDiffsResponse["payload"];
 type ForgeChangeRequestGetTimelinePayload = ForgeChangeRequestGetTimelineResponse["payload"];
 type ForgeChangeRequestGetCheckDetailsPayload =
@@ -5893,6 +5900,51 @@ export class DaemonClient {
         accountId: input.accountId,
       },
       timeout: 20000,
+    });
+  }
+
+  async startScmGitHubOAuthDevice(
+    input: { host?: string; clientId?: string } = {},
+    requestId?: string,
+  ): Promise<ScmGitHubOAuthDeviceStartResponsePayload> {
+    return this.sendNamespacedCorrelatedSessionRequest<"scm.github.oauth_device.start.response">({
+      requestId,
+      message: {
+        type: "scm.github.oauth_device.start.request",
+        ...(input.host ? { host: input.host } : {}),
+        ...(input.clientId ? { clientId: input.clientId } : {}),
+      },
+      timeout: 20000,
+    });
+  }
+
+  async pollScmGitHubOAuthDevice(
+    input: { flowId: string; owners?: string[]; setAsDefault?: boolean },
+    requestId?: string,
+  ): Promise<ScmGitHubOAuthDevicePollResponsePayload> {
+    return this.sendNamespacedCorrelatedSessionRequest<"scm.github.oauth_device.poll.response">({
+      requestId,
+      message: {
+        type: "scm.github.oauth_device.poll.request",
+        flowId: input.flowId,
+        ...(input.owners ? { owners: input.owners } : {}),
+        ...(input.setAsDefault !== undefined ? { setAsDefault: input.setAsDefault } : {}),
+      },
+      timeout: 20000,
+    });
+  }
+
+  async cancelScmGitHubOAuthDevice(
+    input: { flowId: string },
+    requestId?: string,
+  ): Promise<ScmGitHubOAuthDeviceCancelResponsePayload> {
+    return this.sendNamespacedCorrelatedSessionRequest<"scm.github.oauth_device.cancel.response">({
+      requestId,
+      message: {
+        type: "scm.github.oauth_device.cancel.request",
+        flowId: input.flowId,
+      },
+      timeout: 10000,
     });
   }
 

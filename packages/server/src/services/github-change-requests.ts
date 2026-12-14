@@ -263,6 +263,7 @@ export interface GitHubChangeRequestReader {
   getChangeRequestFileDiffs(
     options: GetChangeRequestFileDiffsOptions,
   ): Promise<ChangeRequestFileDiffs>;
+  clearCaches(): void;
 }
 
 function refKey(ref: { forgeHost: string; owner: string; name: string; number: number }): string {
@@ -517,6 +518,10 @@ function createTimedCache<T extends {}>(ttlMs: number) {
         });
       inFlight.set(key, pending);
       return pending;
+    },
+    clear() {
+      values.clear();
+      inFlight.clear();
     },
   };
 }
@@ -1042,6 +1047,14 @@ export function createGitHubChangeRequestReader(
           return toFileDiff(record);
         }),
       };
+    },
+
+    clearCaches() {
+      snapshots.clear();
+      inFlightSnapshots.clear();
+      pulls.clear();
+      statuses.clear();
+      commitLists.clear();
     },
   };
 }
