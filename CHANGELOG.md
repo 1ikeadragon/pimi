@@ -2,6 +2,12 @@
 
 [Upstream release history and contributor credits](https://github.com/1ikeadragon/pimi/blob/9eb9f9e9fe879845e4c398b066ef03a60ecc74d9/CHANGELOG.md#0153---2026-11-06)
 
+## 0.18.9 - 2026-12-14
+
+- **Topbar workbench labels**: restored visible `Agent`, `IDE`, and `Attack` text labels on the top titlebar mode switcher.
+- **Paper Reader Notes & Highlights sidebar**: replaced thick colored accent stripe bars on highlight cards, inline note cards, and Ask quote blocks with clean uniform hairline cards, subtle color dots, and hover-revealed actions.
+- **Wider Skills dialogs**: widened the `SKILL.md` editor modal (`820px` with taller monospace editing area) and the bundled skill picker modal (`640px`) on desktop.
+
 ## 0.18.8 - 2026-12-14
 
 - **Source Control (`SCM`) settings & multi-account GitHub overhaul**:

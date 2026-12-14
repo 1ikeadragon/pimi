@@ -180,6 +180,7 @@ export function SkillEditorSheet({
       header={header}
       onClose={dismiss}
       footer={footer}
+      desktopMaxWidth={820}
       testID="skill-editor-sheet"
     >
       {loaded ? (
@@ -261,9 +262,11 @@ function HomeRow({
 const styles = StyleSheet.create((theme) => ({
   form: { gap: theme.spacing[4] },
   markdown: {
+    minHeight: 320,
     textAlignVertical: "top",
     fontFamily: theme.fontFamily.mono,
     fontSize: theme.fontSize.sm,
+    lineHeight: 20,
   },
   footer: { flex: 1, flexDirection: "row", gap: theme.spacing[2] },
   spacer: { flex: 1 },

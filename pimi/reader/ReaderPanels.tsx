@@ -874,7 +874,6 @@ function HighlightCard({ highlight, onJump, onAsk, onUpdate, onRemove }: Highlig
         title="Click to edit note"
         onClick={handleOpenNote}
       >
-        <StickyNote size={11.5} strokeWidth={1.9} />
         <span>{draft.trim()}</span>
       </button>
     );
@@ -884,6 +883,47 @@ function HighlightCard({ highlight, onJump, onAsk, onUpdate, onRemove }: Highlig
     <div
       className={`pr-hl-card pr-hl-card-${highlight.color}${isUnderline ? " is-underline" : ""}`}
     >
+      <div className="pr-hl-meta">
+        <button
+          type="button"
+          className="pr-hl-page"
+          title={highlight.pageNumber ? `Jump to page ${highlight.pageNumber}` : undefined}
+          onClick={handleJump}
+        >
+          <span className={`pr-hl-dot pr-hl-dot-${highlight.color}`} aria-hidden="true" />
+          <span>{highlight.pageNumber ? `p. ${highlight.pageNumber}` : "Note"}</span>
+        </button>
+        <div className="pr-hl-actions">
+          {!editingNote && !hasNote ? (
+            <button
+              type="button"
+              className="pr-hl-action-btn"
+              title="Add note"
+              onClick={handleOpenNote}
+            >
+              <StickyNote size={12} strokeWidth={1.85} />
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="pr-hl-action-btn pr-hl-ask"
+            title="Ask about this passage"
+            onClick={handleAsk}
+          >
+            <Sparkles size={12} strokeWidth={1.85} />
+          </button>
+          <button
+            type="button"
+            className="pr-hl-action-btn pr-hl-delete"
+            aria-label="Delete highlight"
+            title="Delete"
+            onClick={handleRemove}
+          >
+            <Trash2 size={12} strokeWidth={1.8} />
+          </button>
+        </div>
+      </div>
+
       <button
         type="button"
         className="pr-hl-quote"
@@ -894,48 +934,6 @@ function HighlightCard({ highlight, onJump, onAsk, onUpdate, onRemove }: Highlig
       </button>
 
       {noteRegion}
-
-      <div className="pr-hl-meta">
-        <button
-          type="button"
-          className="pr-hl-page"
-          title={highlight.pageNumber ? `Jump to page ${highlight.pageNumber}` : undefined}
-          onClick={handleJump}
-        >
-          {highlight.pageNumber ? `p. ${highlight.pageNumber}` : "Note"}
-        </button>
-        <div className="pr-hl-actions">
-          {!editingNote && !hasNote ? (
-            <button
-              type="button"
-              className="pr-hl-action-btn"
-              title="Attach a note to this highlight"
-              onClick={handleOpenNote}
-            >
-              <StickyNote size={11.5} strokeWidth={1.85} />
-              <span>Note</span>
-            </button>
-          ) : null}
-          <button
-            type="button"
-            className="pr-hl-action-btn pr-hl-ask"
-            title="Ask Pimi agent about this highlight"
-            onClick={handleAsk}
-          >
-            <Sparkles size={11.5} strokeWidth={1.9} />
-            <span>Ask</span>
-          </button>
-          <button
-            type="button"
-            className="pr-hl-action-btn"
-            aria-label="Delete highlight"
-            title="Delete highlight"
-            onClick={handleRemove}
-          >
-            <Trash2 size={11.5} strokeWidth={1.8} />
-          </button>
-        </div>
-      </div>
     </div>
   );
 }
@@ -1102,7 +1100,7 @@ export function NotesDrawer({
         <div className="pr-drawer-section">
           <div className="pr-drawer-head">
             <span className="pr-drawer-label">
-              Highlights &amp; Notes {highlights.length ? `(${highlights.length})` : ""}
+              Highlights {highlights.length ? `(${highlights.length})` : ""}
             </span>
             {highlights.length > 0 ? (
               <button
@@ -1116,7 +1114,7 @@ export function NotesDrawer({
                 ) : (
                   <Copy size={12.5} strokeWidth={1.8} />
                 )}
-                <span>{exported ? "Copied" : "Export MD"}</span>
+                <span>{exported ? "Copied" : "Copy MD"}</span>
               </button>
             ) : null}
           </div>
@@ -1137,7 +1135,7 @@ export function NotesDrawer({
                   <input
                     type="search"
                     value={query}
-                    placeholder="Search highlights & notes…"
+                    placeholder="Search highlights…"
                     aria-label="Search highlights and notes"
                     onChange={handleQueryChange}
                   />
@@ -1157,15 +1155,12 @@ export function NotesDrawer({
                     />
                   ))
                 ) : (
-                  <p className="pr-hl-empty">No matching highlights or notes.</p>
+                  <p className="pr-hl-empty">No matching highlights.</p>
                 )}
               </div>
             </>
           ) : (
-            <p className="pr-hl-empty">
-              Select any text in the PDF to highlight (1–5), underline (U), attach a note (N), or
-              ask the agent.
-            </p>
+            <p className="pr-hl-empty">Select text to highlight or add a note.</p>
           )}
         </div>
 
@@ -1173,14 +1168,14 @@ export function NotesDrawer({
 
         <div className="pr-drawer-section pr-drawer-notes">
           <div className="pr-drawer-head">
-            <span className="pr-drawer-label">Paper Scratchpad</span>
+            <span className="pr-drawer-label">Notes</span>
             <span className="pr-save-state">{noteSaveState}</span>
           </div>
           <textarea
             id="pr-note-input"
             className="pr-textarea"
             value={noteDraft}
-            placeholder="Overall summary, takeaways, or follow-ups for this paper…"
+            placeholder="Write notes for this paper…"
             onChange={onNoteChange}
           />
         </div>

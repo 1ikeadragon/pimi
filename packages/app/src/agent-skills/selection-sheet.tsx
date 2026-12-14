@@ -150,6 +150,7 @@ export function SkillSelectionSheet({
       visible={visible}
       onClose={handleDismiss}
       footer={footer}
+      desktopMaxWidth={640}
       testID="skill-selection-sheet"
     >
       <SettingsCard testID="skill-selection-all-card">
