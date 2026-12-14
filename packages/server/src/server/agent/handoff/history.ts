@@ -51,6 +51,13 @@ export function escapeQuoted(text: string): string {
     .replace(/^([ \t]*)#/gm, "$1\\#");
 }
 
+/** Escapes summary text while keeping the level-three section headings the prompt asks for. */
+export function escapeSummaryText(text: string): string {
+  return text
+    .replace(WRAPPER_TAG, (_, slash: string) => `&lt;${slash}chat-history-summary&gt;`)
+    .replace(/^([ \t]*)(?!### )#/gm, "$1\\#");
+}
+
 export function entryText(entry: HistoryEntry): string {
   return escapeQuoted(clipMiddle(entry.text, MAX_ENTRY_CHARS));
 }
@@ -60,6 +67,8 @@ export interface HistoryScan {
   maxSeq: number;
   entryCount: number;
   totalChars: number;
+  /** Curated characters whose `seqEnd > afterSeq` (when `afterSeq` was passed to `scanHistory`). */
+  charsAfterSeq: number;
   /** The first user request, or null when the chat has none. */
   firstRequest: string | null;
   /** Every entry, only while the whole history fits VERBATIM_BUDGET_CHARS. */
@@ -71,20 +80,27 @@ export interface HistoryScan {
 
 /**
  * One forward pass over the stored rows. Memory stays bounded: it keeps the newest
- * TAIL_KEEP_CHARS of entries, and everything only while the history is short enough to send whole.
+ * TAIL_KEEP_CHARS of clipped entries, and everything only while the history is short enough
+ * to send whole.
  */
-export async function scanHistory(source: HandoffHistorySource): Promise<HistoryScan> {
+export async function scanHistory(
+  source: HandoffHistorySource,
+  options?: { afterSeq?: number },
+): Promise<HistoryScan> {
+  const afterSeq = options?.afterSeq;
   const scan: HistoryScan = {
     epoch: source.epoch(),
     maxSeq: 0,
     entryCount: 0,
     totalChars: 0,
+    charsAfterSeq: 0,
     firstRequest: null,
     all: [],
     tail: [],
     lastTodo: null,
   };
   let tailChars = 0;
+  const clippedSize = (entry: HistoryEntry) => Math.min(entry.text.length, MAX_ENTRY_CHARS) + 1;
   for await (const rows of source.blocks(0)) {
     scan.maxSeq = Math.max(scan.maxSeq, rows.at(-1)?.seq ?? 0);
     const projected = projectTimelineRows({ rows, mode: "projected" });
@@ -93,14 +109,18 @@ export async function scanHistory(source: HandoffHistorySource): Promise<History
     }
     for (const entry of curateHistoryEntries(projected)) {
       scan.entryCount += 1;
-      scan.totalChars += entry.text.length + 1;
+      const rawSize = entry.text.length + 1;
+      scan.totalChars += rawSize;
+      if (afterSeq !== undefined && entry.seqEnd > afterSeq) {
+        scan.charsAfterSeq += rawSize;
+      }
       if (entry.turnStart && scan.firstRequest === null) scan.firstRequest = entry.text;
       scan.all?.push(entry);
       if (scan.totalChars > VERBATIM_BUDGET_CHARS) scan.all = null;
       scan.tail.push(entry);
-      tailChars += entry.text.length;
+      tailChars += clippedSize(entry);
       while (tailChars > TAIL_KEEP_CHARS && scan.tail.length > 1) {
-        tailChars -= scan.tail.shift()!.text.length;
+        tailChars -= clippedSize(scan.tail.shift()!);
       }
     }
   }

@@ -46,6 +46,7 @@ interface CompactModelSheetProps {
   thinkingLabel: string | null;
   onSelect: (provider: string, modelId: string) => void;
   isLoading: boolean;
+  switchingLabel?: string;
   onOpen?: () => void;
   onClose?: () => void;
   onRetryProvider?: (provider: AgentProvider) => void;
@@ -108,6 +109,7 @@ export function CompactModelSheet({
   thinkingLabel,
   onSelect,
   isLoading,
+  switchingLabel,
   onOpen,
   onClose,
   onRetryProvider,
@@ -138,6 +140,7 @@ export function CompactModelSheet({
     selectedProvider,
     selectedModel,
     isLoading,
+    switchingLabel,
     autoFocusSearch: isWeb && !usesBottomSheet,
     serverId,
   });
@@ -146,6 +149,7 @@ export function CompactModelSheet({
     selectedProvider,
     selectedModel,
     isLoading,
+    switchingLabel,
     autoFocusSearch: isWeb && !usesBottomSheet,
     serverId,
   });
@@ -185,9 +189,13 @@ export function CompactModelSheet({
     (provider: string, modelId: string) => {
       onSelect(provider, modelId);
       Keyboard.dismiss();
+      if (provider !== selectedProvider) {
+        close();
+        return;
+      }
       rootBrowser.showAll();
     },
-    [onSelect, rootBrowser],
+    [close, onSelect, rootBrowser, selectedProvider],
   );
 
   const openModelBrowser = useCallback(() => {
@@ -213,9 +221,13 @@ export function CompactModelSheet({
   const handleBrowserSelect = useCallback(
     (provider: string, modelId: string) => {
       onSelect(provider, modelId);
+      if (provider !== selectedProvider) {
+        close();
+        return;
+      }
       closeModelBrowser();
     },
-    [closeModelBrowser, onSelect],
+    [close, closeModelBrowser, onSelect, selectedProvider],
   );
 
   const handleDesktopSelect = useCallback(

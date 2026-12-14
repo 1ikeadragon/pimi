@@ -134,6 +134,7 @@ export function StatusSelect({ value, onChange }: StatusSelectProps) {
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        e.preventDefault();
         e.stopPropagation();
         setOpen(false);
       }
@@ -257,6 +258,7 @@ function AppearancePopover({
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        e.preventDefault();
         e.stopPropagation();
         setOpen(false);
       }

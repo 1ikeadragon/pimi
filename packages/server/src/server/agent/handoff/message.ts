@@ -1,4 +1,11 @@
-import { clipMiddle, clipSummary, entryText, escapeQuoted, type HistoryEntry } from "./history.js";
+import {
+  clipMiddle,
+  clipSummary,
+  entryText,
+  escapeQuoted,
+  escapeSummaryText,
+  type HistoryEntry,
+} from "./history.js";
 
 export const HANDOFF_SUMMARY_MAX_CHARS = 10_000;
 export const HANDOFF_TAIL_CHARS = 16_000;
@@ -8,7 +15,7 @@ const MAX_ORIGINAL_REQUEST_CHARS = 4_000;
 const MAX_FIELD_CHARS = 300;
 
 export type HandoffBody =
-  | { kind: "verbatim"; entries: readonly HistoryEntry[] }
+  | { kind: "verbatim"; entries: readonly HistoryEntry[]; inheritedContext?: string }
   | { kind: "excerpt"; firstRequest: string | null; entries: readonly HistoryEntry[] }
   | {
       kind: "summary";
@@ -41,8 +48,12 @@ function renderEntries(entries: readonly HistoryEntry[]): string {
 
 function renderBody(body: HandoffBody): string {
   switch (body.kind) {
-    case "verbatim":
-      return `## Conversation\n${body.entries.length > 0 ? renderEntries(body.entries) : "(no messages yet)"}`;
+    case "verbatim": {
+      const parts: string[] = [];
+      if (body.inheritedContext) parts.push(escapeQuoted(body.inheritedContext));
+      if (body.entries.length > 0) parts.push(renderEntries(body.entries));
+      return `## Conversation\n${parts.length > 0 ? parts.join("\n") : "(no messages yet)"}`;
+    }
     case "excerpt": {
       const request = body.firstRequest
         ? `Original request excerpt:\n${escapeQuoted(clipMiddle(body.firstRequest, MAX_ORIGINAL_REQUEST_CHARS))}\n\n`
@@ -51,11 +62,14 @@ function renderBody(body: HandoffBody): string {
     }
     case "summary": {
       const writer = body.model ? ` (written by ${field(body.model)})` : "";
+      const coverage =
+        body.throughSeq > 0 ? `covers seq 1-${body.throughSeq}` : "covers inherited history";
+      const firstTailSeq = body.entries[0]?.seqStart ?? body.throughSeq + 1;
       const tail =
         body.entries.length > 0
-          ? `## Recent conversation (verbatim, seq ${body.throughSeq + 1}-${body.lastSeq})\n${renderEntries(body.entries)}`
+          ? `## Recent conversation (verbatim, seq ${firstTailSeq}-${body.lastSeq})\n${renderEntries(body.entries)}`
           : "## Recent conversation\n(nothing after the summary)";
-      return `## Summary${writer}, covers seq 1-${body.throughSeq}\n${escapeQuoted(clipSummary(body.summary, HANDOFF_SUMMARY_MAX_CHARS)).replace(/^\\(### )/gm, "$1")}\n\n${tail}`;
+      return `## Summary${writer}, ${coverage}\n${escapeSummaryText(clipSummary(body.summary, HANDOFF_SUMMARY_MAX_CHARS))}\n\n${tail}`;
     }
   }
 }

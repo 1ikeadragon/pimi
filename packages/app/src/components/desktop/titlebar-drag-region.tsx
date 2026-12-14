@@ -1,5 +1,13 @@
+import { createContext, useContext } from "react";
 import { getIsElectronRuntime } from "@/constants/layout";
 import { isNative } from "@/constants/platform";
+
+/**
+ * Set to true by PimiConsoleContent while a WebContentsView (Spaces / Memory) covers
+ * `#pimi-console-content`. On macOS Electron, `-webkit-app-region: drag` regions emitted
+ * by the underlying BrowserWindow bleed through child WebContentsViews and swallow clicks.
+ */
+export const TitlebarDragDisabledContext = createContext(false);
 
 /**
  * VS Code-style titlebar drag region for Electron.
@@ -49,7 +57,8 @@ const TOP_RESIZER_STYLE: React.CSSProperties = {
  * Place as FIRST child of any positioned container that should be draggable.
  */
 export function TitlebarDragRegion() {
-  if (isNative || !getIsElectronRuntime()) {
+  const disabled = useContext(TitlebarDragDisabledContext);
+  if (disabled || isNative || !getIsElectronRuntime()) {
     return null;
   }
 

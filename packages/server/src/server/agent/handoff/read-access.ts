@@ -18,9 +18,11 @@ function asRecord(value: unknown): Record<string, unknown> {
 export function withTranscriptReadAccess(
   config: AgentSessionConfig,
   directory: string,
+  baseProvider?: string | null,
 ): AgentSessionConfig {
   const options = asRecord(config.providerOptions);
-  if (config.provider === "claude") {
+  const effectiveProvider = baseProvider ?? config.provider;
+  if (effectiveProvider === "claude") {
     const existing = Array.isArray(options.additionalDirectories)
       ? options.additionalDirectories.filter((entry): entry is string => typeof entry === "string")
       : [];
@@ -30,7 +32,7 @@ export function withTranscriptReadAccess(
       providerOptions: { ...options, additionalDirectories: [...existing, directory] },
     };
   }
-  if (config.provider === "opencode") {
+  if (effectiveProvider === "opencode") {
     const permission = options.permission;
     // One action for every permission cannot be split per directory; it stays as configured.
     if (typeof permission === "string") return config;

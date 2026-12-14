@@ -27,7 +27,6 @@ import { BtwDrawer } from "@/panels/btw-drawer";
 import { buildBtwThreadKey, useBtwStore } from "@/stores/btw-store";
 import { ArchivedAgentCallout } from "@/components/archived-agent-callout";
 import { VaultRequestSlot } from "@/components/vault/vault-request-slot";
-import { useProviderIcon } from "@/components/provider-icons";
 import { ComposerDock } from "@/composer/dock";
 import { useIdeChatDensity } from "@/panels/ide-chat-density";
 import { FileDropZone } from "@/components/file-drop/file-drop-zone";
@@ -51,7 +50,6 @@ import { useAgentDescriptor } from "@/agent-presentation";
 import { useToastHost, type ToastApi, type ToastState } from "@/components/toast-host";
 import type { AttachmentMetadata, WorkspaceComposerAttachment } from "@/attachments/types";
 import {
-  useHasProviderHandoff,
   buildAgentWorkspaceAttachmentScopeKey,
   useWorkspaceAttachmentScopeKey,
 } from "@/attachments/workspace-attachments-store";
@@ -397,8 +395,6 @@ export function useDraftPanelDescriptor(
   target: { kind: "draft"; draftId: string; setup?: { provider: string } },
   context: { serverId: string },
 ) {
-  const isProviderHandoff = useHasProviderHandoff(target.draftId);
-  const ProviderIcon = useProviderIcon(target.setup?.provider ?? "", context.serverId);
   const createDescriptorState = useCreateFlowStore(
     useShallow((state) => {
       const pending = state.pendingByDraftId[target.draftId];
@@ -417,8 +413,7 @@ export function useDraftPanelDescriptor(
 
   return buildDraftPanelDescriptor({
     ...createDescriptorState,
-    isProviderHandoff,
-    icon: isProviderHandoff && target.setup ? ProviderIcon : SquarePen,
+    icon: SquarePen,
   });
 }
 

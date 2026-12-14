@@ -380,7 +380,11 @@ export function createPimiConnection(settingsSource = {}) {
       const payload = contentType.startsWith("application/json")
         ? await response.json().catch(() => ({}))
         : {};
-      throw new RequestError(payload.error || `${feature} is unavailable.`, response.status);
+      const fallbackError =
+        response.status === 413
+          ? "Paper context is too large for Paper Ask."
+          : `${feature} is unavailable (HTTP ${response.status}).`;
+      throw new RequestError(payload.error || fallbackError, response.status);
     }
     const decoder = new TextDecoder();
     let buffered = "";

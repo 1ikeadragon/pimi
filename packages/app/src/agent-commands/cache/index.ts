@@ -69,8 +69,17 @@ export function invalidateCommandsForProviderChange(input: {
   });
 }
 
-export function sessionAgentCommandsQueryKey(input: { serverId: string; agentId: string }) {
-  return [...agentCommandsQueryRoot(input.serverId), "session", input.agentId] as const;
+export function sessionAgentCommandsQueryKey(input: {
+  serverId: string;
+  agentId: string;
+  provider?: AgentProvider | null;
+}) {
+  return [
+    ...agentCommandsQueryRoot(input.serverId),
+    "session",
+    input.agentId,
+    input.provider ?? null,
+  ] as const;
 }
 
 function draftAgentCommandsCheckoutScope(input: { serverId: string; cwd: string }) {
@@ -115,6 +124,7 @@ export function resetDraftAgentCommandsForCheckout(
 export function agentCommandsQueryKey(input: {
   serverId: string;
   agentId: string;
+  provider?: AgentProvider | null;
   draftConfig?: AgentCommandsDraftConfig;
 }) {
   if (input.draftConfig) {
@@ -123,5 +133,9 @@ export function agentCommandsQueryKey(input: {
       draftConfig: input.draftConfig,
     });
   }
-  return sessionAgentCommandsQueryKey({ serverId: input.serverId, agentId: input.agentId });
+  return sessionAgentCommandsQueryKey({
+    serverId: input.serverId,
+    agentId: input.agentId,
+    provider: input.provider,
+  });
 }

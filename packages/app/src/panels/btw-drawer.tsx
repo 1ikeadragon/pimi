@@ -4,7 +4,7 @@ import {
   ArrowUpRight,
   Check,
   Copy,
-  Sparkles,
+  MessageSquareDashed,
   Square,
   Trash2,
   X,
@@ -15,30 +15,90 @@ import {
   Text,
   View,
   type NativeSyntheticEvent,
+  type PressableStateCallbackType,
   type TextInputKeyPressEventData,
 } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { AdaptiveModalSheet } from "@/components/adaptive-modal-sheet";
 import { HeaderToggleButton } from "@/components/headers/header-toggle-button";
 import { MarkdownRenderer } from "@/components/markdown/renderer";
-import { Button } from "@/components/ui/button";
-import { ToolbarButton } from "@/components/ui/pane-content-toolbar";
+import { PressHighlight } from "@/components/ui/press-highlight";
 import { EditingTextInput, type EditingTextInputHandle } from "@/components/ui/text-input";
-import { useIsCompactFormFactor } from "@/constants/layout";
+import { HEADER_INNER_HEIGHT, useIsCompactFormFactor } from "@/constants/layout";
 import { isWeb } from "@/constants/platform";
 import { useHostRuntimeClient } from "@/runtime/host-runtime";
 import { buildBtwThreadKey, useBtwStore, useBtwThread, type BtwMessage } from "@/stores/btw-store";
 import type { Theme } from "@/styles/theme";
 
-const ThemedSparkles = withUnistyles(Sparkles);
+const ThemedSideIcon = withUnistyles(MessageSquareDashed);
 const ThemedX = withUnistyles(X);
 const ThemedTrash2 = withUnistyles(Trash2);
 const ThemedArrowUp = withUnistyles(ArrowUp);
+const ThemedArrowUpRight = withUnistyles(ArrowUpRight);
+const ThemedCopy = withUnistyles(Copy);
+const ThemedCheck = withUnistyles(Check);
 const ThemedSquare = withUnistyles(Square);
 
 const mutedColorMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
-const accentColorMapping = (theme: Theme) => ({ color: theme.colors.accent });
-const fgColorMapping = (theme: Theme) => ({ color: theme.colors.foreground });
+const extraMutedColorMapping = (theme: Theme) => ({ color: theme.colors.foregroundExtraMuted });
+const accentFgColorMapping = (theme: Theme) => ({ color: theme.colors.accentForeground });
+const stopIconColorMapping = (theme: Theme) => ({
+  color: theme.colors.surface0,
+  fill: theme.colors.surface0,
+});
+
+const BTW_ANIMATION_STYLE_ID = "pimi-btw-animations";
+
+function ensureBtwAnimations() {
+  if (!isWeb || typeof document === "undefined" || document.getElementById(BTW_ANIMATION_STYLE_ID))
+    return;
+  const style = document.createElement("style");
+  style.id = BTW_ANIMATION_STYLE_ID;
+  style.textContent = `@media (prefers-reduced-motion: no-preference) {
+  @keyframes pimi-btw-slide-in {
+    from { opacity: 0; transform: translateX(10px); }
+    to { opacity: 1; transform: translateX(0); }
+  }
+  @keyframes pimi-btw-dot-pulse {
+    0%, 80%, 100% { opacity: 0.28; transform: scale(0.85); }
+    40% { opacity: 0.92; transform: scale(1); }
+  }
+}`;
+  document.head.appendChild(style);
+}
+
+const DOT_WEB_STYLES = isWeb
+  ? [0, 140, 280].map(
+      (delay) =>
+        ({
+          animationName: "pimi-btw-dot-pulse",
+          animationDuration: "1.15s",
+          animationIterationCount: "infinite",
+          animationTimingFunction: "ease-in-out",
+          animationDelay: `${delay}ms`,
+        }) as object,
+    )
+  : [undefined, undefined, undefined];
+
+function ThinkingDots() {
+  return (
+    <View style={styles.thinkingRow} accessibilityLabel="Thinking">
+      <View style={[styles.thinkingDot, DOT_WEB_STYLES[0]]} />
+      <View style={[styles.thinkingDot, DOT_WEB_STYLES[1]]} />
+      <View style={[styles.thinkingDot, DOT_WEB_STYLES[2]]} />
+    </View>
+  );
+}
+
+type WebPressableState = PressableStateCallbackType & { hovered?: boolean };
+
+function microActionStyle(state: WebPressableState) {
+  return [
+    styles.microAction,
+    state.hovered && styles.microActionHovered,
+    state.pressed && styles.microActionPressed,
+  ];
+}
 
 interface BtwDrawerProps {
   serverId: string;
@@ -90,7 +150,7 @@ const BtwMessageBubble = memo(function BtwMessageBubble({
       />
     );
   } else {
-    body = <Text style={styles.thinkingText}>Thinking…</Text>;
+    body = <ThinkingDots />;
   }
 
   return (
@@ -98,19 +158,97 @@ const BtwMessageBubble = memo(function BtwMessageBubble({
       {body}
       {!message.streaming && message.text && !message.error ? (
         <View style={styles.msgActions}>
-          <Button size="xs" variant="ghost" leftIcon={copied ? Check : Copy} onPress={handleCopy}>
-            {copied ? "Copied" : "Copy"}
-          </Button>
+          <PressHighlight
+            onPress={handleCopy}
+            style={microActionStyle}
+            accessibilityRole="button"
+            accessibilityLabel={copied ? "Copied" : "Copy answer"}
+          >
+            {copied ? (
+              <ThemedCheck size={12} strokeWidth={2.2} uniProps={mutedColorMapping} />
+            ) : (
+              <ThemedCopy size={12} strokeWidth={1.85} uniProps={mutedColorMapping} />
+            )}
+            <Text style={styles.microActionLabel}>{copied ? "Copied" : "Copy"}</Text>
+          </PressHighlight>
           {onSendToMain ? (
-            <Button size="xs" variant="ghost" leftIcon={ArrowUpRight} onPress={handleSend}>
-              To main chat
-            </Button>
+            <PressHighlight
+              onPress={handleSend}
+              style={microActionStyle}
+              accessibilityRole="button"
+              accessibilityLabel="Insert into main chat"
+            >
+              <ThemedArrowUpRight size={12.5} strokeWidth={1.9} uniProps={mutedColorMapping} />
+              <Text style={styles.microActionLabel}>Insert in chat</Text>
+            </PressHighlight>
           ) : null}
         </View>
       ) : null}
     </View>
   );
 });
+
+function BtwSubmitButton({
+  isStreaming,
+  canSend,
+  onSend,
+  onStop,
+}: {
+  isStreaming: boolean;
+  canSend: boolean;
+  onSend: () => void;
+  onStop: () => void;
+}) {
+  const sendStyle = useCallback(
+    (state: WebPressableState) => [
+      styles.sendDisc,
+      canSend ? styles.sendDiscReady : styles.sendDiscIdle,
+      canSend && state.hovered && styles.sendDiscHovered,
+      canSend && state.pressed && styles.sendDiscPressed,
+    ],
+    [canSend],
+  );
+  const stopStyle = useCallback(
+    (state: WebPressableState) => [
+      styles.sendDisc,
+      styles.stopDisc,
+      state.hovered && styles.sendDiscHovered,
+      state.pressed && styles.sendDiscPressed,
+    ],
+    [],
+  );
+
+  if (isStreaming) {
+    return (
+      <PressHighlight
+        onPress={onStop}
+        style={stopStyle}
+        accessibilityRole="button"
+        accessibilityLabel="Stop response"
+        testID="btw-drawer-stop"
+      >
+        <ThemedSquare size={9} strokeWidth={2.2} uniProps={stopIconColorMapping} />
+      </PressHighlight>
+    );
+  }
+
+  return (
+    <PressHighlight
+      onPress={onSend}
+      disabled={!canSend}
+      style={sendStyle}
+      accessibilityRole="button"
+      accessibilityLabel="Send side question"
+      testID="btw-drawer-send"
+    >
+      <ThemedArrowUp
+        size={14.5}
+        strokeWidth={2.25}
+        uniProps={canSend ? accentFgColorMapping : extraMutedColorMapping}
+      />
+    </PressHighlight>
+  );
+}
 
 export const BtwDrawer = memo(function BtwDrawer({
   serverId,
@@ -122,12 +260,14 @@ export const BtwDrawer = memo(function BtwDrawer({
   const isCompact = useIsCompactFormFactor();
   const client = useHostRuntimeClient(serverId);
   const [draft, setDraft] = useState("");
+  const [focused, setFocused] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const scrollRef = useRef<ScrollView | null>(null);
   const inputRef = useRef<EditingTextInputHandle | null>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
+    ensureBtwAnimations();
     return () => {
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
     };
@@ -252,10 +392,11 @@ export const BtwDrawer = memo(function BtwDrawer({
     [draft, handleClose, submitQuestion],
   );
 
+  const handleFocus = useCallback(() => setFocused(true), []);
+  const handleBlur = useCallback(() => setFocused(false), []);
   const handleScrollContentSizeChange = useCallback(() => {
     scrollRef.current?.scrollToEnd({ animated: false });
   }, []);
-
   const handleSendPress = useCallback(() => {
     void submitQuestion(draft);
   }, [draft, submitQuestion]);
@@ -263,60 +404,55 @@ export const BtwDrawer = memo(function BtwDrawer({
   if (!thread.open) return null;
 
   const isStreaming = Boolean(thread.streamingTurnId);
+  const canSend = draft.trim().length > 0;
+  const isEmpty = thread.messages.length === 0;
 
   const drawerBody = (
     <View style={styles.container} testID="btw-drawer">
       <View style={styles.header}>
         <View style={styles.headerLeft}>
-          <ThemedSparkles size={14} uniProps={accentColorMapping} />
-          <Text style={styles.headerTitle}>By the way</Text>
-          <View style={styles.badge}>
-            <Text style={styles.badgeText}>/btw</Text>
-          </View>
+          <ThemedSideIcon size={14} strokeWidth={1.85} uniProps={mutedColorMapping} />
+          <Text style={styles.headerTitle}>Side thread</Text>
+          <Text style={styles.slashHint}>/btw</Text>
         </View>
         <View style={styles.headerActions}>
-          {thread.messages.length > 0 ? (
+          {!isEmpty ? (
             <HeaderToggleButton
+              size="small"
               onPress={handleClear}
-              tooltipLabel="Clear side thread"
+              tooltipLabel="Clear thread"
               tooltipSide="bottom"
               accessibilityLabel="Clear side thread"
             >
-              <ThemedTrash2 size={14} uniProps={mutedColorMapping} />
+              <ThemedTrash2 size={13.5} strokeWidth={1.8} uniProps={mutedColorMapping} />
             </HeaderToggleButton>
           ) : null}
           <HeaderToggleButton
+            size="small"
             onPress={handleClose}
-            tooltipLabel="Close /btw (Esc)"
+            tooltipLabel="Close (Esc)"
             tooltipSide="bottom"
-            accessibilityLabel="Close /btw sidebar"
+            accessibilityLabel="Close side thread"
             testID="btw-drawer-close"
           >
-            <ThemedX size={14} uniProps={mutedColorMapping} />
+            <ThemedX size={14} strokeWidth={1.85} uniProps={mutedColorMapping} />
           </HeaderToggleButton>
         </View>
-      </View>
-
-      <View style={styles.contextBar}>
-        <Text style={styles.contextBarText}>
-          Reads live context from this chat · Tools off · Won’t interrupt active run
-        </Text>
       </View>
 
       <ScrollView
         ref={scrollRef}
         style={styles.messagesScroll}
-        contentContainerStyle={styles.messagesContent}
+        contentContainerStyle={isEmpty ? styles.messagesContentEmpty : styles.messagesContent}
         onContentSizeChange={handleScrollContentSizeChange}
       >
-        {thread.messages.length === 0 ? (
+        {isEmpty ? (
           <View style={styles.emptyState}>
-            <Text style={styles.emptyTitle}>Ask a quick side question</Text>
-            <Text style={styles.emptyBody}>
-              Type <Text style={styles.codeInline}>/btw your question</Text> in the main chat
-              anytime — even while the agent is mid-turn — or ask right here. Nothing here pollutes
-              your main conversation.
-            </Text>
+            <View style={styles.emptyEmblem}>
+              <ThemedSideIcon size={16} strokeWidth={1.7} uniProps={mutedColorMapping} />
+            </View>
+            <Text style={styles.emptyTitle}>Side thread</Text>
+            <Text style={styles.emptyBody}>Ask without interrupting the main chat.</Text>
           </View>
         ) : (
           thread.messages.map((msg) => (
@@ -332,32 +468,29 @@ export const BtwDrawer = memo(function BtwDrawer({
       </ScrollView>
 
       <View style={styles.composerBar}>
-        <View style={styles.composerBox}>
+        <View style={[styles.composerBox, focused && styles.composerBoxFocused]}>
           <EditingTextInput
             ref={inputRef}
             style={styles.input}
             initialValue=""
             onChangeText={setDraft}
             onKeyPress={handleKeyPress}
+            onFocus={handleFocus}
+            onBlur={handleBlur}
             multiline
             placeholder="Ask a side question…"
             placeholderTextColor={styles.placeholder.color}
             testID="btw-drawer-input"
           />
-          {isStreaming ? (
-            <ToolbarButton label="Stop response" onPress={handleStop} testID="btw-drawer-stop">
-              <ThemedSquare size={12} uniProps={fgColorMapping} />
-            </ToolbarButton>
-          ) : (
-            <ToolbarButton
-              label="Send side question"
-              disabled={!draft.trim()}
-              onPress={handleSendPress}
-              testID="btw-drawer-send"
-            >
-              <ThemedArrowUp size={14} uniProps={accentColorMapping} />
-            </ToolbarButton>
-          )}
+          <View style={styles.composerFooter}>
+            <Text style={styles.composerHint}>{isStreaming ? "Answering…" : "↵ Send"}</Text>
+            <BtwSubmitButton
+              isStreaming={isStreaming}
+              canSend={canSend}
+              onSend={handleSendPress}
+              onStop={handleStop}
+            />
+          </View>
         </View>
       </View>
     </View>
@@ -376,24 +509,31 @@ export const BtwDrawer = memo(function BtwDrawer({
 
 const styles = StyleSheet.create((theme: Theme) => ({
   dockedRail: {
-    width: 368,
+    width: 356,
     flexShrink: 0,
     height: "100%",
     borderLeftWidth: theme.borderWidth[1],
     borderLeftColor: theme.colors.border,
-    backgroundColor: theme.colors.surfaceSidebar,
+    backgroundColor: theme.colors.surfaceWindow,
+    ...(isWeb
+      ? ({
+          animationName: "pimi-btw-slide-in",
+          animationDuration: "140ms",
+          animationTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
+        } as object)
+      : {}),
   },
   container: {
     flex: 1,
     minHeight: 0,
-    backgroundColor: theme.colors.surfaceSidebar,
+    backgroundColor: theme.colors.surfaceWindow,
   },
   header: {
+    height: HEADER_INNER_HEIGHT,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     paddingHorizontal: theme.spacing[3],
-    paddingVertical: theme.spacing[2],
     borderBottomWidth: theme.borderWidth[1],
     borderBottomColor: theme.colors.border,
     gap: theme.spacing[2],
@@ -401,104 +541,112 @@ const styles = StyleSheet.create((theme: Theme) => ({
   headerLeft: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
+    gap: 7,
   },
   headerTitle: {
     fontSize: 13,
     fontWeight: "600",
+    letterSpacing: -0.15,
     color: theme.colors.foreground,
   },
-  badge: {
-    paddingHorizontal: 6,
-    paddingVertical: 1,
-    borderRadius: theme.borderRadius.sm,
-    backgroundColor: theme.colors.surface2,
-    borderWidth: theme.borderWidth[1],
-    borderColor: theme.colors.border,
-  },
-  badgeText: {
-    fontSize: 11,
+  slashHint: {
+    fontSize: 11.5,
     fontFamily: theme.fontFamily.mono,
-    color: theme.colors.foregroundMuted,
+    color: theme.colors.foregroundExtraMuted,
   },
   headerActions: {
     flexDirection: "row",
     alignItems: "center",
     gap: 2,
   },
-  contextBar: {
-    paddingHorizontal: theme.spacing[3],
-    paddingVertical: 6,
-    borderBottomWidth: theme.borderWidth[1],
-    borderBottomColor: theme.colors.border,
-    backgroundColor: theme.colors.surface1,
-  },
-  contextBarText: {
-    fontSize: 11,
-    color: theme.colors.foregroundMuted,
-  },
   messagesScroll: {
     flex: 1,
     minHeight: 0,
   },
   messagesContent: {
-    padding: theme.spacing[3],
-    gap: theme.spacing[3],
+    paddingHorizontal: theme.spacing[3.5],
+    paddingVertical: theme.spacing[3.5],
+    gap: theme.spacing[3.5],
+  },
+  messagesContentEmpty: {
+    flexGrow: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    paddingHorizontal: theme.spacing[6],
+    paddingVertical: theme.spacing[6],
   },
   emptyState: {
-    paddingVertical: theme.spacing[3],
+    alignItems: "center",
     gap: 6,
   },
+  emptyEmblem: {
+    width: 36,
+    height: 36,
+    borderRadius: 11,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: theme.colors.surface1,
+    borderWidth: theme.borderWidth[1],
+    borderColor: theme.colors.border,
+    marginBottom: 4,
+  },
   emptyTitle: {
-    fontSize: 13,
-    fontWeight: "600",
+    fontSize: 13.5,
+    fontWeight: "500",
+    letterSpacing: -0.15,
     color: theme.colors.foreground,
   },
   emptyBody: {
-    fontSize: 12.5,
-    lineHeight: 18,
+    fontSize: 12,
+    lineHeight: 17,
+    textAlign: "center",
+    maxWidth: 230,
     color: theme.colors.foregroundMuted,
-  },
-  codeInline: {
-    fontFamily: theme.fontFamily.mono,
-    fontSize: 11.5,
-    color: theme.colors.foreground,
   },
   userRow: {
     alignItems: "flex-end",
   },
   userBubble: {
-    maxWidth: "92%",
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: theme.borderRadius.lg,
+    maxWidth: "88%",
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 16,
+    borderBottomRightRadius: 4,
     backgroundColor: theme.colors.surface2,
-    borderWidth: theme.borderWidth[1],
-    borderColor: theme.colors.border,
   },
   userText: {
     fontSize: 13,
-    lineHeight: 18,
+    lineHeight: 18.5,
     color: theme.colors.foreground,
   },
   assistantBlock: {
     gap: 6,
   },
-  thinkingText: {
-    fontSize: 12.5,
-    fontStyle: "italic",
-    color: theme.colors.foregroundMuted,
+  thinkingRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingVertical: 6,
+    paddingHorizontal: 2,
+  },
+  thinkingDot: {
+    width: 5,
+    height: 5,
+    borderRadius: 999,
+    backgroundColor: theme.colors.foregroundMuted,
   },
   errorBox: {
-    padding: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
     borderRadius: theme.borderRadius.md,
-    backgroundColor: theme.colors.surface2,
+    backgroundColor: theme.colors.statusDangerTint,
     borderWidth: theme.borderWidth[1],
-    borderColor: theme.colors.destructive,
+    borderColor: theme.colors.statusDanger,
   },
   errorText: {
     fontSize: 12,
-    color: theme.colors.destructive,
+    lineHeight: 17,
+    color: theme.colors.statusDanger,
   },
   msgActions: {
     flexDirection: "row",
@@ -506,33 +654,125 @@ const styles = StyleSheet.create((theme: Theme) => ({
     gap: 4,
     marginTop: 2,
   },
+  microAction: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    height: 24,
+    paddingHorizontal: 7,
+    borderRadius: 6,
+    ...(isWeb
+      ? ({
+          cursor: "pointer",
+          transitionProperty: "background-color, opacity",
+          transitionDuration: "120ms",
+        } as object)
+      : {}),
+  },
+  microActionHovered: {
+    backgroundColor: theme.colors.surface2,
+  },
+  microActionPressed: {
+    opacity: 0.72,
+  },
+  microActionLabel: {
+    fontSize: 11.5,
+    fontWeight: "500",
+    color: theme.colors.foregroundMuted,
+  },
   composerBar: {
-    padding: theme.spacing[2],
-    borderTopWidth: theme.borderWidth[1],
-    borderTopColor: theme.colors.border,
-    backgroundColor: theme.colors.surfaceSidebar,
+    paddingHorizontal: theme.spacing[3],
+    paddingTop: theme.spacing[2],
+    paddingBottom: theme.spacing[3],
+    backgroundColor: theme.colors.surfaceWindow,
   },
   composerBox: {
-    flexDirection: "row",
-    alignItems: "flex-end",
-    gap: 6,
-    paddingHorizontal: 9,
-    paddingVertical: 7,
-    borderRadius: theme.borderRadius.lg,
+    flexDirection: "column",
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingTop: 10,
+    paddingBottom: 8,
+    borderRadius: 14,
     borderWidth: theme.borderWidth[1],
-    borderColor: theme.colors.borderAccent,
-    backgroundColor: theme.colors.surface0,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.surfaceRaised,
+    ...theme.shadow.sm,
+    ...(isWeb
+      ? ({
+          transitionProperty: "border-color, box-shadow",
+          transitionDuration: "150ms",
+          transitionTimingFunction: "cubic-bezier(0.23, 1, 0.32, 1)",
+        } as object)
+      : {}),
+  },
+  composerBoxFocused: {
+    borderColor: theme.colors.foregroundExtraMuted,
+    ...(isWeb
+      ? ({
+          boxShadow: `0 0 0 2.5px color-mix(in srgb, ${theme.colors.foreground} 5%, transparent), 0 ${theme.shadow.sm.shadowOffset.height}px ${theme.shadow.sm.shadowRadius}px ${theme.shadow.sm.shadowColor}`,
+        } as object)
+      : {}),
   },
   input: {
-    flex: 1,
-    minHeight: 34,
-    maxHeight: 112,
+    width: "100%",
+    minHeight: 22,
+    maxHeight: 120,
     fontSize: 13,
-    lineHeight: 18,
+    lineHeight: 19,
     color: theme.colors.foreground,
     paddingVertical: 0,
+    paddingHorizontal: 0,
+    ...(isWeb
+      ? ({
+          outlineStyle: "none",
+          outlineWidth: 0,
+          outlineColor: "transparent",
+          boxShadow: "none",
+          resize: "none",
+        } as object)
+      : {}),
+  },
+  composerFooter: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  composerHint: {
+    fontSize: 11,
+    color: theme.colors.foregroundExtraMuted,
+  },
+  sendDisc: {
+    width: 28,
+    height: 28,
+    borderRadius: 999,
+    alignItems: "center",
+    justifyContent: "center",
+    ...(isWeb
+      ? ({
+          cursor: "pointer",
+          transitionProperty: "background-color, transform, opacity",
+          transitionDuration: "130ms",
+        } as object)
+      : {}),
+  },
+  sendDiscReady: {
+    backgroundColor: theme.colors.accent,
+  },
+  sendDiscIdle: {
+    backgroundColor: theme.colors.surface2,
+    ...(isWeb ? ({ cursor: "default" } as object) : {}),
+  },
+  stopDisc: {
+    backgroundColor: theme.colors.foreground,
+  },
+  sendDiscHovered: {
+    opacity: 0.9,
+  },
+  sendDiscPressed: {
+    opacity: 0.78,
+    transform: [{ scale: 0.94 }],
   },
   placeholder: {
-    color: theme.colors.foregroundMuted,
+    color: theme.colors.foregroundExtraMuted,
   },
 }));

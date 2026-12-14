@@ -6,7 +6,6 @@ import {
   scanHistory,
   selectTail,
   type HandoffHistorySource,
-  type HistoryEntry,
 } from "./history.js";
 import {
   HANDOFF_EXCERPT_CHARS,
@@ -70,12 +69,18 @@ interface HandoffRecord {
   cancelled: boolean;
   /** The switch was replaced or rolled back; the job stops instead of spending more calls. */
   superseded: boolean;
+  /** True while `startTurn` is in flight with a captured carriedContext; defers summary overwrite. */
+  deliveryFrozen: boolean;
+  /** Summary that completed while delivery was frozen; applied if `startTurn` fails. */
+  deferredSummary: { message: string; model: string | null } | null;
+  onSummary: (message: string) => void;
+  abortController: AbortController;
   summaryModel: string | null;
   summarised: boolean;
 }
 
 function describeSentMessage(message: string, transcriptPath: string): AgentHandoffMarker {
-  const model = /^## Summary \(written by (.+)\), covers seq /m.exec(message)?.[1];
+  const model = /^## Summary \(written by (.+)\), covers /m.exec(message)?.[1];
   if (model !== undefined || message.includes("\n## Summary")) {
     return { mode: "summary", ...(model ? { model } : {}), transcriptPath };
   }
@@ -83,11 +88,6 @@ function describeSentMessage(message: string, transcriptPath: string): AgentHand
     mode: message.includes("\n## Conversation\n") ? "verbatim" : "excerpt",
     transcriptPath,
   };
-}
-
-function joinInherited(entries: readonly HistoryEntry[], inherited: string | undefined) {
-  if (!inherited) return entries;
-  return [{ text: inherited, seqStart: 0, seqEnd: 0, turnStart: false }, ...entries];
 }
 
 /**
@@ -98,8 +98,8 @@ function joinInherited(entries: readonly HistoryEntry[], inherited: string | und
  */
 export class HandoffController {
   private readonly records = new Map<string, HandoffRecord>();
-  /** Chats with a summary job still running, including one whose prompt already went out. */
-  private readonly running = new Set<string>();
+  /** Chats with summary jobs still running (Set per agent so rapid double-switches don't clobber). */
+  private readonly running = new Map<string, Set<HandoffRecord>>();
 
   constructor(private readonly deps: HandoffControllerDeps) {}
 
@@ -111,9 +111,20 @@ export class HandoffController {
     return this.deps.transcripts.has(agentId);
   }
 
+  ensureTranscriptDirectory(agentId: string): Promise<string> {
+    return this.deps.transcripts.ensureDirectory(agentId);
+  }
+
+  syncTranscript(
+    source: HandoffHistorySource,
+    meta: { agentId: string; title: string | null; cwd: string; endpoint: string },
+  ): Promise<void> {
+    return this.deps.transcripts.sync(source, meta);
+  }
+
   /** Whether a summary job for this chat is still making model calls. */
   hasRunningJob(agentId: string): boolean {
-    return this.running.has(agentId);
+    return (this.running.get(agentId)?.size ?? 0) > 0;
   }
 
   /** Whether a prompt for this chat has a summary job to wait for. */
@@ -127,8 +138,46 @@ export class HandoffController {
     if (record) {
       record.cancelled = true;
       record.superseded = true;
+      record.deferredSummary = null;
+      record.abortController.abort(new Error("The summary job was superseded"));
     }
     this.records.delete(agentId);
+  }
+
+  /** Freezes background summary delivery while a turn is being submitted with the current context. */
+  freezeDelivery(agentId: string): void {
+    const record = this.records.get(agentId);
+    if (record) record.deliveryFrozen = true;
+  }
+
+  /** Releases a failed delivery freeze and applies any summary that finished while frozen. */
+  unfreezeDelivery(agentId: string): void {
+    const record = this.records.get(agentId);
+    if (!record || !record.deliveryFrozen) return;
+    record.deliveryFrozen = false;
+    const deferred = record.deferredSummary;
+    record.deferredSummary = null;
+    if (deferred && !record.cancelled) {
+      record.summaryModel = deferred.model;
+      record.summarised = true;
+      record.onSummary(deferred.message);
+    }
+  }
+
+  private trackRunning(agentId: string, record: HandoffRecord): void {
+    let set = this.running.get(agentId);
+    if (!set) {
+      set = new Set();
+      this.running.set(agentId, set);
+    }
+    set.add(record);
+  }
+
+  private untrackRunning(agentId: string, record: HandoffRecord): void {
+    const set = this.running.get(agentId);
+    if (!set) return;
+    set.delete(record);
+    if (set.size === 0) this.running.delete(agentId);
   }
 
   async prepare(input: PrepareHandoffInput): Promise<PreparedHandoff> {
@@ -174,6 +223,10 @@ export class HandoffController {
       settled: true,
       cancelled: false,
       superseded: false,
+      deliveryFrozen: false,
+      deferredSummary: null,
+      onSummary: input.onSummary,
+      abortController: new AbortController(),
       summaryModel: null,
       summarised: false,
     };
@@ -182,7 +235,11 @@ export class HandoffController {
       return {
         message: buildHandoffMessage({
           ...base,
-          body: { kind: "verbatim", entries: joinInherited(scan.all, input.inheritedContext) },
+          body: {
+            kind: "verbatim",
+            entries: scan.all,
+            ...(input.inheritedContext ? { inheritedContext: input.inheritedContext } : {}),
+          },
         }),
         summarising: false,
         itemCount: scan.entryCount,
@@ -202,16 +259,18 @@ export class HandoffController {
       },
     });
     const tail = selectTail(scan.tail, HANDOFF_TAIL_CHARS);
-    const throughSeq = tail.fromSeq - 1;
+    const rawThroughSeq = tail.fromSeq - 1;
+    const hasLocalToSummarise = Number.isFinite(rawThroughSeq) && rawThroughSeq >= 1;
+    const throughSeq = hasLocalToSummarise ? rawThroughSeq : 0;
     const archive = this.deps.archive;
-    if (!archive || !Number.isFinite(throughSeq) || throughSeq < 1) {
+    if (!archive || (!hasLocalToSummarise && !input.inheritedContext)) {
       this.records.set(agentId, record);
       return { message, summarising: false, itemCount: scan.entryCount, refreshTranscript };
     }
 
     const deadlineAt = record.startedAt + JOB_TIMEOUT_MS;
     record.settled = false;
-    this.running.add(agentId);
+    this.trackRunning(agentId, record);
     record.job = (async () => {
       try {
         const result = await runSummaryJob({
@@ -223,6 +282,7 @@ export class HandoffController {
           generate: input.generate,
           deadlineAt,
           isSuperseded: () => record.superseded,
+          signal: record.abortController.signal,
           logger: this.deps.logger,
         });
         // A summary that arrives after the deadline but before the prompt still replaces the
@@ -235,18 +295,23 @@ export class HandoffController {
           kind: "summary",
           summary: result.summary,
           model: result.model,
-          throughSeq,
+          throughSeq: result.coveredThroughSeq,
           entries: tail.entries,
           lastSeq: scan.maxSeq,
         };
+        const rendered = buildHandoffMessage({ ...base, body });
+        if (record.deliveryFrozen) {
+          record.deferredSummary = { message: rendered, model: result.model };
+          return;
+        }
         record.summaryModel = result.model;
         record.summarised = true;
-        input.onSummary(buildHandoffMessage({ ...base, body }));
+        input.onSummary(rendered);
       } catch (error) {
         this.deps.logger.warn({ err: error, agentId }, "agent.provider_switch.summary_failed");
       } finally {
         record.settled = true;
-        this.running.delete(agentId);
+        this.untrackRunning(agentId, record);
       }
     })();
     this.records.set(agentId, record);
@@ -261,7 +326,8 @@ export class HandoffController {
    * Holds the first prompt after a switch while the summary is still being written: until the
    * job's deadline, and for a manual switch at most MANUAL_MAX_ADDED_MS. Never rejects.
    */
-  async waitForSummary(agentId: string): Promise<void> {
+  async waitForSummary(agentId: string, signal?: AbortSignal): Promise<void> {
+    if (signal?.aborted) return;
     const record = this.records.get(agentId);
     if (!record?.job || record.settled) return;
     const untilDeadline = record.startedAt + this.deadlineMs(record.reason) - Date.now();
@@ -271,14 +337,20 @@ export class HandoffController {
     );
     if (wait <= 0) return;
     let timer: NodeJS.Timeout | undefined;
-    const timeout = new Promise<void>((resolve) => {
+    let onAbort: (() => void) | undefined;
+    const stop = new Promise<void>((resolve) => {
       timer = setTimeout(resolve, wait);
       timer.unref?.();
+      if (signal) {
+        onAbort = () => resolve();
+        signal.addEventListener("abort", onAbort, { once: true });
+      }
     });
     try {
-      await Promise.race([record.job, timeout]);
+      await Promise.race([record.job, stop]);
     } finally {
       clearTimeout(timer);
+      if (signal && onAbort) signal.removeEventListener("abort", onAbort);
     }
   }
 
@@ -292,6 +364,8 @@ export class HandoffController {
     if (!record) return describeSentMessage(sent, this.directory(agentId));
     // A job still running keeps its result for the next switch; it is not delivered here.
     record.cancelled = true;
+    record.deliveryFrozen = false;
+    record.deferredSummary = null;
     return {
       mode: record.summarised ? "summary" : record.mode,
       ...(record.summarised && record.summaryModel ? { model: record.summaryModel } : {}),

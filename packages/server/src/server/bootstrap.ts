@@ -1036,6 +1036,7 @@ export async function createPimiDaemon(
   );
   const pimiSpaces = new PimiSpaces(config.pimiHome);
   const parseSpacesRequest = express.json({ limit: PIMI_SPACE_REQUEST_BYTES, inflate: false });
+  const parseSpaceAskRequest = express.json({ limit: "2mb", inflate: false });
   app.post(
     PIMI_SPACES_ROUTE,
     requireLocalPimi("Spaces"),
@@ -1050,6 +1051,18 @@ export async function createPimiDaemon(
     createPimiSpacesHandler(pimiSpaces, (error) =>
       logger.error({ err: error }, "Pimi Spaces request failed"),
     ),
+  );
+  app.use(PIMI_SPACE_ASK_ROUTE, (req, res, next) =>
+    parseSpaceAskRequest(req, res, (error?: { status?: number }) => {
+      if (!error) return next();
+      const status = error.status === 413 ? 413 : 400;
+      res.status(status).json({
+        error:
+          status === 413
+            ? "Paper context is too large for Paper Ask."
+            : "Invalid Paper Ask request.",
+      });
+    }),
   );
   app.use(express.json());
 
@@ -1474,7 +1487,11 @@ export async function createPimiDaemon(
     }
     const turnId = `space-ask-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
     const abort = new AbortController();
-    req.on("close", () => abort.abort());
+    // Listen on `res` (not `req`): in Node 16+, `req` emits "close" as soon as the POST body
+    // finishes reading, which would prematurely cancel the streaming response.
+    res.on("close", () => {
+      if (!res.writableEnded) abort.abort();
+    });
     res.setHeader("Content-Type", "application/x-ndjson; charset=utf-8");
     res.setHeader("Cache-Control", "no-cache");
     res.flushHeaders();

@@ -80,8 +80,9 @@ export function useAgentCommandsQuery({
   );
 
   const queryClient = useQueryClient();
+  const queryKey = agentCommandsQueryKey({ serverId, agentId, provider, draftConfig });
   const query = useFetchQuery({
-    queryKey: agentCommandsQueryKey({ serverId, agentId, draftConfig }),
+    queryKey,
     queryFn: async () => {
       if (!client) {
         throw new Error(t("common.errors.daemonClientUnavailable"));
@@ -110,10 +111,10 @@ export function useAgentCommandsQuery({
   // shows loading for the retry.
   const retry = useCallback(() => {
     void queryClient.resetQueries({
-      queryKey: agentCommandsQueryKey({ serverId, agentId, draftConfig }),
+      queryKey: agentCommandsQueryKey({ serverId, agentId, provider, draftConfig }),
       exact: true,
     });
-  }, [agentId, draftConfig, queryClient, serverId]);
+  }, [agentId, draftConfig, provider, queryClient, serverId]);
 
   return {
     commands: query.data ?? [],

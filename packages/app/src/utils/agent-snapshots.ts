@@ -45,14 +45,28 @@ export function derivePendingPermissionKey(
   return `${agentId}:${fallbackId}`;
 }
 
+function projectOptionalSnapshotFields(agent: Agent): Partial<AgentSnapshotPayload> {
+  return {
+    ...(agent.workspaceId ? { workspaceId: agent.workspaceId } : {}),
+    ...(agent.features ? { features: agent.features } : {}),
+    ...(agent.runtimeInfo ? { runtimeInfo: agent.runtimeInfo } : {}),
+    ...(agent.lastUsage ? { lastUsage: agent.lastUsage } : {}),
+    ...(agent.lastError ? { lastError: agent.lastError } : {}),
+    ...(agent.profile ? { profile: agent.profile } : {}),
+    ...(agent.crew ? { crew: true } : {}),
+    ...(agent.background ? { background: true } : {}),
+    ...(agent.limitFallbackDisabled ? { limitFallbackDisabled: true } : {}),
+    ...(agent.handoffSummarising ? { handoffSummarising: true } : {}),
+    ...(agent.queuedMessages !== undefined ? { queuedMessages: agent.queuedMessages } : {}),
+  };
+}
+
 export function projectAgentSnapshot(agent: Agent): AgentSnapshotPayload {
   return {
     id: agent.id,
     provider: agent.provider,
     cwd: agent.cwd,
-    ...(agent.workspaceId ? { workspaceId: agent.workspaceId } : {}),
     model: agent.model,
-    ...(agent.features ? { features: agent.features } : {}),
     thinkingOptionId: agent.thinkingOptionId ?? null,
     createdAt: agent.createdAt.toISOString(),
     updatedAt: agent.updatedAt.toISOString(),
@@ -65,17 +79,13 @@ export function projectAgentSnapshot(agent: Agent): AgentSnapshotPayload {
     availableModes: agent.availableModes,
     pendingPermissions: agent.pendingPermissions,
     persistence: agent.persistence,
-    ...(agent.runtimeInfo ? { runtimeInfo: agent.runtimeInfo } : {}),
-    ...(agent.lastUsage ? { lastUsage: agent.lastUsage } : {}),
-    ...(agent.lastError ? { lastError: agent.lastError } : {}),
     title: agent.title,
     labels: agent.labels,
     requiresAttention: agent.requiresAttention ?? false,
     attentionReason: agent.attentionReason ?? null,
     attentionTimestamp: agent.attentionTimestamp?.toISOString() ?? null,
     archivedAt: agent.archivedAt?.toISOString() ?? null,
-    ...(agent.background ? { background: true } : {}),
-    ...(agent.queuedMessages !== undefined ? { queuedMessages: agent.queuedMessages } : {}),
+    ...projectOptionalSnapshotFields(agent),
   };
 }
 

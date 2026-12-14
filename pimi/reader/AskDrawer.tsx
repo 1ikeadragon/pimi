@@ -163,6 +163,47 @@ function renderMarkdownBlocks(markdown: string): React.ReactNode {
   return blocks;
 }
 
+const MAX_FALLBACK_ASK_CHARS = 36_000;
+
+function buildCompactFallbackContext(
+  fallbackPaperText: string | undefined,
+  fallbackPages: string[] | undefined,
+  pageNumber: number | undefined,
+): { fallbackPaperText?: string } {
+  if (Array.isArray(fallbackPages) && fallbackPages.length > 0) {
+    const total = fallbackPages.length;
+    const focusIdx = pageNumber && pageNumber >= 1 && pageNumber <= total ? pageNumber - 1 : 0;
+    const picked = new Map<number, string>();
+    let budget = MAX_FALLBACK_ASK_CHARS;
+    const tryAdd = (idx: number) => {
+      if (idx < 0 || idx >= total || picked.has(idx) || budget <= 400) return;
+      const text = (fallbackPages[idx] ?? "").trim();
+      if (!text) return;
+      const formatted = `--- Page ${idx + 1} of ${total} ---\n${text}`;
+      const slice = formatted.length <= budget ? formatted : formatted.slice(0, budget);
+      picked.set(idx, slice);
+      budget -= slice.length + 2;
+    };
+    tryAdd(focusIdx);
+    tryAdd(focusIdx - 1);
+    tryAdd(focusIdx + 1);
+    tryAdd(0);
+    tryAdd(1);
+    for (let offset = 2; offset < total; offset += 1) {
+      if (budget <= 400) break;
+      tryAdd(focusIdx + offset);
+      tryAdd(focusIdx - offset);
+    }
+    const joined = [...picked.entries()]
+      .sort((a, b) => a[0] - b[0])
+      .map(([, chunk]) => chunk)
+      .join("\n\n");
+    if (joined) return { fallbackPaperText: joined };
+  }
+  const raw = fallbackPaperText?.trim();
+  return raw ? { fallbackPaperText: raw.slice(0, MAX_FALLBACK_ASK_CHARS) } : {};
+}
+
 async function consumeNdjsonStream(
   body: ReadableStream<Uint8Array>,
   onEvent: (event: NdjsonAskEvent) => void,
@@ -225,7 +266,8 @@ function AskSuggestionButton({
   const handleClick = useCallback(() => onSelect(suggestion), [onSelect, suggestion]);
   return (
     <button type="button" className="pr-ask-suggestion-btn" onClick={handleClick}>
-      {suggestion}
+      <span>{suggestion}</span>
+      <ArrowUpRight size={13} strokeWidth={1.85} className="pr-ask-suggestion-arrow" />
     </button>
   );
 }
@@ -271,7 +313,13 @@ function AskMessageRow({
   } else if (msg.text) {
     body = renderMarkdownBlocks(msg.text);
   } else {
-    body = <span className="pr-ask-thinking">Thinking…</span>;
+    body = (
+      <span className="pr-ask-dots" aria-label="Thinking">
+        <span />
+        <span />
+        <span />
+      </span>
+    );
   }
 
   const showActions = !msg.streaming && Boolean(msg.text) && !msg.error;
@@ -408,6 +456,11 @@ export function AskDrawer({
       abortRef.current = abort;
 
       try {
+        const fallbackContext = buildCompactFallbackContext(
+          fallbackPaperText,
+          fallbackPages,
+          pageNum,
+        );
         const res = await fetch("/api/spaces/ask", {
           method: "POST",
           headers: { "content-type": "application/json" },
@@ -418,8 +471,7 @@ export function AskDrawer({
             quote: usedAttachment?.quote,
             pageNumber: pageNum,
             note: usedAttachment?.note,
-            fallbackPaperText: fallbackPaperText?.slice(0, 60_000),
-            fallbackPages: fallbackPages?.slice(0, 80),
+            ...fallbackContext,
             history,
           }),
           signal: abort.signal,
@@ -479,6 +531,7 @@ export function AskDrawer({
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
       if (e.key === "Escape") {
+        e.preventDefault();
         e.stopPropagation();
         onClose();
         return;
@@ -570,10 +623,9 @@ export function AskDrawer({
         <div ref={listRef} className="pr-ask-messages">
           {messages.length === 0 ? (
             <div className="pr-ask-empty">
-              <p className="pr-ask-empty-copy">
-                Ask anything about this paper while you read — like <code>/btw</code>, right beside
-                your PDF without leaving your place.
-              </p>
+              <div className="pr-ask-empty-title">
+                {attachment?.quote ? "Ask about this passage" : "Ask about this paper"}
+              </div>
               <div className="pr-ask-suggestions">
                 {suggestions.map((suggestion) => (
                   <AskSuggestionButton
@@ -634,28 +686,31 @@ export function AskDrawer({
               onChange={handleDraftChange}
               onKeyDown={handleKeyDown}
             />
-            {streaming ? (
-              <button
-                type="button"
-                className="pr-ask-send-btn is-stop"
-                aria-label="Stop response"
-                title="Stop"
-                onClick={handleStop}
-              >
-                <Square size={12} fill="currentColor" />
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="pr-ask-send-btn"
-                disabled={!draft.trim()}
-                aria-label="Send question"
-                title="Send (Enter)"
-                onClick={handleSendClick}
-              >
-                <ArrowUp size={14} strokeWidth={2.2} />
-              </button>
-            )}
+            <div className="pr-ask-composer-foot">
+              <span className="pr-ask-composer-hint">{streaming ? "Answering…" : "↵ Send"}</span>
+              {streaming ? (
+                <button
+                  type="button"
+                  className="pr-ask-send-btn is-stop"
+                  aria-label="Stop response"
+                  title="Stop"
+                  onClick={handleStop}
+                >
+                  <Square size={9} fill="currentColor" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="pr-ask-send-btn"
+                  disabled={!draft.trim()}
+                  aria-label="Send question"
+                  title="Send (Enter)"
+                  onClick={handleSendClick}
+                >
+                  <ArrowUp size={14.5} strokeWidth={2.25} />
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </div>

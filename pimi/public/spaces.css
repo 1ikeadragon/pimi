@@ -13,7 +13,7 @@ body:has(#spaces:not([hidden])) {
   overscroll-behavior: none;
 }
 
-body[data-workspace-chrome] #spaces:not([hidden]) {
+[data-workspace-chrome] #spaces:not([hidden]) {
   top: 0;
 }
 

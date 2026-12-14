@@ -690,6 +690,7 @@ export const en = {
       modeReset: "{{mode}} has no equivalent here, so the default permission mode applies",
       switchBack: "Switch back to {{provider}}",
       switchBackFailed: "Could not switch back",
+      switching: "Switching…",
       summarising: "Summarising chat…",
       handoffSummary: "Summary sent",
       handoffExcerpt: "Recent history sent",
@@ -5270,7 +5271,6 @@ export const en = {
         enableTitle: "Continue on another model when a limit is hit",
         enableHint:
           "The chat's history is sent to the next provider without asking, and its permission mode moves to the closest equivalent there. Chats can opt out from the model picker.",
-        listTitle: "Fallback models, in order",
         entry: "Fallback {{n}}",
         selectModel: "Choose model",
         add: "Add fallback",

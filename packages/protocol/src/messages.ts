@@ -2961,8 +2961,7 @@ export const AgentConfigApplyResponseMessageSchema = z.object({
 
 /**
  * Moves one chat to another provider in place: same agent, same timeline, a new
- * provider session. A model change within the current provider stays on
- * `set_agent_model_request`.
+ * provider session. Same-provider requests update the model on the existing session.
  */
 export const AgentProviderSwitchRequestMessageSchema = z.object({
   type: z.literal("agent.provider.switch.request"),

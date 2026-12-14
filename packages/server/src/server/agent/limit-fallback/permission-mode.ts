@@ -68,7 +68,14 @@ export async function resolveCarriedPermissionMode(input: {
       parent: agent,
       unattended: false,
     });
+    const targetAlreadyUnattended = providerSnapshotManager.isAgentUnattended({
+      ...agent,
+      provider: targetProvider,
+      currentModeId: inherited.modeId ?? null,
+      config: { ...agent.config, provider: targetProvider, featureValues: inherited.featureValues },
+    });
     const carried =
+      targetAlreadyUnattended ||
       inherited.modeId !== target.modeId ||
       JSON.stringify(inherited.featureValues ?? null) !==
         JSON.stringify(target.featureValues ?? null);

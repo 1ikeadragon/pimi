@@ -664,6 +664,13 @@ export interface CreateAgentOptions {
    * query's own config are still attached.
    */
   withoutAppTools?: boolean;
+  /** Re-opening a stored record that has no provider persistence handle yet. */
+  restoring?: boolean;
+  createdAt?: Date;
+  updatedAt?: Date;
+  lastUserMessageAt?: Date | null;
+  attention?: AttentionState;
+  initialChatContext?: string;
 }
 
 interface StartedHandoff {
@@ -1250,6 +1257,7 @@ export class AgentManager {
   private readonly runtimeCleanupIdentities = new WeakMap<AgentSession, object>();
   private readonly collectingRuntimes = new Set<string>();
   private readonly lifecycleMutationTails = new Map<string, Promise<void>>();
+  private readonly summaryWaitAborts = new Map<string, AbortController>();
   private readonly agentStreamCoalescer: AgentStreamCoalescer;
   private mcpBaseUrl: string | null;
   private readonly mcpAuthToken: string | null;
@@ -2194,7 +2202,7 @@ export class AgentManager {
     const resolvedAgentId = validateAgentId(agentId ?? this.idFactory(), "createAgent");
     const withoutAppTools =
       config.internal === true && (options.withoutAppTools === true || config.bare === true);
-    if (this.pluginLifecycle && !config.internal) {
+    if (this.pluginLifecycle && !config.internal && !options.restoring) {
       const request = await this.pluginLifecycle.before("agent.create.before", {
         config,
         env: options.env,
@@ -2208,8 +2216,31 @@ export class AgentManager {
       options = { ...options, env: request.env };
     }
     // A chat created in Crew mode opens with the lead instructions in its system prompt.
-    if (config.crew) config = { ...config, crewTold: true };
+    if (config.crew && !options.restoring) config = { ...config, crewTold: true };
     return this.createPlacedAgent(config, resolvedAgentId, options, withoutAppTools);
+  }
+
+  private async ensurePendingContextTranscriptDirectory(
+    agentId: string,
+    record: StoredAgentRecord | null | undefined,
+  ): Promise<void> {
+    if (!record?.pendingProviderContext || this.handoff.controller.hasTranscript(agentId)) return;
+    await this.handoff.controller
+      .ensureTranscriptDirectory(agentId)
+      .catch((error) =>
+        this.logger.warn(
+          { err: error, agentId },
+          "Failed to recreate handoff transcript directory",
+        ),
+      );
+  }
+
+  private maybeResyncTranscriptAfterRestore(
+    agent: ManagedAgent,
+    record: StoredAgentRecord | null | undefined,
+  ): void {
+    if (!agent.pendingProviderContext) return;
+    this.resyncTranscriptInBackground(agent, record?.title ?? agent.config.title ?? null);
   }
 
   private async createPlacedAgent(
@@ -2218,9 +2249,12 @@ export class AgentManager {
     options: CreateAgentOptions,
     withoutAppTools: boolean,
   ): Promise<ManagedAgent> {
-    // A stored agent without a provider thread is recreated under its own id, and
-    // still owns the rows it carried over from an earlier provider.
-    await this.deleteAgentState(resolvedAgentId, { keepCarriedTimeline: true });
+    if (!options.restoring) {
+      // A new session starts fresh while preserving any carried timeline rows on the id.
+      await this.deleteAgentState(resolvedAgentId, { keepCarriedTimeline: true });
+    }
+    const storedRecord = options.restoring ? await this.registry?.get(resolvedAgentId) : null;
+    await this.ensurePendingContextTranscriptDirectory(resolvedAgentId, storedRecord);
     const { storedConfig, launchConfig, pimiToolPolicy, attackRun } =
       await this.prepareSessionConfig(config, resolvedAgentId, {
         env: options.env,
@@ -2233,6 +2267,7 @@ export class AgentManager {
       provider: storedConfig.provider,
     });
     this.recordPimiToolPolicy(resolvedAgentId, storedConfig.provider, pimiToolPolicy, attackRun);
+    const title = options.initialTitle ?? storedRecord?.title ?? storedConfig.title ?? null;
     const launchContext = withoutAppTools
       ? { agentId: resolvedAgentId, env: options.env }
       : await this.buildLaunchContext(
@@ -2242,11 +2277,11 @@ export class AgentManager {
           pimiToolPolicy,
           options.env,
           {
-            reason: "create",
+            reason: options.restoring ? "resume" : "create",
             crew: storedConfig.crew === true,
             purpose: "interactive",
             workspaceId: options.workspaceId ?? null,
-            title: options.initialTitle ?? storedConfig.title ?? null,
+            title,
             labels: options.labels ?? {},
           },
         );
@@ -2259,13 +2294,22 @@ export class AgentManager {
     const agent = await this.registerSession(session, storedConfig, resolvedAgentId, {
       labels: options.labels,
       initialTitle: options.initialTitle,
-      initialTitleProvisional: options.initialTitleProvisional && !storedConfig.title?.trim(),
+      initialTitleProvisional: Boolean(
+        !options.restoring && options.initialTitleProvisional && !storedConfig.title?.trim(),
+      ),
       workspaceId: options.workspaceId,
       background: options.background,
       launchEnv: options.env ? { ...options.env } : undefined,
       historyPrimed: true,
+      restoring: options.restoring,
+      createdAt: options.createdAt,
+      updatedAt: options.updatedAt,
+      lastUserMessageAt: options.lastUserMessageAt,
+      attention: options.attention,
+      initialChatContext: options.initialChatContext,
     });
-    if (!agent.internal) {
+    this.maybeResyncTranscriptAfterRestore(agent, storedRecord);
+    if (!agent.internal && !options.restoring) {
       this.pluginLifecycle?.emit("agent.create.after", {
         agent: describeHookAgent({ ...agent, title: agent.config.title }),
       });
@@ -2396,6 +2440,7 @@ export class AgentManager {
       },
     );
     markPhase("buildLaunchContextMs");
+    await this.ensurePendingContextTranscriptDirectory(resolvedAgentId, record);
     const providerLaunchConfig = this.resolveProviderLaunchConfig(launchConfig, launchContext);
     const session = await withLaunchAgent(resolvedAgentId, () =>
       client.resumeSession(handle, providerLaunchConfig, launchContext, currentResumeOptions),
@@ -2410,8 +2455,10 @@ export class AgentManager {
       launchEnv,
       persistence: handle,
       lastUsage: record?.lastUsage,
+      initialChatContext: record?.initialChatContext,
       restoring: true,
     });
+    this.maybeResyncTranscriptAfterRestore(registered, record);
     markPhase("registerSessionMs");
     this.logger.debug(
       {
@@ -2565,11 +2612,21 @@ export class AgentManager {
     target: AgentProviderSwitchTarget,
     options?: SwitchAgentProviderOptions,
   ): Promise<ManagedAgent> {
-    return this.trackAgentRegistrationOperation(
+    const operation = this.trackAgentRegistrationOperation(
       this.runLifecycleMutation(agentId, () =>
         this.switchAgentProviderInternal(agentId, target, options),
       ),
     );
+    void operation.then(
+      () => {
+        if (this.queuedMessages.list(agentId).length > 0) {
+          this.scheduleQueuedMessageDrain(agentId);
+        }
+        return undefined;
+      },
+      () => undefined,
+    );
+    return operation;
   }
 
   private async reloadAgentSessionInternal(
@@ -2641,7 +2698,11 @@ export class AgentManager {
     const requested = this.requireSwitchableAgent(agentId, record?.archivedAt);
     if (target.provider === requested.provider) {
       // Not a switch: the session stays, and the model changes the way the picker always did.
-      const from = describeSwitchSource(requested, options?.source);
+      if (this.historySessions.has(requested.session)) {
+        await this.reloadAgentSessionInternal(agentId, "history_session_upgrade");
+      }
+      const liveRequested = this.requireSessionAgent(agentId);
+      const from = describeSwitchSource(liveRequested, options?.source);
       if (target.model) await this.setAgentModel(agentId, target.model);
       if (options?.limit) {
         // A limit move is always on the record, even between two models of one provider.
@@ -2846,8 +2907,11 @@ export class AgentManager {
         pendingProviderContext: carriedContext,
         fallback: {
           ...resume,
-          // Without a thread to resume the original provider starts empty too.
-          pendingProviderContext: resume.handle ? resume.pendingProviderContext : carriedContext,
+          // Keep the original session's owed context on rollback; fall back to the new
+          // switch's context only if the original session had no handle and no prior context.
+          pendingProviderContext: resume.handle
+            ? resume.pendingProviderContext
+            : (resume.pendingProviderContext ?? carriedContext),
         },
       });
     } catch (error) {
@@ -2881,10 +2945,10 @@ export class AgentManager {
         "A background agent cannot switch providers",
       );
     }
-    if (agent.session === null || this.historySessions.has(agent.session)) {
+    if (agent.session === null) {
       throw new AgentProviderSwitchError(
         "agent_not_switchable",
-        `Agent '${agentId}' has no interactive session`,
+        `Agent '${agentId}' has no active session`,
       );
     }
     return agent;
@@ -3136,6 +3200,7 @@ export class AgentManager {
         lastError: plan.lastError,
         attention: plan.attention,
         pendingProviderContext: plan.pendingProviderContext,
+        initialChatContext: agent.initialChatContext,
         restoring: true,
       });
     } catch (error) {
@@ -3306,6 +3371,8 @@ export class AgentManager {
       (this.collectingRuntimes.has(agent.id) || !this.lifecycleMutationTails.has(agent.id)) &&
       !this.foregroundMutationTails.has(agent.id) &&
       !this.sessionEventTails.has(agent.id) &&
+      !this.handoff.controller.isSummarising(agent.id) &&
+      !this.handoff.controller.hasRunningJob(agent.id) &&
       !this.providerSubagents.list(agent.id).some((child) => child.status === "running")
     );
   }
@@ -3394,11 +3461,28 @@ export class AgentManager {
 
   /** Regenerable from the stored timeline, so deleted and archived chats do not keep a second copy. */
   private async removeHandoffTranscript(agentId: string): Promise<void> {
-    this.handoff.refresher.cancel(agentId);
+    this.handoff.refresher.forget(agentId);
     await this.handoff.controller
       .removeTranscript(agentId)
       .catch((error) =>
         this.logger.warn({ err: error, agentId }, "Failed to remove handoff transcript"),
+      );
+  }
+
+  /** Re-materializes a transcript directory in the background after unarchive or restart. */
+  private resyncTranscriptInBackground(agent: ManagedAgent, title: string | null): void {
+    const endpoint = agent.config.model
+      ? `${agent.provider} · ${agent.config.model}`
+      : agent.provider;
+    void this.handoff.controller
+      .syncTranscript(this.handoffSource(agent.id), {
+        agentId: agent.id,
+        title,
+        cwd: agent.cwd,
+        endpoint,
+      })
+      .catch((error) =>
+        this.logger.warn({ err: error, agentId: agent.id }, "agent.handoff.transcript_failed"),
       );
   }
 
@@ -4011,7 +4095,7 @@ export class AgentManager {
     ) {
       return false;
     }
-    if (this.hasInFlightRun(agentId)) return false;
+    if (this.hasInFlightRun(agentId) || this.lifecycleMutationTails.has(agentId)) return false;
     const claimed = this.claimNextQueuedMessage(agentId);
     if (!claimed) return false;
     try {
@@ -4359,10 +4443,14 @@ export class AgentManager {
   async appendTimelineItem(
     agentId: string,
     item: AgentTimelineItem,
+    options?: { carried?: boolean },
   ): Promise<{ seq: number; epoch: string }> {
     const agent = this.requireAgent(agentId);
     this.touchUpdatedAt(agent);
-    const row = this.recordTimeline(agentId, item);
+    const row = this.recordTimeline(agentId, item, options);
+    if (agent.lifecycle !== "running" && !this.hasInFlightRun(agentId)) {
+      this.timelineArchive?.markTurnClosed(agentId, timelineSessionKey(agent.persistence));
+    }
     this.dispatchStream(
       agentId,
       {
@@ -4390,6 +4478,33 @@ export class AgentManager {
     });
   }
 
+  private async waitForPendingHandoffSummary(
+    agent: ActiveManagedAgent,
+    pendingRun: PendingForegroundRun,
+  ): Promise<void> {
+    const agentId = agent.id;
+    if (!agent.pendingProviderContext || !this.handoff.controller.isSummarising(agentId)) return;
+    // The switch is done; only this prompt waits, and only until the summary's deadline.
+    const waitAbort = new AbortController();
+    this.summaryWaitAborts.set(agentId, waitAbort);
+    agent.handoffSummarising = true;
+    this.emitState(agent, { persist: false });
+    try {
+      await this.handoff.controller.waitForSummary(agentId, waitAbort.signal);
+    } finally {
+      if (this.summaryWaitAborts.get(agentId) === waitAbort) {
+        this.summaryWaitAborts.delete(agentId);
+      }
+      agent.handoffSummarising = false;
+      if (this.agents.get(agentId) === agent) {
+        this.emitState(agent, { persist: false });
+      }
+    }
+    if (pendingRun.settled || waitAbort.signal.aborted) {
+      throw new Error(`Agent ${agentId} run was canceled before its turn started`);
+    }
+  }
+
   private async startPendingForegroundTurn(params: {
     agent: ActiveManagedAgent;
     agentId: string;
@@ -4399,20 +4514,12 @@ export class AgentManager {
   }): Promise<string> {
     const { agent, agentId, pendingRun, prompt, options } = params;
     this.handoff.refresher.cancel(agentId);
+    let deliveryFrozen = false;
     try {
-      if (agent.pendingProviderContext && this.handoff.controller.isSummarising(agentId)) {
-        // The switch is done; only this prompt waits, and only until the summary's deadline.
-        agent.handoffSummarising = true;
-        this.emitState(agent, { persist: false });
-        try {
-          await this.handoff.controller.waitForSummary(agentId);
-        } finally {
-          agent.handoffSummarising = false;
-          this.emitState(agent, { persist: false });
-        }
-        if (pendingRun.settled) {
-          throw new Error(`Agent ${agentId} run was canceled before its turn started`);
-        }
+      await this.waitForPendingHandoffSummary(agent, pendingRun);
+      if (agent.pendingProviderContext) {
+        this.handoff.controller.freezeDelivery(agentId);
+        deliveryFrozen = true;
       }
       const carriedContext = agent.pendingProviderContext;
       const crewNote = crewChangeNote(agent.config);
@@ -4434,9 +4541,10 @@ export class AgentManager {
           this.logger.warn({ err: error, agentId }, "Failed to persist the Crew mode note"),
         );
       }
-      if (carriedContext && agent.pendingProviderContext === carriedContext) {
+      if (carriedContext) {
         // The provider accepted the turn that carried it. A rejected start keeps it owed.
         agent.pendingProviderContext = null;
+        deliveryFrozen = false;
         this.logger.info(
           {
             agentId,
@@ -4447,15 +4555,22 @@ export class AgentManager {
           "agent.provider_switch.context_delivered",
         );
         const handoff = this.handoff.controller.delivered(agentId, carriedContext);
-        await this.appendTimelineItem(agentId, {
-          type: "notification",
-          level: "info",
-          message: describeHandoff(handoff),
-          handoff,
-        });
+        await this.appendTimelineItem(
+          agentId,
+          {
+            type: "notification",
+            level: "info",
+            message: describeHandoff(handoff),
+            handoff,
+          },
+          { carried: true },
+        );
       }
       return result.turnId;
     } catch (error) {
+      if (deliveryFrozen) {
+        this.handoff.controller.unfreezeDelivery(agentId);
+      }
       if (pendingRun.settled) {
         throw error;
       }
@@ -4532,11 +4647,22 @@ export class AgentManager {
     yield* this.streamAgent(agentId, prompt, options);
   }
 
+  private async *streamAfterLifecycleMutation(
+    agentId: string,
+    prompt: AgentPromptInput,
+    options?: AgentRunOptions,
+  ): AsyncGenerator<AgentStreamEvent> {
+    await this.lifecycleMutationTails.get(agentId)?.catch(() => undefined);
+    yield* this.streamAgent(agentId, prompt, options);
+  }
+
   streamAgent(
     agentId: string,
     prompt: AgentPromptInput,
     options?: AgentRunOptions,
   ): AsyncGenerator<AgentStreamEvent> {
+    if (this.lifecycleMutationTails.has(agentId))
+      return this.streamAfterLifecycleMutation(agentId, prompt, options);
     if (this.collectingRuntimes.has(agentId) || (!this.agents.has(agentId) && this.registry))
       return this.streamAfterRuntimeCollection(agentId, prompt, options);
     const existingAgent = this.requireSessionAgent(agentId);
@@ -5180,6 +5306,7 @@ export class AgentManager {
       return { status: "not_running" };
     }
 
+    this.summaryWaitAborts.get(agentId)?.abort();
     const interruptAcknowledged = await this.interruptSession(agent.session, agentId);
     const settlement = await this.waitWithTimeout({
       operation: run.settledPromise,
@@ -5751,9 +5878,10 @@ export class AgentManager {
       launchEnv?: Record<string, string>;
       /** Omit to keep what the stored record owes the provider. */
       pendingProviderContext?: string | null;
+      initialChatContext?: string;
     },
   ): Promise<ManagedAgent> {
-    let registered = false;
+    let managed: ActiveManagedAgent | undefined;
     try {
       this.assertAcceptingAgentRegistrations();
       const resolvedAgentId = validateAgentId(agentId, "registerSession");
@@ -5772,7 +5900,7 @@ export class AgentManager {
         options,
       });
 
-      const managed = this.buildManagedAgentForRegister({
+      managed = this.buildManagedAgentForRegister({
         resolvedAgentId,
         session,
         config,
@@ -5794,7 +5922,6 @@ export class AgentManager {
 
       this.assertAcceptingAgentRegistrations();
       this.agents.set(resolvedAgentId, managed);
-      registered = true;
       // Initialize previousStatus to track transitions
       this.previousStatuses.set(resolvedAgentId, managed.lifecycle);
       await this.recordRegistrationHistory(managed, options?.importedHistory, startupHistory);
@@ -5827,9 +5954,13 @@ export class AgentManager {
       this.assertAgentRegistrationActive(managed);
       return { ...managed };
     } catch (error) {
-      if (!registered) {
-        await this.closeUnregisteredSession(session);
+      if (managed && this.agents.get(managed.id) === managed) {
+        managed.unsubscribeSession?.();
+        managed.unsubscribeSession = null;
+        this.agents.delete(managed.id);
+        this.previousStatuses.delete(managed.id);
       }
+      await this.closeUnregisteredSession(session);
       throw error;
     }
   }
@@ -5906,6 +6037,25 @@ export class AgentManager {
     return new Error(`Provider '${config.provider}' does not support MCP servers${source}`);
   }
 
+  private tryReopenStoredCarriedTimeline(
+    agentId: string,
+    sessionKey: string | null,
+    now: Date,
+  ): { timelineHasRows: boolean } | null {
+    const archive = this.timelineArchive;
+    if (!archive) return null;
+    const opened = archive.openFromStore(agentId, { sessionKey });
+    if (!("agent" in opened)) return null;
+    const tail = archive.readTail(agentId);
+    this.timelineStore.initialize(agentId, {
+      rows: tail.rows,
+      epoch: opened.agent.epoch,
+      timestamp: now.toISOString(),
+    });
+    this.timelineStore.setOlderAvailable(agentId, tail.hasOlder);
+    return { timelineHasRows: tail.rows.length > 0 };
+  }
+
   private initializeAgentTimelineForRegister(params: {
     agentId: string;
     now: Date;
@@ -5917,6 +6067,7 @@ export class AgentManager {
           timelineNextSeq?: number;
           persistence?: AgentPersistenceHandle;
           historyPrimed?: boolean;
+          restoring?: boolean;
           createdAt?: Date;
           updatedAt?: Date;
         }
@@ -5925,38 +6076,80 @@ export class AgentManager {
     const { agentId, now, options } = params;
     const timelineAlreadyPrimed = this.timelineStore.has(agentId);
     const explicitTimelineSeed = buildExplicitTimelineSeedForRegister(now, options);
+    const archive = params.internal ? undefined : this.timelineArchive;
+    const sessionKey = timelineSessionKey(options?.persistence);
+
+    if (
+      !explicitTimelineSeed &&
+      !timelineAlreadyPrimed &&
+      options?.restoring &&
+      options?.historyPrimed
+    ) {
+      const reopened = this.tryReopenStoredCarriedTimeline(agentId, sessionKey, now);
+      if (reopened) return reopened;
+    }
+
     if (explicitTimelineSeed || !timelineAlreadyPrimed) {
       this.timelineStore.initialize(
         agentId,
         explicitTimelineSeed ?? { timestamp: now.toISOString() },
       );
     }
-    const archive = params.internal ? undefined : this.timelineArchive;
     if (archive && !timelineAlreadyPrimed) {
-      // A fresh in-memory timeline gets a stored copy only once it has a known origin: a chat
-      // born here (complete from its first row), an import (a prime replaces it on the next open)
-      // or, for a resumed chat, the open or prime that follows registration.
-      archive.unbind(agentId);
-      const epoch = this.timelineStore.getEpoch(agentId);
-      const sessionKey = timelineSessionKey(options?.persistence);
-      if (explicitTimelineSeed) {
-        archive.replace(agentId, { epoch, sessionKey, complete: false });
-        for (const row of options?.timelineRows ?? this.timelineStore.getRows(agentId)) {
-          archive.put(agentId, row);
-        }
-      } else if (options?.historyPrimed) {
-        archive.replace(agentId, { epoch, sessionKey, complete: true });
-        this.seedCarriedRows(agentId);
-      } else {
-        this.seedCarriedRows(agentId);
-      }
+      this.bindArchiveTimelineForRegister({
+        archive,
+        agentId,
+        sessionKey,
+        explicitTimelineSeed: explicitTimelineSeed !== null,
+        timelineRows: options?.timelineRows,
+        historyPrimed: options?.historyPrimed === true,
+      });
     }
     return { timelineHasRows: timelineAlreadyPrimed };
   }
 
+  private bindArchiveTimelineForRegister(input: {
+    archive: SqliteTimelineStore;
+    agentId: string;
+    sessionKey: string | null;
+    explicitTimelineSeed: boolean;
+    timelineRows?: AgentTimelineRow[];
+    historyPrimed: boolean;
+  }): void {
+    const { archive, agentId, sessionKey } = input;
+    // A fresh in-memory timeline gets a stored copy only once it has a known origin: a chat
+    // born here (complete from its first row), an import (a prime replaces it on the next open)
+    // or, for a resumed chat, the open or prime that follows registration.
+    archive.unbind(agentId);
+    const epoch = this.timelineStore.getEpoch(agentId);
+    if (input.explicitTimelineSeed) {
+      archive.replace(agentId, { epoch, sessionKey, complete: false });
+      for (const row of input.timelineRows ?? this.timelineStore.getRows(agentId)) {
+        archive.put(agentId, row);
+      }
+      return;
+    }
+    if (input.historyPrimed) {
+      archive.replace(agentId, { epoch, sessionKey, complete: true });
+    }
+    this.seedCarriedRows(agentId);
+  }
+
   /** Rows a chat kept from providers it switched away from come back before any provider rows. */
   private seedCarriedRows(agentId: string): void {
-    const rows = this.timelineArchive?.readCarriedRows(agentId) ?? [];
+    const archive = this.timelineArchive;
+    if (!archive) return;
+    if (archive.getBoundEpoch(agentId)) {
+      const tail = archive.readTail(agentId);
+      if (tail.rows.length === 0) return;
+      this.timelineStore.initialize(agentId, {
+        rows: tail.rows,
+        epoch: this.timelineStore.getEpoch(agentId),
+      });
+      this.timelineStore.setOlderAvailable(agentId, tail.hasOlder);
+      return;
+    }
+    const rows = archive.readCarriedRows(agentId);
     if (rows.length === 0) return;
     this.timelineStore.initialize(agentId, {
       rows,
@@ -5984,23 +6177,25 @@ export class AgentManager {
           persistence?: AgentPersistenceHandle;
           workspaceId?: string;
           launchEnv?: Record<string, string>;
+          initialChatContext?: string;
         }
       | undefined;
   }): ActiveManagedAgent {
-    const { resolvedAgentId, session, config, now, timelineHasRows, options } = params;
+    const { resolvedAgentId, session, config, now, timelineHasRows, options = {} } = params;
     return {
       id: resolvedAgentId,
       provider: config.provider,
       cwd: config.cwd,
-      workspaceId: options?.workspaceId,
-      launchEnv: options?.launchEnv,
+      workspaceId: options.workspaceId,
+      launchEnv: options.launchEnv,
+      initialChatContext: options.initialChatContext,
       session,
       capabilities: session.capabilities,
       config,
       runtimeInfo: undefined,
       lifecycle: "initializing",
-      createdAt: options?.createdAt ?? now,
-      updatedAt: options?.updatedAt ?? now,
+      createdAt: options.createdAt ?? now,
+      updatedAt: options.updatedAt ?? now,
       availableModes: [],
       currentModeId: null,
       pendingPermissions: new Map<string, AgentPermissionRequest>(),
@@ -6015,17 +6210,17 @@ export class AgentManager {
       finalizedForegroundTurnIds: new Set<string>(),
       unsubscribeSession: null,
       persistence: normalizePersistenceForConfig(
-        options?.persistence ?? session.describePersistence(),
+        options.persistence ?? session.describePersistence(),
         config,
       ),
-      historyPrimed: options?.historyPrimed ?? timelineHasRows,
-      lastUserMessageAt: options?.lastUserMessageAt ?? null,
-      lastUsage: options?.lastUsage,
-      lastError: options?.lastError,
-      attention: resolveInitialAttention(options?.attention),
+      historyPrimed: options.historyPrimed ?? timelineHasRows,
+      lastUserMessageAt: options.lastUserMessageAt ?? null,
+      lastUsage: options.lastUsage,
+      lastError: options.lastError,
+      attention: resolveInitialAttention(options.attention),
       internal: config.internal ?? false,
       background: params.background,
-      labels: options?.labels ?? {},
+      labels: options.labels ?? {},
     } as ActiveManagedAgent;
   }
 
@@ -7751,10 +7946,11 @@ export class AgentManager {
       timestamp?: string;
       providerMessageId?: string;
       turnId?: string;
+      carried?: boolean;
     },
   ): AgentTimelineRow {
     const row = this.timelineStore.append(agentId, this.redactOutput(item), options);
-    this.timelineArchive?.put(agentId, row);
+    this.timelineArchive?.put(agentId, row, options?.carried ? { carried: true } : undefined);
     return row;
   }
 
@@ -8323,6 +8519,7 @@ export class AgentManager {
         ? withTranscriptReadAccess(
             withMcp,
             this.handoff.controller.directory(launchContext.agentId),
+            this.providerDefinitions.get(withMcp.provider)?.derivedFromProviderId,
           )
         : withMcp;
     if (!configured.toolPolicy || configured.mcpServers?.[PIMI_MCP_SERVER_NAME]) return configured;

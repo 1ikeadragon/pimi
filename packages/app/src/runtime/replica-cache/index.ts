@@ -255,6 +255,7 @@ const StoredAgentSnapshotSchema = z.strictObject({
   labels: z.record(z.string(), z.string()),
   // Optional: clients without background_agents never received a background agent to cache.
   background: z.boolean().optional(),
+  limitFallbackDisabled: z.boolean().optional(),
   requiresAttention: z.boolean().optional(),
   attentionReason: z.enum(["finished", "error", "permission"]).nullable().optional(),
   attentionTimestamp: IsoDateSchema.nullable().optional(),
@@ -710,6 +711,7 @@ function serializeAgent(agent: Agent): StoredAgent {
     title: agent.title,
     labels: agent.labels,
     ...(agent.background ? { background: true } : {}),
+    ...(agent.limitFallbackDisabled ? { limitFallbackDisabled: true } : {}),
     requiresAttention: agent.requiresAttention ?? false,
     backgroundWork: agent.backgroundWork,
     attentionReason: agent.attentionReason ?? null,

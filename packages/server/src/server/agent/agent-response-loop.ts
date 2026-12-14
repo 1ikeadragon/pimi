@@ -407,17 +407,41 @@ export async function generateStructuredAgentResponse<T>(
     // Aborted while the session was starting: the caller found nothing to close, so close it here.
     signal?.throwIfAborted();
     const caller: AgentCaller = async (nextPrompt) => {
+      signal?.throwIfAborted();
+      let onAbort: (() => void) | undefined;
       const run = manager.runAgent(agent.id, nextPrompt);
-      const result = turnTimeoutMs
-        ? await withTimeout(run, turnTimeoutMs, "The model did not reply in time.")
-        : await run;
-      if (result.usage) onUsage?.(result.usage);
-      if (typeof result.finalText === "string" && result.finalText.length > 0) {
-        return result.finalText;
+      const guarded = signal
+        ? new Promise<Awaited<typeof run>>((resolve, reject) => {
+            onAbort = () => {
+              void manager.cancelAgentRun(agent.id).catch(() => undefined);
+              reject(
+                signal.reason instanceof Error
+                  ? signal.reason
+                  : new Error(String(signal.reason ?? "Aborted")),
+              );
+            };
+            if (signal.aborted) {
+              onAbort();
+              return;
+            }
+            signal.addEventListener("abort", onAbort, { once: true });
+            void run.then(resolve, reject);
+          })
+        : run;
+      try {
+        const result = turnTimeoutMs
+          ? await withTimeout(guarded, turnTimeoutMs, "The model did not reply in time.")
+          : await guarded;
+        if (result.usage) onUsage?.(result.usage);
+        if (typeof result.finalText === "string" && result.finalText.length > 0) {
+          return result.finalText;
+        }
+        // Fallback for providers that may not populate finalText consistently.
+        const lastAssistant = result.timeline.findLast((item) => item.type === "assistant_message");
+        return lastAssistant?.text ?? "";
+      } finally {
+        if (signal && onAbort) signal.removeEventListener("abort", onAbort);
       }
-      // Fallback for providers that may not populate finalText consistently.
-      const lastAssistant = result.timeline.findLast((item) => item.type === "assistant_message");
-      return lastAssistant?.text ?? "";
     };
     return await getStructuredAgentResponse({
       caller,
@@ -458,6 +482,20 @@ function logModelCall(
     },
     "Pimi model call",
   );
+}
+
+function buildCandidateAgentConfig(
+  candidate: StructuredGenerationProvider,
+  cwd: string,
+  agentConfigOverrides: StructuredAgentGenerationWithFallbackOptions<unknown>["agentConfigOverrides"],
+): AgentSessionConfig {
+  return {
+    ...agentConfigOverrides,
+    provider: candidate.provider,
+    cwd,
+    ...(candidate.model ? { model: candidate.model } : {}),
+    ...(candidate.thinkingOptionId ? { thinkingOptionId: candidate.thinkingOptionId } : {}),
+  };
 }
 
 export async function generateStructuredAgentResponseWithFallback<T>(
@@ -521,13 +559,7 @@ export async function generateStructuredAgentResponseWithFallback<T>(
         ...(turnTimeoutMs ? { turnTimeoutMs } : {}),
         ...(onUsage ? { onUsage } : {}),
         ...(signal ? { signal } : {}),
-        agentConfig: {
-          ...agentConfigOverrides,
-          provider: candidate.provider,
-          cwd,
-          ...(candidate.model ? { model: candidate.model } : {}),
-          ...(candidate.thinkingOptionId ? { thinkingOptionId: candidate.thinkingOptionId } : {}),
-        },
+        agentConfig: buildCandidateAgentConfig(candidate, cwd, agentConfigOverrides),
       });
       if (attempts.length > 0) {
         logger?.info(
@@ -542,6 +574,7 @@ export async function generateStructuredAgentResponseWithFallback<T>(
       }
       return result;
     } catch (error) {
+      signal?.throwIfAborted();
       attempts.push({
         provider: candidate.provider,
         model: candidate.model ?? null,

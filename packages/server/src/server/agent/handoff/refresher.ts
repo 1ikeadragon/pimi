@@ -44,6 +44,7 @@ export interface HandoffRefresherDeps {
 interface RunningJob {
   agentId: string;
   cancelled: boolean;
+  abortController: AbortController;
 }
 
 /**
@@ -85,7 +86,16 @@ export class HandoffRefresher {
   /** The chat starts a turn, switches provider or goes away. */
   cancel(agentId: string): void {
     this.clearTimer(agentId);
-    if (this.running?.agentId === agentId) this.running.cancelled = true;
+    if (this.running?.agentId === agentId) {
+      this.running.cancelled = true;
+      this.running.abortController.abort(new Error("The background refresh was cancelled"));
+    }
+  }
+
+  /** Forget throttle state when a chat is archived or deleted. */
+  forget(agentId: string): void {
+    this.cancel(agentId);
+    this.lastAttempt.delete(agentId);
   }
 
   private clearTimer(agentId: string): void {
@@ -99,15 +109,21 @@ export class HandoffRefresher {
     if (!archive || this.running) return;
     const now = chat.probe();
     if (!now) return;
-    const job: RunningJob = { agentId, cancelled: false };
+    const job: RunningJob = { agentId, cancelled: false, abortController: new AbortController() };
     this.running = job;
     try {
-      const scan = await scanHistory(chat.source);
-      if (scan.totalChars <= VERBATIM_BUDGET_CHARS) return;
-      const tail = selectTail(scan.tail, HANDOFF_TAIL_CHARS);
-      const throughSeq = tail.fromSeq - 1;
-      if (!Number.isFinite(throughSeq) || throughSeq < 1) return;
       const checkpoint = archive.getHandoffCheckpoint(agentId);
+      const scan = await scanHistory(
+        chat.source,
+        checkpoint ? { afterSeq: checkpoint.throughSeq } : undefined,
+      );
+      const inheritedChars = now.inheritedContext?.length ?? 0;
+      if (scan.totalChars + inheritedChars <= VERBATIM_BUDGET_CHARS) return;
+      const tail = selectTail(scan.tail, HANDOFF_TAIL_CHARS);
+      const rawThroughSeq = tail.fromSeq - 1;
+      const hasLocalToSummarise = Number.isFinite(rawThroughSeq) && rawThroughSeq >= 1;
+      const throughSeq = hasLocalToSummarise ? rawThroughSeq : 0;
+      if (!hasLocalToSummarise && !now.inheritedContext) return;
       if (
         checkpoint &&
         checkpoint.epoch === scan.epoch &&
@@ -115,11 +131,7 @@ export class HandoffRefresher {
         checkpoint.throughSeq <= throughSeq
       ) {
         if (checkpoint.throughSeq === throughSeq) return;
-        // The scan keeps the newest 48k characters, enough to measure up to the threshold.
-        const newChars = scan.tail
-          .filter((entry) => entry.seqEnd > checkpoint.throughSeq)
-          .reduce((total, entry) => total + entry.text.length + 1, 0);
-        if (newChars < MIN_NEW_CHARS) return;
+        if (scan.charsAfterSeq < MIN_NEW_CHARS) return;
       }
       if (job.cancelled) return;
       this.lastAttempt.set(agentId, Date.now());
@@ -136,10 +148,16 @@ export class HandoffRefresher {
         }),
         deadlineAt: startedAt + JOB_TIMEOUT_MS,
         isSuperseded: () => job.cancelled,
+        signal: job.abortController.signal,
         logger: this.deps.logger,
       });
       this.deps.logger.info(
-        { agentId, throughSeq, calls: result.calls, elapsedMs: Date.now() - startedAt },
+        {
+          agentId,
+          throughSeq: result.coveredThroughSeq,
+          calls: result.calls,
+          elapsedMs: Date.now() - startedAt,
+        },
         "agent.handoff.checkpoint_refreshed",
       );
     } finally {

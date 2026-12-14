@@ -400,12 +400,14 @@ export class SqliteTimelineStore {
     const state = this.bound.get(agentId);
     if (!state) return;
     this.flush();
+    if (state.failed) return;
     this.database.transaction(() => {
       this.stmt("UPDATE timeline_rows SET carried = 1 WHERE agent_key = ?").run(state.key);
       this.stmt(
-        "UPDATE timeline_agents SET session_key = ?, fingerprint = NULL, updated_at = ? WHERE key = ?",
+        "UPDATE timeline_agents SET open_turn = 0, session_key = ?, fingerprint = NULL, updated_at = ? WHERE key = ?",
       ).run(sessionKey, new Date().toISOString(), state.key);
     });
+    state.open = false;
     state.sessionKey = sessionKey;
   }
 

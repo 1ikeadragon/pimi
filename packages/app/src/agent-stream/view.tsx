@@ -706,6 +706,16 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
       };
       return newestOffer(effectiveStreamHead) ?? newestOffer(effectiveStreamItems);
     }, [effectiveStreamHead, effectiveStreamItems]);
+    const lastProviderSwitchId = useMemo(() => {
+      const newestSwitch = (items: readonly StreamItem[] | undefined) => {
+        for (let i = (items?.length ?? 0) - 1; i >= 0; i -= 1) {
+          const item = items?.[i];
+          if (item?.kind === "notification" && item.providerSwitch) return item.id;
+        }
+        return undefined;
+      };
+      return newestSwitch(effectiveStreamHead) ?? newestSwitch(effectiveStreamItems);
+    }, [effectiveStreamHead, effectiveStreamItems]);
     const presentStream = useMemo(() => createStreamPresentation(), []);
     const presentation = useMemo(
       () =>
@@ -1232,6 +1242,7 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
                   marker={item.providerSwitch}
                   serverId={resolvedServerId}
                   agentId={agentId}
+                  isLatest={item.id === lastProviderSwitchId}
                 />
               );
             }
@@ -1288,6 +1299,7 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
         getCollapsedTurn,
         setTurnExpanded,
         resolvedServerId,
+        lastProviderSwitchId,
         lastReviewSuggestionId,
       ],
     );
@@ -1331,6 +1343,12 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
       cwd: context.cwd,
     });
     const providerLabel = resolveProviderLabel(context.provider ?? "", providerEntries);
+    const isHandoffSummarising = useSessionStore((state) => {
+      if (!agentId || !resolvedServerId) return false;
+      const session = state.sessions[resolvedServerId];
+      const agent = session?.agents?.get(agentId) ?? session?.agentDetails?.get(agentId);
+      return agent?.handoffSummarising === true;
+    });
     const {
       kind: workingKind,
       label: workingLabel,
@@ -1342,6 +1360,7 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
         resolveWorkingStatus({
           isCancelling: effectiveTurnPresentation.isCancelling,
           hasPendingPermission: pendingPermissionItems.length > 0,
+          isHandoffSummarising,
           agentStatus: context.status,
           providerLabel,
           turnStartedAt: effectiveTurnPresentation.startedAt,
@@ -1360,6 +1379,7 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
         effectiveTurnPresentation.isCancelling,
         effectiveTurnPresentation.startedAt,
         effectiveTurnPresentation.turnId,
+        isHandoffSummarising,
         pendingPermissionItems.length,
         providerLabel,
         t,

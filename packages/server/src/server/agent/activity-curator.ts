@@ -145,6 +145,32 @@ function appendAgentMessageEntries(entries: ActivityEntry[], message: AgentMessa
   if (body) entries.push(activityEntry(body));
 }
 
+function formatCuratedUserMessage(
+  item: Extract<AgentTimelineItem, { type: "user_message" }>,
+): string {
+  const parts: string[] = [];
+  const text = item.text.trim();
+  if (text) parts.push(text);
+  if (item.images?.length) {
+    parts.push(`[${item.images.length} image${item.images.length === 1 ? "" : "s"} attached]`);
+  }
+  const attachmentLabels = (item.attachments ?? [])
+    .map((attachment) => {
+      if (attachment.type === "uploaded_file") return attachment.fileName;
+      if (attachment.type === "review") return `review (${attachment.comments.length} comments)`;
+      if (attachment.type === "text") {
+        if (attachment.contextKind === "chat_history") return null;
+        return attachment.title ?? "text";
+      }
+      return attachment.type;
+    })
+    .filter((label): label is string => label !== null);
+  if (attachmentLabels.length > 0) {
+    parts.push(`[Attachments: ${attachmentLabels.join(", ")}]`);
+  }
+  return `[User] ${parts.join(" ")}`.trimEnd();
+}
+
 function curateProjectedActivityEntries(
   items: readonly AgentTimelineItem[],
   options?: ActivityCuratorOptions,
@@ -165,7 +191,7 @@ function curateProjectedActivityEntries(
 
     switch (item.type) {
       case "user_message":
-        entries.push(activityEntry(`[User] ${item.text.trim()}`));
+        entries.push(activityEntry(formatCuratedUserMessage(item)));
         break;
       case "assistant_message":
       case "reasoning":

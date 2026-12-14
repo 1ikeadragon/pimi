@@ -2,6 +2,18 @@
 
 [Upstream release history and contributor credits](https://github.com/1ikeadragon/pimi/blob/9eb9f9e9fe879845e4c398b066ef03a60ecc74d9/CHANGELOG.md#0153---2026-11-06)
 
+## 0.18.6 - 2026-12-14
+
+- **Redesigned `/btw` Side Thread & Paper Ask UI polish**:
+  - Overhauled the `/btw` side-thread drawer (`BtwDrawer`) and chat floater trigger with a calm, low-noise header (`Side thread · /btw`), removed the redundant context banner and instructional wall of text, centered the empty state, added animated pulsing thinking dots, borderless soft user pills, and sleek inline copy/insert actions.
+  - Replaced the raw bordered `/btw` input and flat send arrow with a native Pimi elevated composer surface: suppressed browser focus-ring flashes on click (`outline: none` + quiet neutral focus border/halo) and upgraded Send/Stop to a crisp `28×28` circular disc control.
+  - Applied the same cohesive polish to the Spaces Paper Reader **Ask Pimi** sidebar (`AskDrawer`), replacing verbose empty-state copy with clean prompt cards, fixing dark-mode send-button contrast (`var(--accent-text)`), unifying quiet focus states across all Paper Reader inputs, and making `Escape` inside popovers/drawers close only the active popover without dismissing the reader.
+- **Fix Spaces Paper Reader button hit-testing & Paper Ask availability**:
+  - Eliminated macOS Electron `-webkit-app-region: drag` bleed from the hidden underlying workspace tab bar (`#pimi-console-content[inert]`) through the Spaces `WebContentsView` by disabling `TitlebarDragRegion` via context while covered, adding a CSS backstop in `index.html`, and marking `.pr-topbar` controls `no-drag` so `Notes`, `To Read`, `Original`, `Split`, `Reader`, `Ask`, and `Appearance` are 100% clickable across their entire hitboxes.
+  - Fixed `"Paper Ask is unavailable."` by adding a dedicated `2 MB` JSON body parser for `POST /api/pimi/spaces/ask` before Express's default `100 KB` limit, compacting client fallback excerpts to ~36 KB, switching premature `req.on("close")` disconnect handlers to `res.on("close")` (guarding `!res.writableEnded`), and deduplicating cumulative vs. delta `assistant_message` stream events in `BtwService`.
+- **Seamless in-chat provider handoff hardening & cleanup**:
+  - Audited and tightened the in-chat seamless provider handoff flow end-to-end across protocol, client, server, and app (`provider-switch-store`, handoff controller/summarizer/history/transcript-file, limit-fallback, SQLite timeline store, and model/mode selectors) for reliable mid-session provider switching, clean state reconciliation, and zero lint/typecheck drift.
+
 ## 0.18.5 - 2026-12-13
 
 - **First-class native GitHub SCM (zero `gh` CLI dependency)**:

@@ -1,4 +1,4 @@
-import { FileDiff, Sparkles } from "lucide-react-native";
+import { FileDiff, MessageSquareDashed } from "lucide-react-native";
 import { memo, useCallback, useEffect, useRef, type ReactElement } from "react";
 import { Text, View, type PressableStateCallbackType } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
@@ -32,7 +32,7 @@ import { buildDeterministicWorkspaceTabId } from "@/workspace-tabs/identity";
 import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
 
 const ThemedFileDiff = withUnistyles(FileDiff);
-const ThemedSparkles = withUnistyles(Sparkles);
+const ThemedSideIcon = withUnistyles(MessageSquareDashed);
 const ThemedActionItemsIcon = withUnistyles(ActionItemsIcon);
 const accentMapping = (theme: Theme) => ({ color: theme.colors.accent });
 const CHANGES_TAB_ID = buildDeterministicWorkspaceTabId({ kind: "changes_tree" });
@@ -122,22 +122,24 @@ function BtwToggleButton({ serverId, agentId }: { serverId: string; agentId: str
   const handlePress = useCallback(() => {
     useBtwStore.getState().toggleBtw(buildBtwThreadKey(serverId, agentId));
   }, [agentId, serverId]);
+  const hasActivity =
+    !thread.open && (thread.messages.length > 0 || Boolean(thread.streamingTurnId));
   return (
-    <View style={styles.round}>
+    <View style={[styles.round, hasActivity && styles.roundActive]}>
       <HeaderToggleButton
         size="small"
         active={thread.open}
         onPress={handlePress}
-        tooltipLabel="By the way (/btw)"
+        tooltipLabel="Side thread (/btw)"
         tooltipSide="bottom"
         accessibilityRole="button"
-        accessibilityLabel="Toggle /btw side question panel"
+        accessibilityLabel="Toggle side thread"
         accessibilityState={thread.open ? EXPANDED : COLLAPSED}
         testID="composer-btw-button"
       >
-        <ThemedSparkles
+        <ThemedSideIcon
           size={ICON_SIZE.sm}
-          uniProps={thread.open ? accentMapping : mutedIconColorMapping}
+          uniProps={thread.open || hasActivity ? accentMapping : mutedIconColorMapping}
         />
       </HeaderToggleButton>
     </View>
@@ -313,6 +315,9 @@ const styles = StyleSheet.create((theme) => ({
     borderColor: theme.colors.border,
     borderRadius: theme.borderRadius.full,
     ...theme.shadow.sm,
+  },
+  roundActive: {
+    borderColor: theme.colors.accent,
   },
   note: {
     alignSelf: "flex-start",

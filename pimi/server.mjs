@@ -220,7 +220,9 @@ export async function startPimi({
   async function respondSpaceAsk(request, response) {
     const body = await jsonInput(request, 2 * 1024 * 1024);
     const abort = new AbortController();
-    request.on("close", () => abort.abort());
+    response.on("close", () => {
+      if (!response.writableEnded) abort.abort();
+    });
     response.writeHead(200, {
       "content-type": "application/x-ndjson; charset=utf-8",
       "cache-control": "no-cache",

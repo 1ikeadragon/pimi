@@ -125,9 +125,9 @@ export async function ensureAgentLoaded(
       );
       deps.logger.info({ agentId, provider: record.provider }, "Agent resumed from persistence");
     } else {
-      // No provider handle to resume: this starts the agent's first session rather than
-      // bringing one back, so it stamps activity and carries no stored attention. Records
-      // without a handle never got far enough to accumulate either.
+      // No provider handle to resume yet (for example a brand-new chat, or a chat that
+      // switched to a deferred-sessionId provider before its first turn). Preserve stored
+      // timestamps, attention, and inherited fork context without firing create hooks.
       const config = buildSessionConfig(record, {
         validProviders,
       });
@@ -139,6 +139,10 @@ export async function ensureAgentLoaded(
         workspaceId: record.workspaceId,
         background: record.background,
         env: record.launchEnv,
+        restoring: true,
+        ...extractTimestamps(record),
+        attention: extractAttention(record),
+        initialChatContext: record.initialChatContext,
       });
       deps.logger.info({ agentId, provider: record.provider }, "Agent created from stored config");
     }

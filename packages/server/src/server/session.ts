@@ -91,6 +91,7 @@ import {
 import { ensureAgentLoaded, ensureUnarchivedAgentLoaded } from "./agent/agent-loading.js";
 import {
   AgentProviderSwitchError,
+  describeProviderSwitchSource,
   resolveAgentProviderSwitchTarget,
 } from "./agent/provider-switch.js";
 import {
@@ -9126,7 +9127,7 @@ export class Session {
         cwd: agent.cwd,
       });
       const switched = await this.agentManager.switchAgentProvider(agentId, target, {
-        source: await this.describeProviderSwitchSource(agent),
+        source: await describeProviderSwitchSource(this.providerSnapshotManager, agent),
       });
       await this.agentUpdates.forwardLiveAgent(switched);
       this.emit({
@@ -9180,19 +9181,6 @@ export class Session {
         payload: { requestId, agentId, accepted: false, error: getErrorMessage(error) },
       });
     }
-  }
-
-  /** Display names for the timeline marker. A provider that cannot be read keeps its ids. */
-  private async describeProviderSwitchSource(agent: ManagedAgent) {
-    const model = agent.runtimeInfo?.model ?? agent.config.model;
-    const entry = await this.providerSnapshotManager
-      .getProvider({ provider: agent.provider, cwd: agent.cwd, wait: false })
-      .catch(() => null);
-    return {
-      provider: agent.provider,
-      providerLabel: entry?.label ?? this.providerSnapshotManager.getProviderLabel(agent.provider),
-      modelLabel: entry?.models?.find((candidate) => candidate.id === model)?.label,
-    };
   }
 
   private async handleAgentForkContextRequest(

@@ -6,6 +6,7 @@ import { useToast } from "@/contexts/toast-api-context";
 import { useDaemonConfig } from "@/hooks/use-daemon-config";
 import { useTranslation } from "@/i18n/use-translation";
 import { useSessionStore } from "@/stores/session-store";
+import { toErrorMessage } from "@/utils/error-messages";
 
 /**
  * Per-chat opt-out from the host's auto-switch on limit. Shown only while the host has the
@@ -14,29 +15,29 @@ import { useSessionStore } from "@/stores/session-store";
 export const LimitFallbackToggle = memo(function LimitFallbackToggle({
   serverId,
   agentId,
+  disabled: controlDisabled = false,
 }: {
   serverId: string;
   agentId: string;
+  disabled?: boolean;
 }) {
   const { t } = useTranslation();
   const toast = useToast();
   const { config } = useDaemonConfig(serverId);
   const client = useSessionStore((state) => state.sessions[serverId]?.client ?? null);
-  const disabled = useSessionStore(
-    (state) => state.sessions[serverId]?.agents?.get(agentId)?.limitFallbackDisabled === true,
-  );
+  const disabled = useSessionStore((state) => {
+    const session = state.sessions[serverId];
+    const agent = session?.agents?.get(agentId) ?? session?.agentDetails?.get(agentId);
+    return agent?.limitFallbackDisabled === true;
+  });
   const handleChange = useCallback(
     (enabled: boolean) => {
-      if (!client) return;
+      if (!client || controlDisabled) return;
       client.setAgentLimitFallbackDisabled(agentId, !enabled).catch((error: unknown) => {
-        toast.error(
-          `${t("agentControls.limitFallback.error")}: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-        );
+        toast.error(`${t("agentControls.limitFallback.error")}: ${toErrorMessage(error)}`);
       });
     },
-    [agentId, client, t, toast],
+    [agentId, client, controlDisabled, t, toast],
   );
   if (config?.limitFallback.enabled !== true) return null;
   return (
@@ -47,7 +48,7 @@ export const LimitFallbackToggle = memo(function LimitFallbackToggle({
       </View>
       <Switch
         value={!disabled}
-        disabled={!client}
+        disabled={!client || controlDisabled}
         onValueChange={handleChange}
         accessibilityLabel={t("agentControls.limitFallback.label")}
         testID="agent-limit-fallback-switch"

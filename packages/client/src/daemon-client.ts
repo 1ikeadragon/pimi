@@ -4732,7 +4732,11 @@ export class DaemonClient {
       },
     });
     if (!payload.accepted) {
-      throw new Error(payload.error ?? "The host could not switch this chat to another provider");
+      const error = new Error(
+        payload.error ?? "The host could not switch this chat to another provider",
+      ) as Error & { code?: string };
+      if (payload.errorCode) error.code = payload.errorCode;
+      throw error;
     }
   }
 

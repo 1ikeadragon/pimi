@@ -1,7 +1,9 @@
 import { chmod, mkdir, open, readdir, readFile, rm, truncate } from "node:fs/promises";
 import path from "node:path";
 import type { Logger } from "pino";
+import type { AgentAttachment } from "@pimi/protocol/messages";
 import type { AgentTimelineItem } from "../agent-sdk-types.js";
+import { describeEndpoint } from "../provider-switch.js";
 import { projectTimelineRows, type TimelineProjectionEntry } from "../timeline-projection.js";
 import { PRIVATE_DIRECTORY_MODE, writePrivateFileAtomic } from "../../private-files.js";
 import type { HandoffHistorySource } from "./history.js";
@@ -31,7 +33,42 @@ export interface TranscriptMeta {
 
 interface InFlight {
   promise: Promise<void>;
-  again: boolean;
+  next: { source: HandoffHistorySource; meta: TranscriptMeta } | null;
+}
+
+function summarizeUserAttachment(attachment: AgentAttachment): string | null {
+  switch (attachment.type) {
+    case "uploaded_file":
+      return `file: ${attachment.fileName} (${attachment.path})`;
+    case "review":
+      return `review (${attachment.comments.length} comment${attachment.comments.length === 1 ? "" : "s"})`;
+    case "text":
+      if (attachment.contextKind === "chat_history") return null;
+      return attachment.title ? `text: ${attachment.title}` : "text attachment";
+    default:
+      return `${attachment.type}`;
+  }
+}
+
+function formatUserAttachments(
+  item: Extract<AgentTimelineItem, { type: "user_message" }>,
+): string[] {
+  const notes: string[] = [];
+  if (item.images?.length) {
+    const alts = item.images.map((image) => image.alt?.trim()).filter(Boolean);
+    notes.push(
+      alts.length > 0
+        ? `[Images: ${item.images.length} attached (${alts.join(", ")})]`
+        : `[Images: ${item.images.length} attached]`,
+    );
+  }
+  const attachments = (item.attachments ?? [])
+    .map(summarizeUserAttachment)
+    .filter((entry): entry is string => entry !== null);
+  if (attachments.length > 0) {
+    notes.push(`[Attachments: ${attachments.join(", ")}]`);
+  }
+  return notes;
 }
 
 function partFile(index: number): string {
@@ -66,8 +103,11 @@ function flatten(value: unknown, label: string, out: string[]): void {
 
 function describeItem(item: AgentTimelineItem): { kind: string; body: string } {
   switch (item.type) {
-    case "user_message":
-      return { kind: "user", body: item.text };
+    case "user_message": {
+      const extras = formatUserAttachments(item);
+      const body = [item.text, ...extras].filter(Boolean).join("\n\n");
+      return { kind: "user", body };
+    }
     case "assistant_message":
       return { kind: "assistant", body: item.text };
     case "reasoning":
@@ -107,17 +147,6 @@ function renderEntry(entry: TimelineProjectionEntry): string {
   const range =
     entry.seqEnd === entry.seqStart ? `${entry.seqStart}` : `${entry.seqStart}-${entry.seqEnd}`;
   return `## seq ${range} · ${entry.timestamp} · ${kind}\n\n${body}\n\n`;
-}
-
-function endpointLabel(endpoint: {
-  provider: string;
-  providerLabel?: string;
-  model?: string | null;
-  modelLabel?: string;
-}): string {
-  const provider = endpoint.providerLabel ?? endpoint.provider;
-  const model = endpoint.modelLabel ?? endpoint.model;
-  return model ? `${provider} · ${model}` : provider;
 }
 
 function renderIndex(manifest: TranscriptManifest, meta: TranscriptMeta): string {
@@ -168,8 +197,8 @@ function recordEntry(
     const marker = item.providerSwitch;
     manifest.switches.push({
       seq: entry.seqStart,
-      from: endpointLabel(marker.from),
-      to: endpointLabel(marker.to),
+      from: describeEndpoint(marker.from),
+      to: describeEndpoint(marker.to),
       ...(marker.reason ? { reason: marker.reason } : {}),
     });
   }
@@ -211,20 +240,21 @@ export class TranscriptStore {
     return this.known.has(agentId);
   }
 
-  /** Bring the transcript up to date. Calls made while one runs share it and run it once more. */
+  /** Bring the transcript up to date. Calls made while one runs coalesce onto the latest source/meta. */
   sync(source: HandoffHistorySource, meta: TranscriptMeta): Promise<void> {
     const running = this.inFlight.get(meta.agentId);
     if (running) {
-      running.again = true;
+      running.next = { source, meta };
       return running.promise;
     }
-    const state: InFlight = { again: false, promise: Promise.resolve() };
+    const state: InFlight = { next: { source, meta }, promise: Promise.resolve() };
     state.promise = (async () => {
       try {
-        do {
-          state.again = false;
-          await this.run(source, meta);
-        } while (state.again);
+        while (state.next) {
+          const current = state.next;
+          state.next = null;
+          await this.run(current.source, current.meta);
+        }
       } finally {
         this.inFlight.delete(meta.agentId);
       }

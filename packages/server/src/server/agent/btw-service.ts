@@ -358,9 +358,16 @@ export class BtwService {
         return { finished: false, accumulated };
       }
       if (event.type === "timeline" && event.item.type === "assistant_message") {
-        if (event.item.text) {
-          accumulated += event.item.text;
-          callbacks.onDelta(event.item.text);
+        const text = event.item.text;
+        if (!text) continue;
+        if (accumulated && text.startsWith(accumulated)) {
+          const delta = text.slice(accumulated.length);
+          if (!delta) continue;
+          accumulated = text;
+          callbacks.onDelta(delta);
+        } else {
+          accumulated += text;
+          callbacks.onDelta(text);
         }
       } else if (event.type === "turn_failed") {
         callbacks.onError(event.error || "Side question failed.");

@@ -69,14 +69,18 @@ function walkTurns(
       lastItemAt = null;
       assistantIds = [];
     }
-    // A provider switch marker is stamped when the user switches, long after the turn ended.
-    if (!(item.kind === "notification" && (item.providerSwitch || item.handoff))) {
+    // A provider switch or handoff marker sits outside turn timing and should not mask the previous item.
+    const isHandoffMarker =
+      item.kind === "notification" && Boolean(item.providerSwitch || item.handoff);
+    if (!isHandoffMarker) {
       lastItemAt = item.timestamp;
     }
     if (item.kind === "assistant_message") {
       assistantIds.push(item.id);
     }
-    previousItem = item;
+    if (!isHandoffMarker) {
+      previousItem = item;
+    }
   }
   return { userAt, lastItemAt, assistantIds, previousItem };
 }

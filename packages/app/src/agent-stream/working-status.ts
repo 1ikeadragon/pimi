@@ -19,6 +19,7 @@ export interface WorkingStatus {
 export interface ResolveWorkingStatusInput {
   isCancelling: boolean;
   hasPendingPermission: boolean;
+  isHandoffSummarising?: boolean;
   agentStatus: string;
   providerLabel: string;
   /** Null while only the submission is pending and the server has not opened the turn. */
@@ -63,6 +64,9 @@ export function resolveWorkingStatus(input: ResolveWorkingStatusInput): WorkingS
   }
   if (input.agentStatus === "initializing") {
     return working(t("agentStream.working.starting", { provider: input.providerLabel }), true);
+  }
+  if (input.isHandoffSummarising) {
+    return working(t("agentStream.providerSwitch.summarising"), true);
   }
   if (input.turnStartedAt === null) {
     return working(t("agentStream.working.sending"), true);

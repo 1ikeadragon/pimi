@@ -106,6 +106,8 @@ interface ModelBrowserInput {
   selectedProvider: string;
   selectedModel: string;
   isLoading: boolean;
+  /** Overrides the trigger/selected label while an in-place provider switch is running. */
+  switchingLabel?: string;
   autoFocusSearch?: boolean;
   serverId?: string | null;
 }
@@ -216,6 +218,7 @@ export function useModelBrowser({
   selectedProvider,
   selectedModel,
   isLoading,
+  switchingLabel,
   autoFocusSearch = isWeb,
   serverId = null,
 }: ModelBrowserInput): ModelBrowserState {
@@ -321,23 +324,23 @@ export function useModelBrowser({
     view,
   ]);
 
-  const selectedModelLabel = useMemo(
-    () =>
-      resolveSelectedModelLabel({
-        providers,
-        selectedProvider,
-        selectedModel,
-        isLoading,
-      }),
-    [isLoading, providers, selectedModel, selectedProvider],
-  );
+  const selectedModelLabel = useMemo(() => {
+    if (switchingLabel) return switchingLabel;
+    return resolveSelectedModelLabel({
+      providers,
+      selectedProvider,
+      selectedModel,
+      isLoading,
+    });
+  }, [isLoading, providers, selectedModel, selectedProvider, switchingLabel]);
 
   const triggerLabel = useMemo(() => {
+    if (switchingLabel) return switchingLabel;
     const isPlaceholder =
-      selectedModelLabel === t("modelSelector.loading") ||
-      selectedModelLabel === t("modelSelector.selectModel");
+      selectedModelLabel === t("providerSelection.loading") ||
+      selectedModelLabel === t("providerSelection.selectModel");
     return isPlaceholder ? selectedModelLabel : buildSelectedTriggerLabel(selectedModelLabel);
-  }, [selectedModelLabel, t]);
+  }, [selectedModelLabel, switchingLabel, t]);
 
   const desktopFixedHeight = useMemo(
     () => resolveDesktopFixedHeight(view, providers),

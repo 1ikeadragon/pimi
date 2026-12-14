@@ -8,7 +8,6 @@ import type { ProviderSnapshotManager } from "./provider-snapshot-manager.js";
 
 export type AgentProviderSwitchErrorCode =
   | "agent_not_switchable"
-  | "same_provider"
   | "unknown_provider"
   | "provider_disabled"
   | "provider_unavailable"
@@ -93,11 +92,34 @@ export async function resolveAgentProviderSwitchTarget(
   });
   return {
     provider,
-    model: requestedModel ?? selectedModel?.id,
+    model: selectedModel?.id ?? requestedModel,
     modeId: defaults.modeId,
     featureValues: defaults.featureValues,
     providerLabel: entry.label,
     modelLabel: selectedModel?.label,
+  };
+}
+
+/** Display names for the timeline marker. A provider that cannot be read keeps its ids. */
+export async function describeProviderSwitchSource(
+  providerSnapshotManager: Pick<ProviderSnapshotManager, "getProvider" | "getProviderLabel">,
+  agent: {
+    provider: AgentProvider;
+    cwd: string;
+    config: { model?: string };
+    runtimeInfo?: { model?: string | null };
+  },
+): Promise<{ provider: AgentProvider; providerLabel?: string; modelLabel?: string }> {
+  const model = agent.runtimeInfo?.model ?? agent.config.model;
+  const entry = await providerSnapshotManager
+    .getProvider({ provider: agent.provider, cwd: agent.cwd, wait: false })
+    .catch(() => null);
+  return {
+    provider: agent.provider,
+    providerLabel: entry?.label ?? providerSnapshotManager.getProviderLabel(agent.provider),
+    modelLabel: entry?.models?.find(
+      (candidate) => candidate.id === model || candidate.aliases?.includes(model ?? ""),
+    )?.label,
   };
 }
 
@@ -130,7 +152,7 @@ export function isProviderSwitchTimelineItem(
   return item.type === "notification" && item.providerSwitch !== undefined;
 }
 
-const CARRIED_CONTEXT_BLOCK = /<chat-history-summary>\n[\s\S]*\n<\/chat-history-summary>\n*/;
+const CARRIED_CONTEXT_BLOCK = /<chat-history-summary>\n[\s\S]*?\n<\/chat-history-summary>\n*/;
 
 /**
  * A provider echoes or replays the whole prompt it was sent, including the
@@ -139,6 +161,7 @@ const CARRIED_CONTEXT_BLOCK = /<chat-history-summary>\n[\s\S]*\n<\/chat-history-
  */
 export function withoutCarriedContext(item: AgentTimelineItem): AgentTimelineItem {
   if (item.type !== "user_message" || !item.text.includes("<chat-history-summary>")) return item;
-  const text = item.text.replace(CARRIED_CONTEXT_BLOCK, "").trim();
-  return text ? { ...item, text } : item;
+  const stripped = item.text.replace(CARRIED_CONTEXT_BLOCK, "");
+  if (stripped === item.text) return item;
+  return { ...item, text: stripped.trim() };
 }

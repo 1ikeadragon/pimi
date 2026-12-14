@@ -33,6 +33,7 @@ interface CombinedModelSelectorProps {
   selectedModel: string;
   onSelect: (provider: AgentProvider, modelId: string) => void;
   isLoading: boolean;
+  switchingLabel?: string;
   openOnProviders?: boolean;
   renderTrigger?: (input: {
     selectedModelLabel: string;
@@ -73,6 +74,7 @@ export function CombinedModelSelector({
   selectedModel,
   onSelect,
   isLoading,
+  switchingLabel,
   openOnProviders,
   renderTrigger,
   onOpen,
@@ -98,6 +100,7 @@ export function CombinedModelSelector({
     selectedProvider,
     selectedModel,
     isLoading,
+    switchingLabel,
     serverId,
   });
   const { prepareToOpen, reset, showAll } = browser;

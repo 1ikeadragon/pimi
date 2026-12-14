@@ -24,6 +24,8 @@ export interface SummaryCall {
   prompt: string;
   /** Time the whole job has left; the call must give up by then. */
   timeoutMs: number;
+  /** Aborted when the job is superseded or cancelled. */
+  signal?: AbortSignal;
 }
 
 export interface SummaryCallResult {
@@ -46,6 +48,8 @@ export interface SummaryJobInput {
   deadlineAt: number;
   /** Checked between calls: a job nobody waits for any more stops spending. */
   isSuperseded: () => boolean;
+  /** Optional abort signal forwarded to the underlying model call. */
+  signal?: AbortSignal;
   logger: Logger;
 }
 
@@ -53,6 +57,8 @@ export interface SummaryJobResult {
   summary: string;
   model: string | null;
   calls: number;
+  /** Highest seq covered by `summary` (may be 0 when only inherited fork context was summarised). */
+  coveredThroughSeq: number;
   /** Rows older than the summary's reach that were left out or clipped to fit. */
   reducedBlocks: number;
   omittedBlocks: number;
@@ -168,17 +174,25 @@ async function measureBlocks(
   startSeq: number,
   throughSeq: number,
 ): Promise<BlockPlan[]> {
+  if (throughSeq <= startSeq) return [];
   const plan: BlockPlan[] = [];
   for await (const block of entriesBetween(source, startSeq, throughSeq)) {
     let full = 0;
     let reduced = 0;
     for (const entry of block.entries) {
-      full += (renderEntry(entry, false)?.length ?? 0) + 1;
-      reduced += (renderEntry(entry, true)?.length ?? 0) + 1;
+      const fullText = renderEntry(entry, false);
+      if (fullText !== null) full += fullText.length + 1;
+      const reducedText = renderEntry(entry, true);
+      if (reducedText !== null) reduced += reducedText.length + 1;
     }
     plan.push({ afterSeq: block.afterSeq, full, reduced });
   }
   return plan;
+}
+
+interface RenderedChunk {
+  text: string;
+  throughSeq: number;
 }
 
 async function renderChunks(input: {
@@ -186,30 +200,41 @@ async function renderChunks(input: {
   throughSeq: number;
   plan: RenderPlan;
   inherited: string | null;
-}): Promise<string[]> {
+  baseSeq: number;
+}): Promise<RenderedChunk[]> {
   const { plan } = input;
-  const chunks: string[] = [];
-  let current = input.inherited
-    ? [`[Earlier chat this one was forked from]\n${input.inherited}`]
-    : [];
-  let currentChars = current[0]?.length ?? 0;
+  const chunks: RenderedChunk[] = [];
+  let current: string[] = [];
+  let currentChars = 0;
+  let currentThroughSeq = input.baseSeq;
   const flush = () => {
-    if (current.length > 0) chunks.push(current.join("\n"));
+    if (current.length > 0) {
+      chunks.push({ text: current.join("\n"), throughSeq: currentThroughSeq });
+    }
     current = [];
     currentChars = 0;
   };
-  const first = plan.blocks[plan.omitted]?.afterSeq ?? input.throughSeq;
-  const reducedAfterSeqs = new Set(
-    plan.blocks.slice(plan.omitted, plan.fullFrom).map((block) => block.afterSeq),
-  );
-  for await (const block of entriesBetween(input.source, first, input.throughSeq)) {
-    const reducedDetail = reducedAfterSeqs.has(block.afterSeq);
-    for (const entry of block.entries) {
-      const text = renderEntry(entry, reducedDetail);
-      if (text === null) continue;
-      if (currentChars + text.length + 1 > SUMMARY_CHUNK_CHARS && current.length > 0) flush();
-      current.push(text);
-      currentChars += text.length + 1;
+  if (input.inherited) {
+    const text = `[Earlier chat this one was forked from]\n${clipMiddle(input.inherited, SUMMARY_CHUNK_CHARS - 64)}`;
+    current.push(text);
+    currentChars = text.length;
+  }
+  const first = plan.blocks[plan.omitted]?.afterSeq;
+  if (first !== undefined && first < input.throughSeq) {
+    const reducedAfterSeqs = new Set(
+      plan.blocks.slice(plan.omitted, plan.fullFrom).map((block) => block.afterSeq),
+    );
+    for await (const block of entriesBetween(input.source, first, input.throughSeq)) {
+      const reducedDetail = reducedAfterSeqs.has(block.afterSeq);
+      for (const entry of block.entries) {
+        const text = renderEntry(entry, reducedDetail);
+        if (text === null) continue;
+        if (currentChars + text.length + 1 > SUMMARY_CHUNK_CHARS && current.length > 0) flush();
+        current.push(text);
+        currentChars += text.length + 1;
+        currentThroughSeq = Math.max(currentThroughSeq, entry.seqEnd);
+      }
+      currentThroughSeq = Math.max(currentThroughSeq, block.lastSeq);
     }
   }
   flush();
@@ -244,6 +269,88 @@ function usableCheckpoint(
   return null;
 }
 
+async function runSummaryCalls(input: {
+  chunks: readonly RenderedChunk[];
+  previous: string | null;
+  baseSeq: number;
+  omittedNote: string | null;
+  epoch: string;
+  source: HandoffHistorySource;
+  generate: GenerateSummary;
+  deadlineAt: number;
+  isSuperseded: () => boolean;
+  signal?: AbortSignal;
+}): Promise<{ summary: string; model: string | null; coveredThroughSeq: number }> {
+  let summary = input.previous;
+  let model: string | null = null;
+  let coveredThroughSeq = input.baseSeq;
+  for (const [index, chunk] of input.chunks.entries()) {
+    const timeoutMs = input.deadlineAt - Date.now();
+    if (timeoutMs <= 0) throw new Error("The summary job ran out of time");
+    if (input.signal?.aborted || input.isSuperseded()) {
+      throw new Error("The summary job was superseded");
+    }
+    if (input.source.epoch() !== input.epoch) {
+      throw new Error("The chat timeline changed while summarising");
+    }
+    const prompt = buildSummaryPrompt({
+      previous: summary,
+      history: chunk.text,
+      omittedNote: index === 0 ? input.omittedNote : null,
+    });
+    const result = await input.generate({ prompt, timeoutMs, signal: input.signal });
+    summary = result.summary.trim();
+    model = result.model;
+    coveredThroughSeq = Math.max(coveredThroughSeq, chunk.throughSeq);
+  }
+  if (summary === null) throw new Error("The summary job produced nothing");
+  return { summary, model, coveredThroughSeq };
+}
+
+function finishSummaryJob(
+  summary: string,
+  model: string | null,
+  calls: number,
+  coveredThroughSeq: number,
+  plan?: RenderPlan,
+): SummaryJobResult {
+  return {
+    summary,
+    model,
+    calls,
+    coveredThroughSeq,
+    reducedBlocks: plan ? Math.max(0, plan.fullFrom - plan.omitted) : 0,
+    omittedBlocks: plan?.omitted ?? 0,
+  };
+}
+
+async function prepareSummaryChunks(input: {
+  source: HandoffHistorySource;
+  baseSeq: number;
+  throughSeq: number;
+  inherited: string | null;
+}): Promise<{
+  plan: RenderPlan;
+  chunks: RenderedChunk[];
+  kept: RenderedChunk[];
+  omittedNote: string | null;
+}> {
+  const measured = await measureBlocks(input.source, input.baseSeq, input.throughSeq);
+  const blockBudget = Math.max(0, SUMMARY_INPUT_BUDGET - (input.inherited?.length ?? 0));
+  const plan = planRendering(measured, blockBudget);
+  const chunks = await renderChunks({
+    source: input.source,
+    throughSeq: input.throughSeq,
+    plan,
+    inherited: input.inherited,
+    baseSeq: input.baseSeq,
+  });
+  // Keep the newest chunks when chunk packing exceeds SUMMARY_MAX_CALLS so recent history is never dropped.
+  const kept = chunks.length > SUMMARY_MAX_CALLS ? chunks.slice(-SUMMARY_MAX_CALLS) : chunks;
+  const omittedNote = describeOmission(plan, chunks.length > kept.length);
+  return { plan, chunks, kept, omittedNote };
+}
+
 /**
  * Brings the chat's checkpoint up to `throughSeq` and returns it. The previous checkpoint plus
  * the rows after it go through at most SUMMARY_MAX_CALLS model calls, each refining the last.
@@ -254,68 +361,64 @@ export async function runSummaryJob(input: SummaryJobInput): Promise<SummaryJobR
   const { agentId, source, archive, throughSeq } = input;
   const epoch = source.epoch();
   const checkpoint = usableCheckpoint(archive.getHandoffCheckpoint(agentId), source, throughSeq);
-  const usable = checkpoint !== null;
-  const finish = (summary: string, model: string | null, calls: number, plan?: RenderPlan) => ({
-    summary,
-    model,
-    calls,
-    reducedBlocks: plan ? Math.max(0, plan.fullFrom - plan.omitted) : 0,
-    omittedBlocks: plan?.omitted ?? 0,
-  });
-  if (checkpoint && checkpoint.throughSeq === throughSeq) {
+  if (checkpoint?.throughSeq === throughSeq) {
     input.logger.info({ agentId, throughSeq }, "agent.provider_switch.summary_cached");
-    return finish(checkpoint.summary, checkpoint.model, 0);
+    return finishSummaryJob(checkpoint.summary, checkpoint.model, 0, checkpoint.throughSeq);
   }
   const previous = checkpoint ? clipSummary(checkpoint.summary, PREVIOUS_SUMMARY_MAX_CHARS) : null;
   const inherited = checkpoint ? null : (input.inheritedContext ?? null);
+  const baseSeq = checkpoint?.throughSeq ?? 0;
 
-  const measured = await measureBlocks(source, checkpoint?.throughSeq ?? 0, throughSeq);
-  const plan = planRendering(measured, SUMMARY_INPUT_BUDGET - (inherited?.length ?? 0));
-  const chunks = await renderChunks({ source, throughSeq, plan, inherited });
-  const kept = chunks.slice(0, SUMMARY_MAX_CALLS);
-  const omittedNote = describeOmission(plan, chunks.length > kept.length);
+  const { plan, chunks, kept, omittedNote } = await prepareSummaryChunks({
+    source,
+    baseSeq,
+    throughSeq,
+    inherited,
+  });
   if (kept.length === 0) {
-    // Nothing renderable before the tail: the previous summary already says it all.
-    if (previous) return finish(previous, checkpoint?.model ?? null, 0);
+    if (previous) {
+      const covered = plan.omitted === 0 ? throughSeq : baseSeq;
+      return finishSummaryJob(previous, checkpoint?.model ?? null, 0, covered, plan);
+    }
     throw new Error("No history to summarise");
   }
 
-  let summary = previous;
-  let model: string | null = null;
-  for (const [index, history] of kept.entries()) {
-    const timeoutMs = input.deadlineAt - Date.now();
-    if (timeoutMs <= 0) throw new Error("The summary job ran out of time");
-    if (input.isSuperseded()) throw new Error("The summary job was superseded");
-    const prompt = buildSummaryPrompt({
-      previous: summary,
-      history,
-      omittedNote: index === 0 ? omittedNote : null,
-    });
-    const result = await input.generate({ prompt, timeoutMs });
-    summary = result.summary.trim();
-    model = result.model;
-  }
-  if (summary === null) throw new Error("The summary job produced nothing");
-  if (source.epoch() === epoch) {
+  const ran = await runSummaryCalls({
+    chunks: kept,
+    previous,
+    baseSeq,
+    omittedNote,
+    epoch,
+    source,
+    generate: input.generate,
+    deadlineAt: input.deadlineAt,
+    isSuperseded: input.isSuperseded,
+    signal: input.signal,
+  });
+  const fullyCovered = plan.omitted === 0 && chunks.length <= SUMMARY_MAX_CALLS;
+  const coveredThroughSeq = fullyCovered
+    ? Math.max(ran.coveredThroughSeq, throughSeq)
+    : ran.coveredThroughSeq;
+  if (source.epoch() === epoch && !input.signal?.aborted && !input.isSuperseded()) {
     archive.putHandoffCheckpoint(agentId, {
       epoch,
-      throughSeq,
+      throughSeq: coveredThroughSeq,
       format: HANDOFF_FORMAT,
-      model,
-      summary,
+      model: ran.model,
+      summary: ran.summary,
     });
   }
   input.logger.info(
     {
       agentId,
       calls: kept.length,
-      inputChars: kept.reduce((total, chunk) => total + chunk.length, 0),
-      fromCheckpoint: usable,
+      inputChars: kept.reduce((total, chunk) => total + chunk.text.length, 0),
+      fromCheckpoint: checkpoint !== null,
       reducedBlocks: Math.max(0, plan.fullFrom - plan.omitted),
       omittedBlocks: plan.omitted,
-      throughSeq,
+      throughSeq: coveredThroughSeq,
     },
     "agent.provider_switch.summary_written",
   );
-  return finish(summary, model, kept.length, plan);
+  return finishSummaryJob(ran.summary, ran.model, kept.length, coveredThroughSeq, plan);
 }

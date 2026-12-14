@@ -6,6 +6,7 @@ import type { AgentStorage } from "../agent-storage.js";
 import type { AgentTurnLimit } from "../agent-sdk-types.js";
 import {
   AgentProviderSwitchError,
+  describeProviderSwitchSource,
   resolveAgentProviderSwitchTarget,
   type AgentProviderSwitchTarget,
 } from "../provider-switch.js";
@@ -102,25 +103,40 @@ export function createLimitFallback(deps: LimitFallbackDeps): { dispose(): void 
 
   async function handleLimit(agent: ManagedAgent, limit: AgentTurnLimit): Promise<void> {
     if (!(await isEnabledFor(agent))) return;
+    const initialProvider = agent.provider;
+    const initialModel = agent.runtimeInfo?.model ?? agent.config.model;
     const state = stateFor(agent.id);
-    const current = endpointKey(agent.provider, agent.runtimeInfo?.model ?? agent.config.model);
+    const current = endpointKey(initialProvider, initialModel);
     state.tried.add(current);
     const resetsAtMs = limit.resetsAt ? Date.parse(limit.resetsAt) : Number.NaN;
     if (Number.isFinite(resetsAtMs)) limitedUntil.set(current, resetsAtMs);
 
-    const source = await describeSource(agent);
+    const source = await describeProviderSwitchSource(providerSnapshotManager, agent);
     for (
       let target = await pickTarget(agent, state);
       target;
       target = await pickTarget(agent, state)
     ) {
+      const live = agentManager.getAgent(agent.id);
+      if (
+        !live ||
+        live.provider !== initialProvider ||
+        (live.runtimeInfo?.model ?? live.config.model) !== initialModel ||
+        agentManager.hasInFlightRun(agent.id)
+      ) {
+        logger.info(
+          { agentId: agent.id, initialProvider, currentProvider: live?.provider },
+          "limit_fallback.aborted_state_changed",
+        );
+        return;
+      }
       // A model change inside one provider keeps the session, and with it the mode.
       const carried: CarriedMode =
-        target.provider === agent.provider
+        target.provider === live.provider
           ? { modeId: target.modeId, featureValues: target.featureValues }
           : await resolveCarriedPermissionMode({
               providerSnapshotManager,
-              agent,
+              agent: live,
               targetProvider: target.provider,
               target,
             });
@@ -148,7 +164,7 @@ export function createLimitFallback(deps: LimitFallbackDeps): { dispose(): void 
       logger.info(
         {
           agentId: agent.id,
-          from: agent.provider,
+          from: initialProvider,
           to: target.provider,
           model: target.model,
           kind: limit.kind,
@@ -183,18 +199,6 @@ export function createLimitFallback(deps: LimitFallbackDeps): { dispose(): void 
       state.continuationPending = false;
       logger.error({ err: error, agentId }, "limit_fallback.continuation_failed");
     }
-  }
-
-  async function describeSource(agent: ManagedAgent) {
-    const model = agent.runtimeInfo?.model ?? agent.config.model;
-    const entry = await providerSnapshotManager
-      .getProvider({ provider: agent.provider, cwd: agent.cwd, wait: false })
-      .catch(() => null);
-    return {
-      provider: agent.provider,
-      providerLabel: entry?.label ?? providerSnapshotManager.getProviderLabel(agent.provider),
-      modelLabel: entry?.models?.find((candidate) => candidate.id === model)?.label,
-    };
   }
 
   const unsubscribe = agentManager.subscribe(

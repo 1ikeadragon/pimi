@@ -36,6 +36,10 @@ import {
 } from "@/provider-selection/provider-selection";
 import { filterSelectableModels } from "@/provider-selection/model-catalog";
 import { useSessionStore } from "@/stores/session-store";
+import {
+  runAgentProviderSwitch,
+  useIsAgentSwitchingProvider,
+} from "@/stores/provider-switch-store";
 import { useProvidersSnapshot } from "@/hooks/use-providers-snapshot";
 import { resolveProviderDefinition } from "@/utils/provider-definitions";
 import { mergeProviderPreferences, useFormPreferences } from "@/hooks/use-form-preferences";
@@ -123,6 +127,7 @@ interface ControlledAgentControlsProps {
   onSelectThinkingOption?: (thinkingOptionId: string) => void;
   disabled?: boolean;
   isModelLoading?: boolean;
+  switchingLabel?: string;
   modelSelectorProviders?: ProviderSelectorProvider[];
   features?: AgentFeature[];
   onSetFeature?: (featureId: string, value: unknown) => void;
@@ -379,6 +384,8 @@ type AgentControlsSlice = {
   lastUsage: unknown;
   profile: { id: string; name: string } | null;
   crew: boolean;
+  background: boolean;
+  archivedAt: Date | null;
 } | null;
 
 function selectAgentControlsSlice(
@@ -386,7 +393,8 @@ function selectAgentControlsSlice(
   serverId: string,
   agentId: string,
 ): AgentControlsSlice {
-  const currentAgent = state.sessions[serverId]?.agents?.get(agentId) ?? null;
+  const session = state.sessions[serverId];
+  const currentAgent = session?.agents?.get(agentId) ?? session?.agentDetails?.get(agentId) ?? null;
   if (!currentAgent) {
     return null;
   }
@@ -402,6 +410,8 @@ function selectAgentControlsSlice(
     lastUsage: currentAgent.lastUsage,
     profile: currentAgent.profile ?? null,
     crew: currentAgent.crew === true,
+    background: currentAgent.background === true,
+    archivedAt: currentAgent.archivedAt ?? null,
   };
 }
 
@@ -467,6 +477,7 @@ function ControlledAgentControls({
   onSelectThinkingOption,
   disabled = false,
   isModelLoading = false,
+  switchingLabel,
   modelSelectorProviders,
   features,
   onSetFeature,
@@ -744,6 +755,7 @@ function ControlledAgentControls({
             isRetryingModelProvider={isRetryingModelProvider}
             disabled={disabled}
             isModelLoading={isModelLoading}
+            switchingLabel={switchingLabel}
             canSelectProvider={canSelectProvider}
             openModelPickerOnProviders={Boolean(onSelectProviderAndModel) && !canSelectProvider}
             canSelectModel={canSelectModel}
@@ -791,6 +803,7 @@ function ControlledAgentControls({
             isRetryingModelProvider={isRetryingModelProvider}
             disabled={disabled}
             isModelLoading={isModelLoading}
+            switchingLabel={switchingLabel}
             canSelectModel={canSelectModel}
             canSelectThinking={canSelectThinking}
             modelSelectorProviders={effectiveModelSelectorProviders}
@@ -835,6 +848,7 @@ interface DesktopAgentControlsContentProps {
   isRetryingModelProvider: boolean;
   disabled: boolean;
   isModelLoading: boolean;
+  switchingLabel?: string;
   canSelectProvider: boolean;
   openModelPickerOnProviders: boolean;
   canSelectModel: boolean;
@@ -895,6 +909,7 @@ function DesktopAgentControlsContent(props: DesktopAgentControlsContentProps) {
     isRetryingModelProvider,
     disabled,
     isModelLoading,
+    switchingLabel,
     canSelectProvider,
     openModelPickerOnProviders,
     canSelectModel,
@@ -978,6 +993,7 @@ function DesktopAgentControlsContent(props: DesktopAgentControlsContentProps) {
                 openOnProviders={openModelPickerOnProviders}
                 onSelect={handleDesktopModelSelect}
                 isLoading={isModelLoading}
+                switchingLabel={switchingLabel}
                 disabled={modelDisabled}
                 onOpen={onModelSelectorOpen}
                 onClose={onDropdownClose}
@@ -1105,6 +1121,7 @@ interface SheetAgentControlsContentProps {
   isRetryingModelProvider: boolean;
   disabled: boolean;
   isModelLoading: boolean;
+  switchingLabel?: string;
   canSelectModel: boolean;
   canSelectThinking: boolean;
   modelSelectorProviders: ProviderSelectorProvider[];
@@ -1147,6 +1164,7 @@ function SheetAgentControlsContent(props: SheetAgentControlsContentProps) {
     isRetryingModelProvider,
     disabled,
     isModelLoading,
+    switchingLabel,
     canSelectModel,
     canSelectThinking,
     modelSelectorProviders,
@@ -1244,6 +1262,7 @@ function SheetAgentControlsContent(props: SheetAgentControlsContentProps) {
       thinkingLabel={hasThinking ? displayThinking : null}
       onSelect={handleSheetModelSelect}
       isLoading={isModelLoading}
+      switchingLabel={switchingLabel}
       disabled={modelDisabled}
       onOpen={onModelSelectorOpen}
       onClose={onDropdownClose}
@@ -1540,8 +1559,7 @@ function useAgentProviderSwitch({
   const { updatePreferences } = useFormPreferences();
   const client = useSessionStore((state) => state.sessions[serverId]?.client ?? null);
   const agentProvider = agent?.provider;
-  const switchPending = useRef(false);
-  const [isSwitchPending, setIsSwitchPending] = useState(false);
+  const isSwitchPending = useIsAgentSwitchingProvider(serverId, agentId);
 
   const switchInPlace = useCallback(
     async (provider: AgentProvider, modelId: string) => {
@@ -1564,23 +1582,146 @@ function useAgentProviderSwitch({
 
   const selectProviderModel = useCallback(
     async (provider: AgentProvider, modelId: string) => {
+      if (isSwitchPending) return;
       if (provider === agentProvider) {
         await handleSelectModel(modelId);
         return;
       }
-      if (switchPending.current) return;
-      switchPending.current = true;
-      setIsSwitchPending(true);
-      try {
-        await switchInPlace(provider, modelId);
-      } finally {
-        switchPending.current = false;
-        setIsSwitchPending(false);
-      }
+      await runAgentProviderSwitch({
+        serverId,
+        agentId,
+        run: () => switchInPlace(provider, modelId),
+      });
     },
-    [agentProvider, handleSelectModel, switchInPlace],
+    [agentId, agentProvider, handleSelectModel, isSwitchPending, serverId, switchInPlace],
   );
   return { isSwitchPending, selectProviderModel };
+}
+
+function resolveAgentModelSelectorProviders(input: {
+  canSwitchProvider: boolean;
+  snapshotEntries: ReturnType<typeof useProvidersSnapshot>["entries"];
+  snapshotSelectedEntry: ReturnType<typeof resolveSnapshotSelectedEntry>;
+  agentProviderDefinitions: AgentProviderDefinition[];
+  agentProviderModels: ReturnType<typeof buildAgentProviderModels>;
+}): ProviderSelectorProvider[] {
+  if (input.canSwitchProvider && input.snapshotEntries?.length) {
+    return buildSelectableProviderSelectorProviders(
+      input.snapshotEntries.filter(
+        (entry) => entry === input.snapshotSelectedEntry || entry.status === "ready",
+      ),
+    );
+  }
+  if (input.snapshotSelectedEntry) {
+    return buildSelectableProviderSelectorProviders([input.snapshotSelectedEntry]);
+  }
+  return buildProviderSelectorProviders({
+    providerDefinitions: input.agentProviderDefinitions,
+    modelsByProvider: input.agentProviderModels,
+  });
+}
+
+function useAgentCrewControl(input: {
+  serverId: string;
+  agentId: string;
+  client: ReturnType<typeof useSessionStore.getState>["sessions"][string]["client"] | null;
+  enabled: boolean;
+  disabled: boolean;
+  toast: ReturnType<typeof useToast>;
+}): CrewControlValue | null {
+  const { serverId, agentId, client, enabled, disabled, toast } = input;
+  return useMemo<CrewControlValue | null>(() => {
+    if (!client) return null;
+    return {
+      serverId,
+      enabled,
+      disabled,
+      onChange: (next) => {
+        if (disabled) return;
+        client.setAgentCrew(agentId, next).catch((error: unknown) => {
+          toast.error(toErrorMessage(error));
+        });
+      },
+    };
+  }, [agentId, client, disabled, enabled, serverId, toast]);
+}
+
+function resolveModeControlWithSwitchState(
+  modeControl: AgentModeControlValue | null,
+  isSwitchPending: boolean,
+): AgentModeControlValue | null {
+  if (!modeControl) return null;
+  return isSwitchPending ? { ...modeControl, disabled: true } : modeControl;
+}
+
+function canAgentSwitchProvider(agent: AgentControlsSlice): boolean {
+  return Boolean(agent && !agent.background && !agent.archivedAt);
+}
+
+function AgentControlsRender(input: {
+  serverId: string;
+  agent: NonNullable<AgentControlsSlice>;
+  agentModelSelectorProviders: ProviderSelectorProvider[];
+  modelOptions: AgentControlOption[];
+  activeModelId: string | null;
+  handleSelectModel: (modelId: string) => Promise<void>;
+  canSwitchProvider: boolean;
+  selectProviderModel: (provider: AgentProvider, modelId: string) => Promise<void>;
+  thinkingOptions: AgentControlOption[];
+  selectedThinkingId: string | null;
+  handleSelectThinkingOption: (thinkingOptionId: string) => void;
+  handleSetFeature: (featureId: string, value: unknown) => void;
+  isAgentModelLoading: boolean;
+  isSwitchPending: boolean;
+  switchingLabel: string | undefined;
+  handleModelSelectorOpen: () => void;
+  handleRetryModelProvider: (provider: AgentProvider) => void;
+  snapshotIsRefreshing: boolean;
+  onDropdownClose?: () => void;
+  disabled: boolean;
+  modeControl: AgentModeControlValue | null;
+  crewControl: CrewControlValue | null;
+  limitFallbackControl: ReactNode;
+  isCompactLayout?: boolean;
+}) {
+  const { agent, isSwitchPending, thinkingOptions } = input;
+  return (
+    <>
+      {agent.profile ? (
+        <ProfileChip
+          serverId={input.serverId}
+          profile={agent.profile}
+          onDetach={undefined}
+          disabled={isSwitchPending}
+        />
+      ) : null}
+      <ControlledAgentControls
+        provider={agent.provider}
+        modelSelectorProviders={input.agentModelSelectorProviders}
+        modelOptions={input.modelOptions}
+        selectedModelId={input.activeModelId ?? undefined}
+        onSelectModel={input.handleSelectModel}
+        onSelectProviderAndModel={input.canSwitchProvider ? input.selectProviderModel : undefined}
+        thinkingOptions={thinkingOptions.length > 0 ? thinkingOptions : undefined}
+        selectedThinkingOptionId={input.selectedThinkingId ?? undefined}
+        onSelectThinkingOption={input.handleSelectThinkingOption}
+        features={agent.features}
+        onSetFeature={input.handleSetFeature}
+        isModelLoading={input.isAgentModelLoading}
+        switchingLabel={input.switchingLabel}
+        onModelSelectorOpen={input.handleModelSelectorOpen}
+        onRetryModelProvider={input.handleRetryModelProvider}
+        isRetryingModelProvider={input.snapshotIsRefreshing}
+        onDropdownClose={input.onDropdownClose}
+        disabled={input.disabled}
+        modeControl={input.modeControl}
+        crewControl={input.crewControl}
+        modelSelectorServerId={input.serverId}
+        limitFallbackControl={input.limitFallbackControl}
+        isCompactLayout={input.isCompactLayout}
+      />
+    </>
+  );
 }
 
 export const AgentControls = memo(function AgentControls({
@@ -1589,6 +1730,7 @@ export const AgentControls = memo(function AgentControls({
   onDropdownClose,
   isCompactLayout,
 }: AgentControlsProps) {
+  const { t } = useTranslation();
   const { updatePreferences } = useFormPreferences();
   const agent = useSessionStore(
     useShallow((state) => selectAgentControlsSlice(state, serverId, agentId)),
@@ -1679,22 +1821,28 @@ export const AgentControls = memo(function AgentControls({
     snapshotIsLoading,
     selectedProviderIsLoading,
   ].includes(true);
-  const agentModelSelectorProviders = useMemo(() => {
-    if (snapshotEntries?.length) {
-      return buildSelectableProviderSelectorProviders(
-        snapshotEntries.filter(
-          (entry) => entry === snapshotSelectedEntry || entry.status === "ready",
-        ),
-      );
-    }
-    if (snapshotSelectedEntry) {
-      return buildSelectableProviderSelectorProviders([snapshotSelectedEntry]);
-    }
-    return buildProviderSelectorProviders({
-      providerDefinitions: agentProviderDefinitions,
-      modelsByProvider: agentProviderModels,
-    });
-  }, [agentProviderDefinitions, agentProviderModels, snapshotEntries, snapshotSelectedEntry]);
+  const canSwitchProvider = canAgentSwitchProvider(agent);
+  const effectiveModeControl = useMemo(
+    () => resolveModeControlWithSwitchState(modeControl, isSwitchPending),
+    [isSwitchPending, modeControl],
+  );
+  const agentModelSelectorProviders = useMemo(
+    () =>
+      resolveAgentModelSelectorProviders({
+        canSwitchProvider,
+        snapshotEntries,
+        snapshotSelectedEntry,
+        agentProviderDefinitions,
+        agentProviderModels,
+      }),
+    [
+      agentProviderDefinitions,
+      agentProviderModels,
+      canSwitchProvider,
+      snapshotEntries,
+      snapshotSelectedEntry,
+    ],
+  );
 
   const persistProviderUpdates = useCallback(
     (updates: Parameters<typeof mergeProviderPreferences>[0]["updates"]) => {
@@ -1810,22 +1958,17 @@ export const AgentControls = memo(function AgentControls({
   );
 
   const limitFallbackControl = useMemo(
-    () => <LimitFallbackToggle serverId={serverId} agentId={agentId} />,
-    [agentId, serverId],
+    () => <LimitFallbackToggle serverId={serverId} agentId={agentId} disabled={isSwitchPending} />,
+    [agentId, isSwitchPending, serverId],
   );
-  const crewEnabled = agent?.crew === true;
-  const crewControl = useMemo<CrewControlValue | null>(() => {
-    if (!client) return null;
-    return {
-      serverId,
-      enabled: crewEnabled,
-      onChange: (enabled) => {
-        client.setAgentCrew(agentId, enabled).catch((error: unknown) => {
-          toast.error(toErrorMessage(error));
-        });
-      },
-    };
-  }, [agentId, client, crewEnabled, serverId, toast]);
+  const crewControl = useAgentCrewControl({
+    serverId,
+    agentId,
+    client,
+    enabled: agent?.crew === true,
+    disabled: isSwitchPending,
+    toast,
+  });
 
   if (!agent) {
     return null;
@@ -1834,35 +1977,29 @@ export const AgentControls = memo(function AgentControls({
   return (
     <>
       {commandCenterRegistration}
-      {agent.profile ? (
-        <ProfileChip
-          serverId={serverId}
-          profile={agent.profile}
-          onDetach={undefined}
-          disabled={false}
-        />
-      ) : null}
-      <ControlledAgentControls
-        provider={agent.provider}
-        modelSelectorProviders={agentModelSelectorProviders}
+      <AgentControlsRender
+        serverId={serverId}
+        agent={agent}
+        agentModelSelectorProviders={agentModelSelectorProviders}
         modelOptions={modelOptions}
-        selectedModelId={modelSelection.activeModelId ?? undefined}
-        onSelectModel={handleSelectModel}
-        onSelectProviderAndModel={selectProviderModel}
-        thinkingOptions={thinkingOptions.length > 0 ? thinkingOptions : undefined}
-        selectedThinkingOptionId={modelSelection.selectedThinkingId ?? undefined}
-        onSelectThinkingOption={handleSelectThinkingOption}
-        features={agent.features}
-        onSetFeature={handleSetFeature}
-        isModelLoading={isAgentModelLoading}
-        onModelSelectorOpen={handleModelSelectorOpen}
-        onRetryModelProvider={handleRetryModelProvider}
-        isRetryingModelProvider={snapshotIsRefreshing}
+        activeModelId={modelSelection.activeModelId}
+        handleSelectModel={handleSelectModel}
+        canSwitchProvider={canSwitchProvider}
+        selectProviderModel={selectProviderModel}
+        thinkingOptions={thinkingOptions}
+        selectedThinkingId={modelSelection.selectedThinkingId}
+        handleSelectThinkingOption={handleSelectThinkingOption}
+        handleSetFeature={handleSetFeature}
+        isAgentModelLoading={isAgentModelLoading}
+        isSwitchPending={isSwitchPending}
+        switchingLabel={isSwitchPending ? t("agentStream.providerSwitch.switching") : undefined}
+        handleModelSelectorOpen={handleModelSelectorOpen}
+        handleRetryModelProvider={handleRetryModelProvider}
+        snapshotIsRefreshing={snapshotIsRefreshing}
         onDropdownClose={onDropdownClose}
-        disabled={!client}
-        modeControl={modeControl}
+        disabled={!client || isSwitchPending}
+        modeControl={effectiveModeControl}
         crewControl={crewControl}
-        modelSelectorServerId={serverId}
         limitFallbackControl={limitFallbackControl}
         isCompactLayout={isCompactLayout}
       />

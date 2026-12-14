@@ -84,12 +84,14 @@
         -webkit-app-region: no-drag !important;
       }
 
-      /* Electron does not clip app-region rectangles to scroll viewports.
-         Content-only viewports emit no window regions, including from their
-         controls. Visible controls here use normal DOM hit testing.
+      /* Electron does not clip app-region rectangles to scroll viewports, and
+         drag regions inside `#pimi-console-content[inert]` bleed through child
+         WebContentsViews (Spaces / Memory) on macOS.
          Use initial: Blink parses the explicit value none as no-drag. */
       [data-window-content],
-      [data-window-content] * {
+      [data-window-content] *,
+      #pimi-console-content[inert],
+      #pimi-console-content[inert] * {
         -webkit-app-region: initial !important;
       }
 

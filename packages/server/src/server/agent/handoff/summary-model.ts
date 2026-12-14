@@ -56,30 +56,58 @@ export function createHandoffSummaryModel(
     const usable = where.excludeProvider
       ? providers.filter((candidate) => candidate.provider !== where.excludeProvider)
       : providers;
-    let used: { provider: string; model?: string } | null = null;
-    const summary = await generateStructuredAgentResponseWithFallback({
-      manager: deps.manager,
-      cwd: where.cwd,
-      prompt: call.prompt,
-      schema: HandoffSummarySchema,
-      schemaName: "HandoffSummary",
-      providers: usable,
-      pinned,
-      feature: "handoff",
-      maxRetries: 1,
-      persistSession: false,
-      turnTimeoutMs: Math.max(1_000, call.timeoutMs),
-      logger: deps.logger,
-      agentConfigOverrides: { title: "Chat handoff summary", internal: true, bare: true },
-      runner: (options) => {
-        used = { provider: options.agentConfig.provider, model: options.agentConfig.model };
-        return generateStructuredAgentResponse(options);
-      },
-    });
-    const model = used as { provider: string; model?: string } | null;
-    return {
-      summary: summary.summary,
-      model: model ? (model.model ?? model.provider) : null,
+    const deadlineAt = Date.now() + Math.max(1_000, call.timeoutMs);
+    const controller = new AbortController();
+    const onOuterAbort = () => {
+      controller.abort(call.signal?.reason ?? new Error("The summary job was superseded"));
     };
+    if (call.signal) {
+      if (call.signal.aborted) onOuterAbort();
+      else call.signal.addEventListener("abort", onOuterAbort, { once: true });
+    }
+    const deadlineTimer = setTimeout(
+      () => {
+        controller.abort(new Error("The summary job ran out of time"));
+      },
+      Math.max(1, deadlineAt - Date.now()),
+    );
+    deadlineTimer.unref?.();
+
+    const state: { used: { provider: string; model?: string } | null } = { used: null };
+    try {
+      const summary = await generateStructuredAgentResponseWithFallback({
+        manager: deps.manager,
+        cwd: where.cwd,
+        prompt: call.prompt,
+        schema: HandoffSummarySchema,
+        schemaName: "HandoffSummary",
+        providers: usable,
+        pinned,
+        feature: "handoff",
+        maxRetries: 1,
+        persistSession: false,
+        signal: controller.signal,
+        logger: deps.logger,
+        agentConfigOverrides: { title: "Chat handoff summary", internal: true, bare: true },
+        runner: (options) => {
+          const remainingMs = deadlineAt - Date.now();
+          if (remainingMs <= 0) {
+            return Promise.reject(new Error("The summary job ran out of time"));
+          }
+          state.used = { provider: options.agentConfig.provider, model: options.agentConfig.model };
+          return generateStructuredAgentResponse({
+            ...options,
+            turnTimeoutMs: Math.max(1_000, remainingMs),
+          });
+        },
+      });
+      return {
+        summary: summary.summary,
+        model: state.used ? (state.used.model ?? state.used.provider) : null,
+      };
+    } finally {
+      clearTimeout(deadlineTimer);
+      if (call.signal) call.signal.removeEventListener("abort", onOuterAbort);
+    }
   };
 }

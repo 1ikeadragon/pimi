@@ -1,6 +1,6 @@
 {
   "name": "@pimi/cli",
-  "version": "0.18.5",
+  "version": "0.18.6",
   "private": true,
   "description": "Pimi CLI - control your AI coding agents from the command line",
   "license": "PolyForm-Noncommercial-1.0.0",
@@ -22,9 +22,9 @@
   },
   "dependencies": {
     "@clack/prompts": "1.1.0",
-    "@pimi/client": "0.18.5",
-    "@pimi/protocol": "0.18.5",
-    "@pimi/server": "0.18.5",
+    "@pimi/client": "0.18.6",
+    "@pimi/protocol": "0.18.6",
+    "@pimi/server": "0.18.6",
     "commander": "12.1.0",
     "mime-types": "2.1.35",
     "yaml": "2.8.4",

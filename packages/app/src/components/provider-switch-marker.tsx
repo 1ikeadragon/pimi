@@ -13,7 +13,13 @@ import { Button } from "@/components/ui/button";
 import { DensityIcon } from "@/components/ui/density-icon";
 import { useToast } from "@/contexts/toast-api-context";
 import { useTranslation } from "@/i18n/use-translation";
+import {
+  runAgentProviderSwitch,
+  useIsAgentSwitchingProvider,
+} from "@/stores/provider-switch-store";
 import { useSessionStore } from "@/stores/session-store";
+import { toErrorMessage } from "@/utils/error-messages";
+import { useShallow } from "zustand/shallow";
 
 const GLYPH_SIZE = 13;
 
@@ -76,50 +82,76 @@ function LimitNote({
   marker,
   serverId,
   agentId,
+  isLatest,
 }: {
   marker: AgentProviderSwitchMarker;
   serverId: string;
   agentId: string | undefined;
+  isLatest: boolean;
 }) {
   const { t } = useTranslation();
   const toast = useToast();
   const client = useSessionStore((state) => state.sessions[serverId]?.client ?? null);
-  const currentProvider = useSessionStore((state) =>
-    agentId ? state.sessions[serverId]?.agents?.get(agentId)?.provider : undefined,
+  const agentState = useSessionStore(
+    useShallow((state) => {
+      if (!agentId) return null;
+      const session = state.sessions[serverId];
+      const agent = session?.agents?.get(agentId) ?? session?.agentDetails?.get(agentId);
+      if (!agent) return null;
+      return {
+        provider: agent.provider,
+        model: agent.runtimeInfo?.model ?? agent.model ?? null,
+        archived: agent.archivedAt !== null,
+        background: agent.background === true,
+      };
+    }),
   );
   const lifted = useHasPassed(marker.resetsAt);
-  const [pending, setPending] = useState(false);
+  const isSwitchPending = useIsAgentSwitchingProvider(serverId, agentId);
   const fromLabel = marker.from.providerLabel ?? marker.from.provider;
-  const limitText = marker.resetsAt
+  const resetsAtMs = marker.resetsAt ? Date.parse(marker.resetsAt) : Number.NaN;
+  const limitText = Number.isFinite(resetsAtMs)
     ? t("agentStream.providerSwitch.limitHitResets", {
         provider: fromLabel,
         // Undefined locale: the user's own clock format, with AM/PM where their locale uses it.
-        time: new Date(marker.resetsAt).toLocaleTimeString(undefined, { timeStyle: "short" }),
+        time: new Date(resetsAtMs).toLocaleTimeString(undefined, { timeStyle: "short" }),
       })
     : t("agentStream.providerSwitch.limitHit", { provider: fromLabel });
   const modeText = describePermissionMode(marker.permissionMode, t);
-  // Only the move the chat is still sitting on can be undone.
+  const isSameProviderMove = marker.from.provider === marker.to.provider;
+  const stillOnTargetEndpoint =
+    agentState?.provider === marker.to.provider &&
+    (!isSameProviderMove || !marker.to.model || agentState.model === marker.to.model);
+  // Only the latest switch that the active chat is still sitting on can be undone.
   const canSwitchBack =
-    lifted && client !== null && agentId !== undefined && currentProvider === marker.to.provider;
+    isLatest &&
+    lifted &&
+    client !== null &&
+    agentId !== undefined &&
+    agentState !== null &&
+    !agentState.archived &&
+    !agentState.background &&
+    stillOnTargetEndpoint;
 
   const handleSwitchBack = useCallback(async () => {
     if (!client || !agentId) return;
-    setPending(true);
-    try {
-      await client.switchAgentProvider(agentId, {
-        provider: marker.from.provider,
-        ...(marker.from.model ? { model: marker.from.model } : {}),
-      });
-    } catch (error) {
-      toast.error(
-        `${t("agentStream.providerSwitch.switchBackFailed")}: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
-    } finally {
-      setPending(false);
-    }
-  }, [agentId, client, marker.from.model, marker.from.provider, t, toast]);
+    await runAgentProviderSwitch({
+      serverId,
+      agentId,
+      run: async () => {
+        try {
+          await client.switchAgentProvider(agentId, {
+            provider: marker.from.provider,
+            ...(marker.from.model ? { model: marker.from.model } : {}),
+          });
+        } catch (error) {
+          toast.error(
+            `${t("agentStream.providerSwitch.switchBackFailed")}: ${toErrorMessage(error)}`,
+          );
+        }
+      },
+    });
+  }, [agentId, client, marker.from.model, marker.from.provider, serverId, t, toast]);
 
   return (
     <View style={styles.note} testID="provider-switch-limit-note">
@@ -129,7 +161,7 @@ function LimitNote({
         <Button
           size="sm"
           variant="secondary"
-          disabled={pending}
+          disabled={isSwitchPending}
           onPress={handleSwitchBack}
           testID="provider-switch-back"
         >
@@ -162,19 +194,23 @@ export const HandoffNote = memo(function HandoffNote({ marker }: { marker: Agent
   );
 });
 
-/** Shown under the switch seam while the first prompt waits for the summary of the chat. */
+/** Shown under the latest switch seam while the first prompt waits for the summary of the chat. */
 function SummarisingNote({
   marker,
   serverId,
   agentId,
+  isLatest,
 }: {
   marker: AgentProviderSwitchMarker;
   serverId: string;
   agentId: string | undefined;
+  isLatest: boolean;
 }) {
   const { t } = useTranslation();
   const summarising = useSessionStore((state) => {
-    const agent = agentId ? state.sessions[serverId]?.agents?.get(agentId) : undefined;
+    if (!isLatest || !agentId) return false;
+    const session = state.sessions[serverId];
+    const agent = session?.agents?.get(agentId) ?? session?.agentDetails?.get(agentId);
     return agent?.handoffSummarising === true && agent.provider === marker.to.provider;
   });
   if (!summarising) return null;
@@ -193,10 +229,12 @@ export const ProviderSwitchMarker = memo(function ProviderSwitchMarker({
   marker,
   serverId,
   agentId,
+  isLatest = true,
 }: {
   marker: AgentProviderSwitchMarker;
   serverId: string;
   agentId?: string;
+  isLatest?: boolean;
 }) {
   return (
     <View
@@ -214,9 +252,9 @@ export const ProviderSwitchMarker = memo(function ProviderSwitchMarker({
         <View style={styles.rule} />
       </View>
       {marker.reason === "limit" ? (
-        <LimitNote marker={marker} serverId={serverId} agentId={agentId} />
+        <LimitNote marker={marker} serverId={serverId} agentId={agentId} isLatest={isLatest} />
       ) : null}
-      <SummarisingNote marker={marker} serverId={serverId} agentId={agentId} />
+      <SummarisingNote marker={marker} serverId={serverId} agentId={agentId} isLatest={isLatest} />
     </View>
   );
 });

@@ -21,7 +21,10 @@ import { ToolbarButton } from "@/components/ui/pane-content-toolbar";
 import { SegmentedControl, type SegmentedControlOption } from "@/components/ui/segmented-control";
 import type { WorkbenchMode } from "@/stores/workspace-workbench";
 import { StyleSheet } from "react-native-unistyles";
-import { TitlebarDragRegion } from "@/components/desktop/titlebar-drag-region";
+import {
+  TitlebarDragDisabledContext,
+  TitlebarDragRegion,
+} from "@/components/desktop/titlebar-drag-region";
 import { PimiTitlebarSlot } from "@/components/headers/menu-header";
 import { ScreenTitle } from "@/components/headers/screen-title";
 import { DESKTOP_TRAFFIC_LIGHT_WIDTH, HEADER_INNER_HEIGHT } from "@/constants/layout";
@@ -289,7 +292,7 @@ export function PimiConsoleContent({
       observer.disconnect();
       window.removeEventListener("resize", measure);
     };
-  }, [hasHistoryBar, macTitlebar, publishBounds, sidebar, topInset]);
+  }, [covered, hasHistoryBar, macTitlebar, publishBounds, sidebar, topInset]);
 
   useLayoutEffect(() => {
     if (!publishBounds) return;
@@ -307,11 +310,13 @@ export function PimiConsoleContent({
       nativeID={publishBounds ? PIMI_CONSOLE_CONTENT_ID : undefined}
       dataSet={PIMI_CONTENT}
     >
-      <PimiInlineChrome.Provider value={inlineChromeValue}>
-        <PimiTitlebarSlot.Provider value={hasHistoryBar ? slot : undefined}>
-          {children}
-        </PimiTitlebarSlot.Provider>
-      </PimiInlineChrome.Provider>
+      <TitlebarDragDisabledContext.Provider value={covered}>
+        <PimiInlineChrome.Provider value={inlineChromeValue}>
+          <PimiTitlebarSlot.Provider value={hasHistoryBar ? slot : undefined}>
+            {children}
+          </PimiTitlebarSlot.Provider>
+        </PimiInlineChrome.Provider>
+      </TitlebarDragDisabledContext.Provider>
     </View>
   );
   if (!macTitlebar && !hasHistoryBar) return console;
