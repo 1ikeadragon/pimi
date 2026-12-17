@@ -19,10 +19,18 @@ import { PressHighlight } from "@/components/ui/press-highlight";
 import { isWeb } from "@/constants/platform";
 import { getDesktopHost } from "@/desktop/host";
 import { usePendingArchiveAgentKeys } from "@/hooks/use-archive-agent";
-import { navigateToWorkspace } from "@/stores/navigation-active-workspace-store";
+import {
+  navigateToWorkspace,
+  useActiveWorkspaceSelection,
+} from "@/stores/navigation-active-workspace-store";
 import { usePanelStore } from "@/stores/panel-store";
 import { useSidebarCollapsedSectionsStore } from "@/stores/sidebar-collapsed-sections-store";
 import { useSessionStore } from "@/stores/session-store";
+import {
+  collectAllTabs,
+  findPaneById,
+  useWorkspaceLayoutStore,
+} from "@/stores/workspace-layout-store";
 import { density, densityIconBox } from "@/styles/density";
 import type { Theme } from "@/styles/theme";
 import { useProviderSubagentStore } from "@/subagents/provider-store";
@@ -31,6 +39,7 @@ import {
   sidebarLineageWorkspaceKey,
   type SidebarLineage,
   type SidebarLineageWorker,
+  type SidebarWorkspaceTabAgent,
 } from "@/subagents/sidebar-lineage";
 import { SUBAGENT_STATUS_LABEL_KEYS, type SubagentStatusBucket } from "@/subagents/status";
 import { SubagentStatusDot } from "@/subagents/status-dot";
@@ -125,9 +134,29 @@ function SidebarChatLineage({
   lineage: SidebarLineage;
   indentStyle: StyleProp<ViewStyle>;
 }) {
-  // Hides a subagent the moment its archive is requested, as the track does. Only rows that have
+  // Hides an agent the moment its archive is requested, as the track does. Only rows that have
   // something nested subscribe, so ordinary rows do not each open a query observer.
   const pendingArchive = usePendingArchiveAgentKeys();
+  const activeWorkspace = useActiveWorkspaceSelection();
+  const isWorkspaceActive =
+    activeWorkspace !== null &&
+    sidebarLineageWorkspaceKey(activeWorkspace.serverId, activeWorkspace.workspaceId) ===
+      workspaceKey;
+  const focusedAgentId = useWorkspaceLayoutStore((state) => {
+    if (!isWorkspaceActive) return null;
+    const layout = state.layoutByWorkspace[workspaceKey];
+    if (!layout) return null;
+    const pane = findPaneById(layout.root, layout.focusedPaneId);
+    if (!pane?.focusedTabId) return null;
+    const tab = collectAllTabs(layout.root).find(
+      (candidate) => candidate.tabId === pane.focusedTabId,
+    );
+    return tab?.target.kind === "agent" ? tab.target.agentId : null;
+  });
+  const tabs = useMemo(
+    () => lineage.tabs.filter((agent) => !pendingArchive.has(`${agent.serverId}:${agent.agentId}`)),
+    [lineage.tabs, pendingArchive],
+  );
   const workers = useMemo(
     () =>
       lineage.workers.filter(
@@ -136,14 +165,49 @@ function SidebarChatLineage({
       ),
     [lineage.workers, pendingArchive],
   );
-  if (workers.length === 0) return null;
+  if (tabs.length === 0 && workers.length === 0) return null;
   return (
     <View testID={`sidebar-agent-lineage-${workspaceKey}`}>
-      <SidebarWorkerList
-        chatKey={`${lineage.serverId}:${lineage.agentId}`}
-        workers={workers}
-        indentStyle={indentStyle}
-      />
+      {tabs.length > 0 ? (
+        <SidebarWorkspaceAgentTabs
+          tabs={tabs}
+          focusedAgentId={focusedAgentId}
+          indentStyle={indentStyle}
+        />
+      ) : null}
+      {workers.length > 0 ? (
+        <SidebarWorkerList
+          chatKey={`${lineage.serverId}:${lineage.agentId}`}
+          workers={workers}
+          indentStyle={indentStyle}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+/** Additional user-opened agent chats in the same workspace stay directly visible under its row. */
+function SidebarWorkspaceAgentTabs({
+  tabs,
+  focusedAgentId,
+  indentStyle,
+}: {
+  tabs: SidebarWorkspaceTabAgent[];
+  focusedAgentId: string | null;
+  indentStyle: StyleProp<ViewStyle>;
+}) {
+  return (
+    <View style={[styles.lineage, indentStyle]}>
+      <View style={styles.workspaceStatusSpacer} />
+      <View style={styles.workersRail}>
+        {tabs.map((agent) => (
+          <SidebarLineageWorkerRow
+            key={workerKey(agent)}
+            worker={agent}
+            selected={focusedAgentId === agent.agentId}
+          />
+        ))}
+      </View>
     </View>
   );
 }
@@ -246,7 +310,13 @@ function SidebarWorkerList({
   );
 }
 
-function SidebarLineageWorkerRow({ worker }: { worker: SidebarLineageWorker }) {
+function SidebarLineageWorkerRow({
+  worker,
+  selected = false,
+}: {
+  worker: SidebarLineageWorker;
+  selected?: boolean;
+}) {
   const { t } = useTranslation();
   const open = useCallback(() => openWorker(worker), [worker]);
   const title = resolveRowLabel(worker.title) ?? t("common.states.loading");
@@ -264,7 +334,7 @@ function SidebarLineageWorkerRow({ worker }: { worker: SidebarLineageWorker }) {
       accessibilityRole={isWeb ? undefined : "button"}
       accessibilityLabel={`${title}, ${status}`}
       onPress={open}
-      style={rowStyle}
+      style={selected ? selectedRowStyle : rowStyle}
       highlightStyle={styles.rowPressed}
       testID={`sidebar-agent-lineage-worker-${id}`}
     >
@@ -275,7 +345,7 @@ function SidebarLineageWorkerRow({ worker }: { worker: SidebarLineageWorker }) {
           size={PROVIDER_GLYPH_SIZE}
         />
       </View>
-      <Text style={styles.workerTitle} numberOfLines={1}>
+      <Text style={selected ? styles.workerTitleSelected : styles.workerTitle} numberOfLines={1}>
         {title}
       </Text>
       <LabelDots serverId={worker.serverId} target={labelTarget} />
@@ -294,6 +364,10 @@ function toggleRowStyle({ hovered, pressed }: PressableStateCallbackType & { hov
 
 function rowStyle({ hovered, pressed }: PressableStateCallbackType & { hovered?: boolean }) {
   return [styles.row, hovered && !pressed && styles.rowHovered];
+}
+
+function selectedRowStyle({ pressed }: PressableStateCallbackType & { hovered?: boolean }) {
+  return [styles.row, !pressed && styles.rowSelected];
 }
 
 const styles = StyleSheet.create((theme) => ({
@@ -362,6 +436,9 @@ const styles = StyleSheet.create((theme) => ({
   rowHovered: {
     backgroundColor: theme.colors.surfaceSidebarHover,
   },
+  rowSelected: {
+    backgroundColor: theme.colors.surfaceSidebarSelected,
+  },
   rowPressed: {
     backgroundColor: theme.colors.surface2,
   },
@@ -386,5 +463,12 @@ const styles = StyleSheet.create((theme) => ({
     minWidth: 0,
     color: theme.colors.foregroundMuted,
     fontSize: theme.fontSize.sm,
+  },
+  workerTitleSelected: {
+    flex: 1,
+    minWidth: 0,
+    color: theme.colors.foreground,
+    fontSize: theme.fontSize.sm,
+    fontWeight: theme.fontWeight.medium,
   },
 }));

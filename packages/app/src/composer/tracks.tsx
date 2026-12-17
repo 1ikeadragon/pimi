@@ -55,7 +55,7 @@ export function ComposerTrackBar({ children }: { children: ReactNode }): ReactEl
     [],
   );
   return (
-    <View style={styles.bar} pointerEvents="box-none">
+    <View style={filled ? styles.barFilled : styles.bar} pointerEvents="box-none">
       {filled ? <View style={styles.fade} pointerEvents="none" dataSet={TRACK_FADE} /> : null}
       <View
         style={filled ? styles.strip : styles.trackViewport}
@@ -426,6 +426,18 @@ const styles = StyleSheet.create((theme) => {
         md: COMPOSER_PILL_CLEARANCE.wide,
       },
     },
+    barFilled: {
+      position: "absolute",
+      left: 0,
+      right: 0,
+      bottom: 0,
+      alignItems: "center",
+      paddingHorizontal: theme.spacing[4] + 10,
+      paddingBottom: {
+        xs: COMPOSER_PILL_CLEARANCE.compact,
+        md: COMPOSER_PILL_CLEARANCE.wide,
+      },
+    },
     fade: {
       position: "absolute",
       top: -28,
@@ -445,14 +457,13 @@ const styles = StyleSheet.create((theme) => {
       flexGrow: 0,
       flexShrink: 1,
     },
-    // One attached strip: opaque, hairlined, inset cleanly inside the composer's top flat edge.
+    // One attached strip: opaque, hairlined, centered and inset 10px inside the composer's top edge.
     strip: {
-      maxWidth: theme.contentMaxWidth,
+      width: "100%",
+      maxWidth: theme.contentMaxWidth - 20,
       minWidth: 0,
       flexGrow: 0,
       flexShrink: 1,
-      alignSelf: "stretch",
-      marginHorizontal: 10,
       overflow: "hidden",
       backgroundColor: theme.colors.surface1,
       borderWidth: 1,

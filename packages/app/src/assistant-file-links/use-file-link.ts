@@ -7,6 +7,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "@/i18n/use-translation";
 import { useStableEvent } from "@/hooks/use-stable-event";
 import type { OpenFileDisposition } from "@/workspace/file-open";
+import { getIsElectron } from "@/constants/platform";
+import { openPathInIde, toHostPath } from "@/desktop/open-in-ide";
+import { openDesktopTarget } from "@/workspace/desktop-open-targets";
 import { openLink } from "@/links/link-routing";
 import { formatFileLinkTooltipPath } from "./tooltip-path";
 import type { InlinePathTarget } from "./parse";
@@ -107,7 +110,11 @@ export function useFileLink(source: AssistantFileLinkSource): UseFileLinkResult 
     (nextSource: AssistantFileLinkSource, disposition: OpenFileDisposition) => {
       openAssistantFileLink({
         source: nextSource,
-        deliver: (config, target) => config.onOpenWorkspaceFile?.(target, disposition),
+        deliver: (config, target) => {
+          if (!config.onOpenWorkspaceFile) return false;
+          config.onOpenWorkspaceFile(target, disposition);
+          return true;
+        },
         context,
         queryClient,
         formatNoFileFoundMessage: (token) => t("common.errors.noFileFound", { token }),
@@ -167,7 +174,11 @@ export function useAssistantFileLinkActions(): AssistantFileLinkActions {
   const openInIde = useStableEvent((source: AssistantFileLinkSource) => {
     openAssistantFileLink({
       source,
-      deliver: (config, target) => config.onOpenInIde?.(target),
+      deliver: (config, target) => {
+        if (!config.onOpenInIde) return false;
+        config.onOpenInIde(target);
+        return true;
+      },
       context,
       queryClient,
       formatNoFileFoundMessage: (token) => t("common.errors.noFileFound", { token }),
@@ -194,7 +205,7 @@ export function useAssistantFileLinkActions(): AssistantFileLinkActions {
 type DeliverFileTarget = (
   config: AssistantFileLinkResolverConfig,
   target: InlinePathTarget,
-) => void;
+) => boolean;
 
 function openAssistantFileLink(input: {
   source: AssistantFileLinkSource;
@@ -346,7 +357,25 @@ async function dispatchFileTarget(input: {
   ) {
     return;
   }
-  input.deliver(current, input.target);
+  if (input.deliver(current, input.target)) {
+    return;
+  }
+  const hostPath = toHostPath(input.target.path, current.workspaceRoot ?? "");
+  if (!hostPath) return;
+  if (current.serverId) {
+    const result = await openPathInIde({
+      serverId: current.serverId,
+      path: hostPath,
+      lineStart: input.target.lineStart,
+      lineEnd: input.target.lineEnd,
+    });
+    if (result === "opened") return;
+  }
+  if (getIsElectron()) {
+    const editorId =
+      typeof navigator !== "undefined" && /win/i.test(navigator.userAgent) ? "explorer" : "finder";
+    await openDesktopTarget({ editorId, workspacePath: hostPath }).catch(() => {});
+  }
 }
 
 async function dispatchExternalUrl(input: {

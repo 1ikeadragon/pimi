@@ -584,15 +584,7 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
     );
     const openInlineFile = useStableEvent(
       (location: WorkspaceFileLocation, disposition: OpenFileDisposition) => {
-        if (location.lineStart === undefined) {
-          openFileInChat(location, disposition);
-          return;
-        }
-        openPathInIde({
-          path: location.path,
-          lines: location,
-          fallback: () => openFileInChat(location, disposition),
-        });
+        openFileInChat(location, disposition);
       },
     );
     const revealDirectoryInChat = useStableEvent((directoryPath: string) => {

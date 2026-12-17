@@ -176,15 +176,17 @@ export function parseFileProtocolUrl(value: string): InlinePathTarget | null {
     return null;
   }
 
-  const lines = parseLineFragment(parsedUrl.hash);
-  if (!lines) {
-    return null;
-  }
+  const inlineLineTarget = parseInlinePathToken(normalizedPath);
+  const path = inlineLineTarget ? inlineLineTarget.path : normalizedPath;
+  const fragmentLines = parseLineFragment(parsedUrl.hash);
+  const lineStart = fragmentLines?.lineStart ?? inlineLineTarget?.lineStart;
+  const lineEnd = fragmentLines?.lineStart ? fragmentLines.lineEnd : inlineLineTarget?.lineEnd;
 
   return {
     raw: value,
-    path: normalizedPath,
-    ...lines,
+    path,
+    ...(lineStart !== undefined ? { lineStart } : {}),
+    ...(lineEnd !== undefined ? { lineEnd } : {}),
   };
 }
 
@@ -229,7 +231,11 @@ export function classifyAssistantFileLink(
     };
   }
 
-  if (/\s/.test(trimmed)) {
+  if (
+    !options.explicitLink &&
+    !trimmed.toLowerCase().startsWith(`${FILE_PROTOCOL}//`) &&
+    /\s/.test(trimmed)
+  ) {
     return null;
   }
 

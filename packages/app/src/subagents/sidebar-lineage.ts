@@ -1,7 +1,7 @@
-import { getParentAddressFromLabels } from "@pimi/protocol/agent-labels";
+import { ATTACK_RUN_LABEL, getParentAddressFromLabels } from "@pimi/protocol/agent-labels";
 import type { ProviderSubagentDescriptorPayload } from "@pimi/protocol/messages";
 import type { Agent } from "@/stores/session-store";
-import { isVisibleChatAgent } from "@/chats/workspace-chat";
+import { isVisibleChatAgent, selectWorkspaceChat } from "@/chats/workspace-chat";
 import {
   managedSubagentStatusBucket,
   providerSubagentStatusBucket,
@@ -32,11 +32,16 @@ export type SidebarLineageWorker =
       bucket: SubagentStatusBucket;
     };
 
-/** A workspace's chat and the children it started. */
+/** An additional user-opened agent chat living in another tab of the same workspace. */
+export type SidebarWorkspaceTabAgent = Extract<SidebarLineageWorker, { kind: "agent" }>;
+
+/** A workspace's extra agent tabs and the subagent children its chats started. */
 export interface SidebarLineage {
   serverId: string;
-  /** The chat's agent. */
+  /** The chat's primary agent. */
   agentId: string;
+  /** Additional root agent chats created in tabs of this workspace (e.g. via + → New Agent). */
+  tabs: SidebarWorkspaceTabAgent[];
   workers: SidebarLineageWorker[];
 }
 
@@ -54,45 +59,81 @@ export function sidebarLineageWorkspaceKey(serverId: string, workspaceId: string
   return `${serverId}:${workspaceId}`;
 }
 
-interface ChatEntry {
-  parent: Agent;
+interface WorkspaceEntry {
+  serverId: string;
+  primaryAgentId: string;
+  tabs: Array<{ createdAt: number; agent: SidebarWorkspaceTabAgent }>;
   workers: Array<{ createdAt: number; worker: SidebarLineageWorker }>;
 }
 
 /**
- * Every workspace whose chat has children, keyed by `sidebarLineageWorkspaceKey`. One pass
- * over the agents and the provider descriptors, plus a sort per chat.
+ * Every workspace with either additional root agent tabs or subagent children, keyed by
+ * `sidebarLineageWorkspaceKey`. One pass over the agents and provider descriptors.
  *
- * The lineage is a quiet projection of each chat's subagents track (`select.ts`): the same
- * managed and provider children, finished ones included with their Done status. Archived and
- * hidden children stay out, and the workspace's Hide nested toggle folds the rest.
- *
- * Only the workspace's root agent is its chat, so a subagent never appears both as a worker and
- * as a chat of its own; its own children stay one click away in its track.
+ * Additional root agent tabs (opened via `+` -> New Agent inside a workspace) are surfaced
+ * directly so they never become unreachable orphans, while subagents sit under Lineage.
  */
 export function buildSidebarLineageIndex(
   sessions: Readonly<Record<string, SessionAgents>>,
   providers: ProviderSubagentsSnapshot,
 ): Map<string, SidebarLineage> {
-  const chats = new Map<string, ChatEntry>();
-  collectManagedChildren(sessions, chats);
-  collectProviderChildren(sessions, providers, chats);
-  return groupChatsByWorkspace(sessions, chats);
+  const entries = new Map<string, WorkspaceEntry>();
+  collectSiblingRootAgents(sessions, entries);
+  collectManagedChildren(sessions, entries);
+  collectProviderChildren(sessions, providers, entries);
+  return finalizeWorkspaceEntries(entries);
 }
 
-function addWorker(
-  chats: Map<string, ChatEntry>,
-  parent: Agent,
-  createdAt: number,
-  worker: SidebarLineageWorker,
+function getOrCreateWorkspaceEntry(
+  entries: Map<string, WorkspaceEntry>,
+  serverId: string,
+  workspaceId: string,
+  primaryAgentId: string,
+): WorkspaceEntry {
+  const key = sidebarLineageWorkspaceKey(serverId, workspaceId);
+  let entry = entries.get(key);
+  if (!entry) {
+    entry = { serverId, primaryAgentId, tabs: [], workers: [] };
+    entries.set(key, entry);
+  }
+  return entry;
+}
+
+function collectSiblingRootAgents(
+  sessions: Readonly<Record<string, SessionAgents>>,
+  entries: Map<string, WorkspaceEntry>,
 ): void {
-  const key = `${parent.serverId}:${parent.id}`;
-  const entry = chats.get(key);
-  if (entry) entry.workers.push({ createdAt, worker });
-  else chats.set(key, { parent, workers: [{ createdAt, worker }] });
+  for (const [serverId, session] of Object.entries(sessions)) {
+    for (const agent of session.agents.values()) {
+      if (!agent.workspaceId || !isVisibleChatAgent(agent) || agent.labels[ATTACK_RUN_LABEL]) {
+        continue;
+      }
+      const parent = agent.parentAgentId ? session.agents.get(agent.parentAgentId) : undefined;
+      if (!isWorkspaceRootAgent(agent, parent)) continue;
+      const primary = selectWorkspaceChat(sessions, serverId, agent.workspaceId);
+      if (!primary || primary.agentId === agent.id) continue;
+      const entry = getOrCreateWorkspaceEntry(
+        entries,
+        serverId,
+        agent.workspaceId,
+        primary.agentId,
+      );
+      entry.tabs.push({
+        createdAt: agent.createdAt.getTime(),
+        agent: {
+          kind: "agent",
+          serverId: agent.serverId,
+          agentId: agent.id,
+          provider: agent.provider,
+          title: agent.title,
+          bucket: managedSubagentStatusBucket(agent),
+        },
+      });
+    }
+  }
 }
 
-/** The parent a managed child is listed under, or null when the lineage leaves the child out. */
+/** The root agent a managed child is listed under, or null when the lineage leaves the child out. */
 function lineageParent(
   sessions: Readonly<Record<string, SessionAgents>>,
   serverId: string,
@@ -103,25 +144,38 @@ function lineageParent(
   if (!address) return null;
   const parent = sessions[address.serverId]?.agents.get(address.agentId);
   if (!parent || !isVisibleChatAgent(parent) || !parent.workspaceId) return null;
+  const grandparent = parent.parentAgentId
+    ? sessions[parent.serverId]?.agents.get(parent.parentAgentId)
+    : undefined;
+  if (!isWorkspaceRootAgent(parent, grandparent)) return null;
   return parent;
 }
 
 function collectManagedChildren(
   sessions: Readonly<Record<string, SessionAgents>>,
-  chats: Map<string, ChatEntry>,
+  entries: Map<string, WorkspaceEntry>,
 ): void {
   for (const [serverId, session] of Object.entries(sessions)) {
     for (const agent of session.agents.values()) {
       const parent = lineageParent(sessions, serverId, agent);
-      if (!parent) continue;
-      const bucket = managedSubagentStatusBucket(agent);
-      addWorker(chats, parent, agent.createdAt.getTime(), {
-        kind: "agent",
-        serverId: agent.serverId,
-        agentId: agent.id,
-        provider: agent.provider,
-        title: agent.title,
-        bucket,
+      if (!parent || !parent.workspaceId) continue;
+      const primary = selectWorkspaceChat(sessions, parent.serverId, parent.workspaceId);
+      const entry = getOrCreateWorkspaceEntry(
+        entries,
+        parent.serverId,
+        parent.workspaceId,
+        primary?.agentId ?? parent.id,
+      );
+      entry.workers.push({
+        createdAt: agent.createdAt.getTime(),
+        worker: {
+          kind: "agent",
+          serverId: agent.serverId,
+          agentId: agent.id,
+          provider: agent.provider,
+          title: agent.title,
+          bucket: managedSubagentStatusBucket(agent),
+        },
       });
     }
   }
@@ -130,7 +184,7 @@ function collectManagedChildren(
 function collectProviderChildren(
   sessions: Readonly<Record<string, SessionAgents>>,
   providers: ProviderSubagentsSnapshot,
-  chats: Map<string, ChatEntry>,
+  entries: Map<string, WorkspaceEntry>,
 ): void {
   for (const [key, descriptor] of providers.descriptors) {
     // Nested provider children live in their own parent's track, as they do in the panel.
@@ -139,33 +193,45 @@ function collectProviderChildren(
     const serverId = key.slice(0, key.indexOf("\0"));
     const parent = sessions[serverId]?.agents.get(descriptor.parentAgentId);
     if (!parent || !isVisibleChatAgent(parent) || !parent.workspaceId) continue;
-    addWorker(chats, parent, Date.parse(descriptor.createdAt), {
-      kind: "provider",
-      serverId,
-      workspaceId: parent.workspaceId,
-      parentAgentId: descriptor.parentAgentId,
-      subagentId: descriptor.id,
-      provider: descriptor.provider,
-      title: resolveRowLabel(descriptor.description) ?? resolveRowLabel(descriptor.title),
-      bucket,
-    });
-  }
-}
-
-function groupChatsByWorkspace(
-  sessions: Readonly<Record<string, SessionAgents>>,
-  chats: ReadonlyMap<string, ChatEntry>,
-): Map<string, SidebarLineage> {
-  const result = new Map<string, SidebarLineage>();
-  for (const { parent, workers } of chats.values()) {
     const grandparent = parent.parentAgentId
       ? sessions[parent.serverId]?.agents.get(parent.parentAgentId)
       : undefined;
     if (!isWorkspaceRootAgent(parent, grandparent)) continue;
-    result.set(sidebarLineageWorkspaceKey(parent.serverId, parent.workspaceId ?? ""), {
-      serverId: parent.serverId,
-      agentId: parent.id,
-      workers: workers
+    const primary = selectWorkspaceChat(sessions, parent.serverId, parent.workspaceId);
+    const entry = getOrCreateWorkspaceEntry(
+      entries,
+      parent.serverId,
+      parent.workspaceId,
+      primary?.agentId ?? parent.id,
+    );
+    entry.workers.push({
+      createdAt: Date.parse(descriptor.createdAt),
+      worker: {
+        kind: "provider",
+        serverId,
+        workspaceId: parent.workspaceId,
+        parentAgentId: descriptor.parentAgentId,
+        subagentId: descriptor.id,
+        provider: descriptor.provider,
+        title: resolveRowLabel(descriptor.description) ?? resolveRowLabel(descriptor.title),
+        bucket,
+      },
+    });
+  }
+}
+
+function finalizeWorkspaceEntries(
+  entries: ReadonlyMap<string, WorkspaceEntry>,
+): Map<string, SidebarLineage> {
+  const result = new Map<string, SidebarLineage>();
+  for (const [workspaceKey, entry] of entries) {
+    result.set(workspaceKey, {
+      serverId: entry.serverId,
+      agentId: entry.primaryAgentId,
+      tabs: entry.tabs
+        .sort((left, right) => left.createdAt - right.createdAt)
+        .map(({ agent }) => agent),
+      workers: entry.workers
         .sort(
           (left, right) =>
             SUBAGENT_STATUS_ORDER[left.worker.bucket] -

@@ -2,6 +2,14 @@
 
 [Upstream release history and contributor credits](https://github.com/1ikeadragon/pimi/blob/9eb9f9e9fe879845e4c398b066ef03a60ecc74d9/CHANGELOG.md#0153---2026-11-06)
 
+## 0.18.10 - 2026-12-17
+
+- **Centered subagent & background tasks track bar**: fixed the attached composer track strip drifting to the left edge on wide viewports so it stays centered cleanly above the composer.
+- **Show tab-created workspace agents in the sidebar**: additional agent chats started via `+ → New Agent` inside a workspace now appear directly under their workspace row in the sidebar with active selection highlight and one-click switching back and forth with the primary chat (no more orphaned agents).
+- **Local file deep links & full link menu**:
+  - Fixed single-click handling on local file deep links (`file://` with `:line` suffixes, non-line `#anchor` fragments, spaces in paths, bare `file://` URLs, and links opened from non-workspace views) so single-clicking opens the file directly in a Pimi tab at its target line instead of failing silently or forcing IDE Mode.
+  - Added Cmd/Ctrl-click to open local file links in the side pane and expanded the local file right-click menu beyond `Open in IDE` to include **Open**, **Open in side pane**, **Open in IDE**, **Open in default app**, **Reveal in Finder/Explorer**, and **Copy path**.
+
 ## 0.18.9 - 2026-12-14
 
 - **Topbar workbench labels**: restored visible `Agent`, `IDE`, and `Attack` text labels on the top titlebar mode switcher.

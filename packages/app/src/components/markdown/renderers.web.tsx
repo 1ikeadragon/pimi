@@ -15,16 +15,26 @@ import type {
   MarkdownRenderers,
 } from "react-native-enriched-markdown";
 import { StyleSheet } from "react-native-unistyles";
-import { useAssistantFileLinkActions, useFileLink } from "@/assistant-file-links";
+import {
+  useAssistantFileLinkActions,
+  useAssistantFileLinkEnvironment,
+  useFileLink,
+} from "@/assistant-file-links";
+import { getIsElectron } from "@/constants/platform";
+import { toHostPath } from "@/desktop/open-in-ide";
 import { useForgeShorthand } from "@/git/forge-shorthand";
+import { useIsLocalDaemon } from "@/hooks/use-is-local-daemon";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
+  ContextMenuSeparator,
   useContextMenu,
 } from "@/components/ui/context-menu";
 import { i18n } from "@/i18n/i18next";
+import { copyToClipboard } from "@/utils/copy-to-clipboard";
+import { openDesktopTarget, useDesktopOpenTargets } from "@/workspace/desktop-open-targets";
 import {
   parseChatView,
   viewFenceOf,
@@ -57,6 +67,13 @@ function AssistantCodeBlock(props: CodeBlockRendererProps) {
 // The library styles links inline, so a stylesheet :hover rule cannot underline them.
 const LINK_HOVER_STYLE = { textDecoration: "underline" } as const;
 
+function parentDirectoryPath(filePath: string): string {
+  const trimmed = filePath.replace(/\/+$/, "");
+  const index = trimmed.lastIndexOf("/");
+  if (index <= 0) return "/";
+  return trimmed.slice(0, index);
+}
+
 function WebLink({ link, anchorProps, children }: LinkRendererProps) {
   const forgeShorthand = useForgeShorthand();
   // A forge reference like `#12` carries its web URL so hover, copy and new-tab opens work.
@@ -64,9 +81,15 @@ function WebLink({ link, anchorProps, children }: LinkRendererProps) {
   const source = forgeUrl
     ? markdownLinkSource(forgeUrl)
     : markdownLinkSource(link.url, link.sourceType);
-  const { tooltipPath, onHoverIn } = useFileLink(source);
-  const { canResolveFile, openInIde } = useAssistantFileLinkActions();
+  const { target, tooltipPath, onHoverIn } = useFileLink(source);
+  const { open, canResolveFile, openInIde } = useAssistantFileLinkActions();
+  const environment = useAssistantFileLinkEnvironment();
   const href = forgeUrl ?? anchorProps.href;
+  const resolvedHostPath = useMemo(() => {
+    const rawPath = target?.path ?? tooltipPath;
+    if (!rawPath) return null;
+    return toHostPath(rawPath, environment.workspaceRoot ?? "") ?? rawPath;
+  }, [environment.workspaceRoot, target?.path, tooltipPath]);
   // Cmd/Ctrl-click and middle-click send a web link to the system browser instead of Pimi's.
   const opensExternally = useCallback(
     () => Boolean(href && isHttpUrl(href) && !canResolveFile(source)),
@@ -75,14 +98,21 @@ function WebLink({ link, anchorProps, children }: LinkRendererProps) {
   const { onClick } = anchorProps;
   const handleClick = useCallback(
     (event: MouseEvent<HTMLAnchorElement>) => {
-      if ((event.metaKey || event.ctrlKey) && href && opensExternally()) {
-        event.preventDefault();
-        void openExternalUrl(href);
-        return;
+      if (event.metaKey || event.ctrlKey) {
+        if (href && opensExternally()) {
+          event.preventDefault();
+          void openExternalUrl(href);
+          return;
+        }
+        if (!forgeUrl && canResolveFile(source)) {
+          event.preventDefault();
+          open(source, "side");
+          return;
+        }
       }
       onClick?.(event);
     },
-    [href, onClick, opensExternally],
+    [canResolveFile, forgeUrl, href, onClick, open, opensExternally, source],
   );
   const handleAuxClick = useCallback(
     (event: MouseEvent<HTMLAnchorElement>) => {
@@ -95,13 +125,15 @@ function WebLink({ link, anchorProps, children }: LinkRendererProps) {
   const [menuPoint, setMenuPoint] = useState<MenuPoint | null>(null);
   const handleContextMenu = useCallback(
     (event: MouseEvent<HTMLAnchorElement>) => {
-      if (!openInIde || forgeUrl || !canResolveFile(source)) return;
+      if (forgeUrl || !canResolveFile(source)) return;
       event.preventDefault();
       setMenuPoint({ x: event.clientX, y: event.clientY });
     },
-    [canResolveFile, forgeUrl, openInIde, source],
+    [canResolveFile, forgeUrl, source],
   );
   const closeMenu = useCallback(() => setMenuPoint(null), []);
+  const openMenuTarget = useCallback(() => open(source, "preferred"), [open, source]);
+  const openMenuTargetBeside = useCallback(() => open(source, "side"), [open, source]);
   const openMenuTargetInIde = useCallback(() => openInIde?.(source), [openInIde, source]);
   const tooltip = forgeUrl ?? tooltipPath;
   const [hovered, setHovered] = useState(false);
@@ -142,7 +174,15 @@ function WebLink({ link, anchorProps, children }: LinkRendererProps) {
         </TooltipContent>
       ) : null}
       {menuPoint ? (
-        <PathLinkMenu point={menuPoint} onClose={closeMenu} onOpenInIde={openMenuTargetInIde} />
+        <PathLinkMenu
+          point={menuPoint}
+          serverId={environment.serverId}
+          hostPath={resolvedHostPath}
+          onClose={closeMenu}
+          onOpen={openMenuTarget}
+          onOpenSide={openMenuTargetBeside}
+          onOpenInIde={openInIde ? openMenuTargetInIde : null}
+        />
       ) : null}
     </Tooltip>
   );
@@ -156,24 +196,87 @@ interface MenuPoint {
 /** Mounted only while open, so a reply's links carry no menu state. */
 function PathLinkMenu({
   point,
+  serverId,
+  hostPath,
   onClose,
+  onOpen,
+  onOpenSide,
   onOpenInIde,
 }: {
   point: MenuPoint;
+  serverId?: string;
+  hostPath: string | null;
   onClose: () => void;
-  onOpenInIde: () => void;
+  onOpen: () => void;
+  onOpenSide: () => void;
+  onOpenInIde: (() => void) | null;
 }) {
+  const isElectron = getIsElectron();
+  const isLocalDaemon = useIsLocalDaemon(serverId ?? "");
+  const canUseDesktopOpen = isElectron && (!serverId || isLocalDaemon) && Boolean(hostPath);
+  const { targets } = useDesktopOpenTargets({ isLocalExecution: canUseDesktopOpen });
+  const fileManagerTarget = targets.find((target) => target.kind === "file-manager");
+
   const handleOpenChange = useCallback(
     (open: boolean) => (open ? undefined : onClose()),
     [onClose],
   );
+  const handleOpenDefaultApp = useCallback(() => {
+    if (!fileManagerTarget || !hostPath) return;
+    void openDesktopTarget({ editorId: fileManagerTarget.id, workspacePath: hostPath }).catch(
+      () => {},
+    );
+  }, [fileManagerTarget, hostPath]);
+  const handleRevealInFileManager = useCallback(() => {
+    if (!fileManagerTarget || !hostPath) return;
+    void openDesktopTarget({
+      editorId: fileManagerTarget.id,
+      workspacePath: parentDirectoryPath(hostPath),
+      filePath: hostPath,
+    }).catch(() => {});
+  }, [fileManagerTarget, hostPath]);
+  const handleCopyPath = useCallback(() => {
+    if (!hostPath) return;
+    void copyToClipboard(hostPath);
+  }, [hostPath]);
+
   return (
     <ContextMenu defaultOpen onOpenChange={handleOpenChange}>
       <MenuAnchor point={point} />
-      <ContextMenuContent minWidth={180} testID="chat-path-link-menu">
-        <ContextMenuItem onSelect={onOpenInIde} testID="chat-path-link-open-in-ide">
-          {i18n.t("ideMode.openInIde")}
+      <ContextMenuContent minWidth={196} testID="chat-path-link-menu">
+        <ContextMenuItem onSelect={onOpen} testID="chat-path-link-open">
+          Open
         </ContextMenuItem>
+        <ContextMenuItem onSelect={onOpenSide} testID="chat-path-link-open-side">
+          Open in side pane
+        </ContextMenuItem>
+        {onOpenInIde ? (
+          <ContextMenuItem onSelect={onOpenInIde} testID="chat-path-link-open-in-ide">
+            {i18n.t("ideMode.openInIde")}
+          </ContextMenuItem>
+        ) : null}
+        {fileManagerTarget && hostPath ? (
+          <>
+            <ContextMenuSeparator />
+            <ContextMenuItem onSelect={handleOpenDefaultApp} testID="chat-path-link-open-default">
+              Open in default app
+            </ContextMenuItem>
+            <ContextMenuItem
+              onSelect={handleRevealInFileManager}
+              testID="chat-path-link-reveal-in-finder"
+            >
+              {`Reveal in ${fileManagerTarget.label}`}
+            </ContextMenuItem>
+          </>
+        ) : null}
+        {hostPath ? (
+          <>
+            <ContextMenuSeparator />
+            <ContextMenuItem onSelect={handleCopyPath} testID="chat-path-link-copy-path">
+              Copy path
+            </ContextMenuItem>
+          </>
+        ) : null}
       </ContextMenuContent>
     </ContextMenu>
   );
